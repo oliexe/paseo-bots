@@ -120,7 +120,8 @@ export function MemorySection({ colors, bot, localHost, onPatch }: PanelProps) {
 
   const data = files.data;
   const mainMemory = data?.files.find((file) => !file.topic);
-  const over = !!mainMemory && (mainMemory.lines > MEMORY_LINES || mainMemory.bytes > MEMORY_BYTES);
+  // With memory off nothing is loaded, so neither the budget nor its overflow applies.
+  const over = bot.memory && !!mainMemory && (mainMemory.lines > MEMORY_LINES || mainMemory.bytes > MEMORY_BYTES);
   const changes = journal.data?.entries.length ?? 0;
   const days = log.data?.days.length ?? 0;
 
@@ -135,7 +136,7 @@ export function MemorySection({ colors, bot, localHost, onPatch }: PanelProps) {
       </SettingsSection>
       <SettingsSection
         title="Files"
-        info="The bot updates these itself as it learns; edit them to correct or add facts. MEMORY.md is loaded into every chat, topic files are read on demand."
+        info="The bot updates these itself as it learns; edit them to correct or add facts. While memory is on, MEMORY.md is loaded into every chat; topic files are read on demand."
         trailing={<SectionLink colors={colors} label="New topic file" onPress={() => setSheet("topic")} />}
       >
         <SettingsCard>
@@ -144,7 +145,15 @@ export function MemorySection({ colors, bot, localHost, onPatch }: PanelProps) {
               key={file.name}
               colors={colors}
               label={file.topic ? `memory/${file.name}` : file.name}
-              hint={!data ? "Loading..." : file.topic ? `${file.lines} lines · ${kb(file.bytes)} KB` : `${data.injectedLines} of ${MEMORY_LINES} lines · ${kb(data.injectedBytes)} of ${MEMORY_BYTES / 1000} KB loaded into every chat`}
+              hint={
+                !data
+                  ? "Loading..."
+                  : file.topic
+                    ? `${file.lines} lines · ${kb(file.bytes)} KB`
+                    : bot.memory
+                      ? `${data.injectedLines} of ${MEMORY_LINES} lines · ${kb(data.injectedBytes)} of ${MEMORY_BYTES / 1000} KB loaded into every chat`
+                      : `${file.lines} lines · ${kb(file.bytes)} KB · not loaded into chats`
+              }
               error={!file.topic && over ? "Over the budget, so the end is left out" : null}
               hintLines={2}
               onPress={() => setOpen(file.name)}
