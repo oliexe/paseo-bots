@@ -1,5 +1,5 @@
 import { useRpc } from "@getpaseo/plugin/client";
-import { copyText, Modal, SettingsAction, SettingsCard, SettingsRow, SettingsSection, useToast } from "@getpaseo/plugin/client/ui";
+import { copyText, Modal, SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { ActivityIndicator, View } from "react-native";
@@ -105,7 +105,7 @@ const TOPIC_NAME = /^[A-Za-z0-9 ._-]+$/;
 const MEMORY_LINES = 200;
 const MEMORY_BYTES = 24_000;
 
-export function MemorySection({ colors, bot, localHost }: PanelProps) {
+export function MemorySection({ colors, bot, localHost, onPatch }: PanelProps) {
   const host = useBotHost(bot.hostId, localHost);
   const list = useRpc(memoryListRpc);
   const queryClient = useQueryClient();
@@ -120,7 +120,8 @@ export function MemorySection({ colors, bot, localHost }: PanelProps) {
 
   const data = files.data;
   const mainMemory = data?.files.find((file) => !file.topic);
-  const over = !!mainMemory && (mainMemory.lines > MEMORY_LINES || mainMemory.bytes > MEMORY_BYTES);
+  // With memory off nothing is loaded, so neither the budget nor its overflow applies.
+  const over = bot.memory && !!mainMemory && (mainMemory.lines > MEMORY_LINES || mainMemory.bytes > MEMORY_BYTES);
   const changes = journal.data?.entries.length ?? 0;
   const days = log.data?.days.length ?? 0;
 
@@ -128,9 +129,14 @@ export function MemorySection({ colors, bot, localHost }: PanelProps) {
     <>
       {!host.isLocal ? <LocalOnly colors={colors} what="Memory files" /> : null}
       {files.error ? <Alert colors={colors} variant="error" title="Could not load memory" description={errorText(files.error)} actionLabel="Retry" onAction={() => void files.refetch()} /> : null}
+      <SettingsSection title="Prompt" info="Turn this off when the bot keeps its memory elsewhere, for example in an MCP server. The files below stay; chats just don't load them.">
+        <SettingsCard>
+          <SettingsSwitch label="Load memory into chats" hint="MEMORY.md, the memory instructions and recent work go into every chat's system prompt" value={bot.memory} onValueChange={(memory) => onPatch({ memory })} />
+        </SettingsCard>
+      </SettingsSection>
       <SettingsSection
         title="Files"
-        info="The bot updates these itself as it learns; edit them to correct or add facts. MEMORY.md is loaded into every chat, topic files are read on demand."
+        info="The bot updates these itself as it learns; edit them to correct or add facts. While memory is on, MEMORY.md is loaded into every chat; topic files are read on demand."
         trailing={<SectionLink colors={colors} label="New topic file" onPress={() => setSheet("topic")} />}
       >
         <SettingsCard>
@@ -139,7 +145,15 @@ export function MemorySection({ colors, bot, localHost }: PanelProps) {
               key={file.name}
               colors={colors}
               label={file.topic ? `memory/${file.name}` : file.name}
-              hint={!data ? "Loading..." : file.topic ? `${file.lines} lines · ${kb(file.bytes)} KB` : `${data.injectedLines} of ${MEMORY_LINES} lines · ${kb(data.injectedBytes)} of ${MEMORY_BYTES / 1000} KB loaded into every chat`}
+              hint={
+                !data
+                  ? "Loading..."
+                  : file.topic
+                    ? `${file.lines} lines · ${kb(file.bytes)} KB`
+                    : bot.memory
+                      ? `${data.injectedLines} of ${MEMORY_LINES} lines · ${kb(data.injectedBytes)} of ${MEMORY_BYTES / 1000} KB loaded into every chat`
+                      : `${file.lines} lines · ${kb(file.bytes)} KB · not loaded into chats`
+              }
               error={!file.topic && over ? "Over the budget, so the end is left out" : null}
               hintLines={2}
               onPress={() => setOpen(file.name)}
