@@ -174,6 +174,109 @@ describe("turn footers", () => {
   });
 });
 
+describe("genui blocks", () => {
+  const genuiBlock = (data: Record<string, unknown>, seqStart: number, at: number, extra: Record<string, unknown> = {}) =>
+    entry({ type: "plugin", pluginId: "genui", id: "genui-render-1", kind: "genui-block", version: 1, data, ...extra }, { seqStart, at });
+
+  it("renders genui-block plugin items and still drops other plugins' items", () => {
+    const card = { routineName: "Inbox", trigger: "manual", scheduledFor: new Date(60_000).toISOString(), status: "running", agentId: "a", output: null, error: null };
+    const rows = buildRows(
+      [
+        entry({ type: "user_message", text: "q" }, { seqStart: 100, at: 0 }),
+        entry({ type: "assistant_message", text: "here you go" }, { seqStart: 101, at: 1000 }),
+        genuiBlock({ language: "ui", code: 'Card("x", [Metric("n", 1)])', complete: true, fenceIndex: 0 }, 102, 2000),
+        entry({ type: "plugin", pluginId: "other", id: "x", kind: "routine-run", version: 1, data: card }, { seqStart: 103, at: 3000 }),
+      ],
+      false,
+    );
+    expect(rows.map((row) => row.kind)).toEqual(["user", "assistant", "genui"]);
+    expect(rows[2]!.key).toBe("e102:genui:0");
+    expect(rows[2]).toMatchObject({ kind: "genui", language: "ui", code: 'Card("x", [Metric("n", 1)])', complete: true, fenceIndex: 0 });
+  });
+
+  it("turns genui-text plugin items into assistant rows", () => {
+    const rows = buildRows(
+      [
+        entry({ type: "user_message", text: "q" }, { seqStart: 110, at: 0 }),
+        entry({ type: "plugin", pluginId: "genui", id: "genui-text-1", kind: "genui-text", version: 1, data: { text: "Prose before the card." } }, { seqStart: 111, at: 1000 }),
+      ],
+      false,
+    );
+    expect(rows.map((row) => row.kind)).toEqual(["user", "assistant"]);
+    expect(rows[1]).toMatchObject({ kind: "assistant", key: "e111", text: "Prose before the card.", phase: "complete" });
+  });
+
+  it("splits assistant text around a ui fence into prose and genui rows", () => {
+    const rows = buildRows([entry({ type: "assistant_message", text: "Before.\n```ui\nCard(\"x\")\n```\nAfter." }, { seqStart: 120, at: 0 })], false);
+    expect(rows.map((row) => row.kind)).toEqual(["assistant", "genui", "assistant"]);
+    expect(rows[0]).toMatchObject({ kind: "assistant", key: "e120:text:0", text: "Before.", phase: "complete" });
+    expect(rows[1]).toMatchObject({ kind: "genui", key: "e120:genui:0", language: "ui", code: 'Card("x")', complete: true, fenceIndex: 0 });
+    expect(rows[2]).toMatchObject({ kind: "assistant", key: "e120:text:2", text: "After.", phase: "complete" });
+  });
+
+  it("keeps fence-free assistant messages as one row with the plain key", () => {
+    const rows = buildRows([entry({ type: "assistant_message", text: "Just prose." }, { seqStart: 130, at: 0 })], false);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ kind: "assistant", key: "e130", text: "Just prose.", phase: "complete" });
+  });
+
+  it("drops invalid or unknown-version genui items", () => {
+    const rows = buildRows(
+      [
+        entry({ type: "user_message", text: "q" }, { seqStart: 140, at: 0 }),
+        entry({ type: "plugin", pluginId: "genui", id: "genui-bad", kind: "genui-block", version: 1, data: { language: "ui", complete: true, fenceIndex: 0 } }, { seqStart: 141, at: 1000 }),
+        entry({ type: "plugin", pluginId: "genui", id: "genui-v2", kind: "genui-block", version: 2, data: { language: "ui", code: "x", complete: true, fenceIndex: 0 } }, { seqStart: 142, at: 2000 }),
+        entry({ type: "plugin", pluginId: "genui", id: "genui-unknown", kind: "genui-unknown", version: 1, data: {} }, { seqStart: 143, at: 3000 }),
+      ],
+      false,
+    );
+    expect(rows.map((row) => row.kind)).toEqual(["user"]);
+  });
+
+  it("marks an unclosed fence as streaming while the turn runs", () => {
+    const rows = buildRows(
+      [
+        entry({ type: "user_message", text: "q" }, { seqStart: 150, at: 0 }),
+        entry({ type: "assistant_message", text: "Intro.\n```ui\nCard(" }, { seqStart: 151, at: 1000 }),
+      ],
+      true,
+    );
+    expect(rows.map((row) => row.kind)).toEqual(["user", "assistant", "genui"]);
+    expect(rows[2]).toMatchObject({ kind: "genui", key: "e151:genui:0", language: "ui", code: "Card(", complete: false });
+    expect(rows[1]).toMatchObject({ kind: "assistant", key: "e151:text:0", text: "Intro.", phase: "complete" });
+  });
+
+  it("keeps the turn footer on the prose when a response ends in a genui block", () => {
+    const rows = buildRows(
+      [
+        entry({ type: "user_message", text: "q" }, { seqStart: 160, at: 0 }),
+        entry({ type: "assistant_message", text: "Done.\n```ui\nCard(\"x\")\n```" }, { seqStart: 161, at: 5000 }),
+      ],
+      false,
+    );
+    expect(rows.map((row) => row.kind)).toEqual(["user", "assistant", "genui"]);
+    const layout = layoutStream(rows, false);
+    expect(layout.auxiliaryFooter).toMatchObject({ key: "e161:text:0", copy: "Done.", completedAt: 5000, durationMs: 5000 });
+  });
+
+  it("shows no footer for a response that is only a genui block", () => {
+    const rows = buildRows(
+      [
+        entry({ type: "user_message", text: "q" }, { seqStart: 170, at: 0 }),
+        entry({ type: "assistant_message", text: "```ui\nCard(\"x\")\n```" }, { seqStart: 171, at: 2000 }),
+      ],
+      false,
+    );
+    expect(rows.map((row) => row.kind)).toEqual(["user", "genui"]);
+    expect(layoutStream(rows, false).auxiliaryFooter).toBeNull();
+  });
+
+  it("finds genui code in chat search", () => {
+    const items = layoutStream(buildRows([entry({ type: "assistant_message", text: "Look:\n```ui\nCard(\"Invoice\")\n```" }, { seqStart: 180, at: 0 })], false), false).items;
+    expect(findRows(items, "invoice")).toEqual([1]);
+  });
+});
+
 describe("retainLayout", () => {
   it("keeps unchanged rows and items by identity", () => {
     const entries = [user("q"), assistant("partial")];

@@ -3,6 +3,8 @@
 // agent-stream/spacing.ts, agent-stream/turn-membership.ts and
 // timeline/turn-time.ts. No React or React Native here, so it's unit tested.
 
+import { z } from "zod";
+import { segmentMessage } from "paseo-plugin-genui/shared/segment";
 import {
   deriveTaskActivities,
   extractTaskEntriesFromToolCall,
@@ -61,7 +63,8 @@ export type StreamRow =
   | (RowBase & { kind: "compaction"; status: "loading" | "completed"; trigger?: "auto" | "manual"; preTokens?: number })
   | (RowBase & { kind: "routine-run"; card: RoutineRunCard })
   | (RowBase & { kind: "interaction"; card: Interaction })
-  | (RowBase & { kind: "handoff"; card: HandoffCard });
+  | (RowBase & { kind: "handoff"; card: HandoffCard })
+  | (RowBase & { kind: "genui"; language: "ui" | "app"; code: string; complete: boolean; fenceIndex: number; messageId?: string });
 
 export interface TurnFooterInfo {
   /** Key of the assistant row the footer belongs to. */
@@ -87,6 +90,25 @@ export interface StreamLayout {
 }
 
 const EMPTY: never[] = [];
+
+// genui (paseo-plugin-genui) appends its rendered cards to the timeline as
+// plugin items and also leaves raw ```ui/```app fences in assistant text.
+// We accept only these two kinds at version 1; the data schemas mirror
+// genui's shared/rpc.ts (kept local on purpose: importing shared/rpc would
+// pull the whole RPC surface into the client bundle).
+const GENUI_BLOCK_KIND = "genui-block";
+const GENUI_TEXT_KIND = "genui-text";
+const GenUiBlockDataSchema = z.object({
+  language: z.enum(["ui", "app"]),
+  code: z.string(),
+  complete: z.boolean(),
+  fenceIndex: z.number(),
+  messageId: z.string().optional(),
+});
+const GenUiTextDataSchema = z.object({
+  text: z.string(),
+  phase: z.enum(["streaming", "complete"]).optional(),
+});
 
 function toTime(timestamp: string): number {
   const value = Date.parse(timestamp);
@@ -166,9 +188,28 @@ export function buildRows(entries: readonly StreamEntry[], running: boolean): St
         });
         break;
       }
-      case "assistant_message":
-        rows.push({ ...base, kind: "assistant", text: String(item.text ?? ""), phase: running && isLast ? "streaming" : "complete" });
+      case "assistant_message": {
+        const text = String(item.text ?? "");
+        const phase: "streaming" | "complete" = running && isLast ? "streaming" : "complete";
+        const segments = segmentMessage(text, phase);
+        if (segments.length === 1 && segments[0]!.kind === "text") {
+          // No ui/app fence: exactly the historical behavior, including the key.
+          rows.push({ ...base, kind: "assistant", text, phase });
+          break;
+        }
+        // The daemon applies no plugin transformer to plugin-client fetches, so
+        // split raw ```ui/```app fences ourselves with genui's pure splitter.
+        segments.forEach((segment, index) => {
+          if (segment.kind === "fence") {
+            rows.push({ ...base, key: `${base.key}:genui:${segment.fenceIndex}`, kind: "genui", language: segment.language, code: segment.code, complete: segment.complete, fenceIndex: segment.fenceIndex });
+            return;
+          }
+          // The streaming phase applies to the last emitted row of the entry
+          // only if it is prose; blocks carry their own `complete` flag.
+          rows.push({ ...base, key: `${base.key}:text:${index}`, kind: "assistant", text: segment.text, phase: phase === "streaming" && index === segments.length - 1 ? "streaming" : "complete" });
+        });
         break;
+      }
       case "reasoning": {
         const text = String(item.text ?? "");
         rows.push({ ...base, kind: "thought", text, loading: running && isLast });
@@ -228,6 +269,34 @@ export function buildRows(entries: readonly StreamEntry[], running: boolean): St
         });
         break;
       case "plugin": {
+        // genui's render_ui appends its own items; accept only the two known
+        // kinds at version 1, everything else (including other plugins) drops.
+        if (item.pluginId === "genui") {
+          if (item.kind === GENUI_BLOCK_KIND && item.version === 1) {
+            const data = GenUiBlockDataSchema.safeParse(item.data);
+            if (data.success) {
+              rows.push({
+                ...base,
+                key: `${base.key}:genui:${data.data.fenceIndex}`,
+                kind: "genui",
+                language: data.data.language,
+                code: data.data.code,
+                complete: data.data.complete,
+                fenceIndex: data.data.fenceIndex,
+                ...(data.data.messageId ? { messageId: data.data.messageId } : {}),
+              });
+            }
+            break;
+          }
+          if (item.kind === GENUI_TEXT_KIND && item.version === 1) {
+            const data = GenUiTextDataSchema.safeParse(item.data);
+            // Prose segments become ordinary assistant rows so they keep
+            // markdown rendering, footers and copy behavior.
+            if (data.success) rows.push({ ...base, kind: "assistant", text: data.data.text, phase: data.data.phase ?? (running && isLast ? "streaming" : "complete") });
+            break;
+          }
+          break;
+        }
         if (item.pluginId !== PLUGIN_ID) break;
         if (item.kind === HANDOFF_CARD.kind) {
           if (item.version !== HANDOFF_CARD.version) break;
@@ -297,6 +366,13 @@ function category(row: StreamRow | null | undefined): Category | null {
     case "todo":
     case "speak":
       return "tool";
+    case "genui":
+      // A genui block is assistant content for spacing and turn timing: it
+      // belongs to the response turn. It never becomes a footer key —
+      // footers copy assistant prose only (latestAssistantInResponse walks
+      // back to an assistant row) — so genui rows must not join `assistants`
+      // in deriveTurnTiming either.
+      return "assistant";
     default:
       return "other";
   }
@@ -503,7 +579,7 @@ export function findRows(items: readonly StreamLayoutItem[], needle: string): nu
   if (!needle) return [];
   return items.flatMap((item, index) => {
     const row = item.row;
-    const text = row.kind === "user" ? `${row.text}\n${row.cardReply ?? ""}` : row.kind === "assistant" || row.kind === "speak" ? row.text : row.kind === "interaction" ? interactionSearchText(row.card) : row.kind === "handoff" ? handoffSearchText(row.card) : "";
+    const text = row.kind === "user" ? `${row.text}\n${row.cardReply ?? ""}` : row.kind === "assistant" || row.kind === "speak" ? row.text : row.kind === "genui" ? row.code : row.kind === "interaction" ? interactionSearchText(row.card) : row.kind === "handoff" ? handoffSearchText(row.card) : "";
     return text.toLowerCase().includes(needle) ? [index] : [];
   });
 }
