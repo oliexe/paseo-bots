@@ -25,6 +25,10 @@ type Colors = PluginTheme["colors"];
 
 export interface ChatPaneProps {
   colors: Colors;
+  /** The full theme, for renderers that need more than colors (genui cards). */
+  theme: PluginTheme;
+  /** Plays a genui card's audio; null when the client hasn't captured one. */
+  playAudio?: ((dataUrl: string) => Promise<void>) | null;
   bot: Bot;
   host: BotHost;
   chat: ChatState;
@@ -53,7 +57,7 @@ export interface OutgoingMessage {
   attachments: ReturnType<typeof toWire>["attachments"];
 }
 
-export function ChatPane({ colors, bot, host, chat, chatId, panelOpen, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, onOpenChat, onOpenBotChat }: ChatPaneProps) {
+export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, onOpenChat, onOpenBotChat }: ChatPaneProps) {
   const running = chat.agent?.status === "running" || chat.agent?.status === "initializing";
   const empty = chat.entries.length === 0 && !chat.loading && !chat.error && (chat.agent?.pendingPermissions.length ?? 0) === 0;
   const title = chatId ? displayTitle(chat.agent?.title) : "New chat";
@@ -104,7 +108,7 @@ export function ChatPane({ colors, bot, host, chat, chatId, panelOpen, layout, k
           ) : null}
         </View>
       ) : (
-        <ChatStream key={chatId} colors={colors} chat={chat} api={host.api} agentId={chatId} compact={layout.compact} platform={layout.platform} typeVersion={typeVersion} onOpenChat={onOpenChat} onOpenBotChat={onOpenBotChat} voice={bot.voice} findOpen={findOpen} onCloseFind={() => setFindOpen(false)} onUseDraft={(text) => void useDraft(text)}
+        <ChatStream key={chatId} colors={colors} theme={theme} chat={chat} api={host.api} agentId={chatId} compact={layout.compact} platform={layout.platform} typeVersion={typeVersion} playAudio={playAudio} onOpenChat={onOpenChat} onOpenBotChat={onOpenBotChat} voice={bot.voice} findOpen={findOpen} onCloseFind={() => setFindOpen(false)} onUseDraft={(text) => void useDraft(text)}
           onQuote={(row) => { try { void useDraft(quoteMessage(row.text, row.kind)); } catch (error) { toast.error(errorText(error)); } }}
           bookmarkedRows={saved.savedRows}
           onBookmark={saved.ready ? (row, keep) => void saved.change({ botId: bot.id, hostId: host.key, chatId, rowKey: row.key, role: row.kind, chatTitle: title.slice(0, 200), messageAt: row.timestamp, createdAt: new Date().toISOString() }, keep) : undefined}

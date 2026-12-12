@@ -18,6 +18,7 @@ import { PaseoBotsSidebar } from "./client/PaseoSidebar";
 import { BackBar } from "./client/library/parts";
 import { useTypeScale } from "./client/typography";
 import { installTooltips } from "./client/ui/Tooltip";
+import { setPluginClient } from "./client/plugin-client";
 import { appSignIns } from "./shared/apps";
 import { BOT_LABEL } from "./shared/bot";
 import { proposalIdOf } from "./shared/proposals";
@@ -46,6 +47,8 @@ function registerBotScreen(client: PluginClientContext, definition: typeof BOT_S
 }
 
 export default function contribute(client: PluginClientContext) {
+  // Chat cards play audio through the client context, which only exists here.
+  setPluginClient(client);
   // Hands the daemon side its Paseo API so bot routines can run.
   void client.rpc(helloRpc, {}).catch(() => {});
   const removeTooltips = installTooltips();

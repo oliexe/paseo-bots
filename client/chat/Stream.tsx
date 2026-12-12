@@ -28,6 +28,8 @@ import { FindBar } from "./FindBar";
 import { buildRows, chatKeyboardDismissMode, findRows, groupToolRows, layoutStream, retainLayout, type StreamEntry, type StreamLayout, type StreamLayoutItem, type StreamRow } from "./stream/model";
 import { CompletedTurnFooter, RowContent, RowFrame, WorkingIndicator, type RowContext } from "./stream/rows";
 import { SecondaryButton } from "./stream/ui";
+import { useSendBehavior } from "./composer/storage";
+import { sendCardText } from "./composer/card-send";
 import { tooltip } from "../ui/Tooltip";
 import { scrollWebListToEnd, watchWebListSize } from "../web";
 
@@ -45,11 +47,15 @@ const EMPTY_ATTACHMENTS: ComposerAttachment[] = [];
 
 export interface ChatStreamProps {
   colors: Colors;
+  /** The full theme, for renderers that need more than colors (genui cards). */
+  theme: PluginTheme;
   chat: ChatState;
   api: PaseoApi | null;
   agentId: string | null;
   compact: boolean;
   platform: "ios" | "android" | "web";
+  /** Plays a genui card's audio; null when the client hasn't captured one. */
+  playAudio?: ((dataUrl: string) => Promise<void>) | null;
   /** Bumps when Paseo's font sizes change, so rows re-render. */
   typeVersion: number;
   onOpenChat?(chatId: string): void;
@@ -74,8 +80,13 @@ function isTurnRunning(chat: ChatState): boolean {
   return chat.agent?.status === "running" || chat.agent?.status === "initializing";
 }
 
-export function ChatStream({ colors, chat, api, agentId, compact, platform, typeVersion, onOpenChat, onOpenBotChat, botId, voice, findOpen = false, onCloseFind, onUseDraft, onQuote, onBookmark, bookmarkedRows, revealBookmark, onRevealComplete }: ChatStreamProps) {
+export function ChatStream({ colors, theme, chat, api, agentId, compact, platform, typeVersion, playAudio, onOpenChat, onOpenBotChat, botId, voice, findOpen = false, onCloseFind, onUseDraft, onQuote, onBookmark, bookmarkedRows, revealBookmark, onRevealComplete }: ChatStreamProps) {
   const toast = useToast();
+  const sendBehavior = useSendBehavior();
+  const sendToAgent = useCallback(
+    (text: string) => sendCardText(api, agentId, text, sendBehavior),
+    [api, agentId, sendBehavior],
+  );
   const running = isTurnRunning(chat);
   const inverted = platform !== "web";
   const list = useRef<NativeFlatList<StreamLayoutItem>>(null);
@@ -285,6 +296,8 @@ export function ChatStream({ colors, chat, api, agentId, compact, platform, type
   const context = useMemo<RowContext>(
     () => ({
       colors,
+      theme,
+      platform,
       compact,
       cwd: cwd ?? undefined,
       attachmentsFor: (row) => {
@@ -296,13 +309,15 @@ export function ChatStream({ colors, chat, api, agentId, compact, platform, type
       agentId,
       botId: botId ?? null,
       voice: canSpeak && voice ? voice.name : undefined,
+      sendToAgent,
+      playAudio,
       highlightKey: findOpen ? found : bookmarkHighlight,
       useDraft: onUseDraft,
       quoteMessage: onQuote,
       bookmarkMessage: onBookmark,
       bookmarkedRows,
     }),
-    [colors, compact, cwd, onOpenChat, onOpenBotChat, agentId, botId, voice, findOpen, found, onUseDraft, onQuote, onBookmark, bookmarkedRows, bookmarkHighlight],
+    [colors, theme, platform, compact, cwd, onOpenChat, onOpenBotChat, agentId, botId, voice, sendToAgent, playAudio, findOpen, found, onUseDraft, onQuote, onBookmark, bookmarkedRows, bookmarkHighlight],
   );
 
   // A bot that reads its replies aloud reads each one as it finishes, while its chat is open.

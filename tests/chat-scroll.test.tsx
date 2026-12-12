@@ -11,6 +11,9 @@ const mocked = vi.hoisted(() => ({
 }));
 vi.mock("react-native", () => ({
   Platform: { OS: "web" }, View: "View", Text: "Text", Pressable: "Pressable", ActivityIndicator: "ActivityIndicator",
+  AppState: { currentState: "active", addEventListener: () => ({ remove: () => {} }) },
+  NativeModules: {},
+  TurboModuleRegistry: { get: () => null },
   Animated: { Value: class { setValue() {} }, View: "AnimatedView", timing: () => ({ start: (done: (state: { finished: boolean }) => void) => done({ finished: true }), stop: () => {} }) },
 }));
 vi.mock("@getpaseo/plugin/client/ui", async () => {
@@ -30,6 +33,7 @@ vi.mock("../client/speech", () => ({ canSpeak: false, speak: vi.fn(), stopSpeaki
 vi.mock("../client/sent-attachments", () => ({ sentAttachments: () => [] }));
 vi.mock("../client/ui/Tooltip", () => ({ tooltip: () => ({}) }));
 vi.mock("../client/web", () => ({
+  readWebStorage: () => null,
   scrollWebListToEnd: mocked.measuredEnd,
   watchWebListSize: (_list: unknown, changed: () => void) => { mocked.resize = changed; changed(); return mocked.disconnect; },
 }));
@@ -46,7 +50,7 @@ const entries = [
 
 async function mount(overrides: Partial<ChatStreamProps> = {}) {
   const chat: ChatState = { entries, agent: null, loading: false, error: null, hasOlder: true, loadingOlder: false, retrying: false, loadOlder: vi.fn(), retry: vi.fn() };
-  const props: ChatStreamProps = { colors: {} as ChatStreamProps["colors"], chat, api: null, agentId: "chat", compact: false, platform: "web", typeVersion: 0, ...overrides };
+  const props: ChatStreamProps = { colors: {} as ChatStreamProps["colors"], theme: { colors: {} } as ChatStreamProps["theme"], chat, api: null, agentId: "chat", compact: false, platform: "web", typeVersion: 0, ...overrides };
   await act(async () => { root = create(<ChatStream {...props} />); });
   return {
     props,
