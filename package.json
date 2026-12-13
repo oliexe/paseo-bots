@@ -32,7 +32,7 @@
     "vitest": "^4.1.11",
     "zod": "^4.4.3"
   },
-  "description": "Personal bots for Paseo: instructions, a model, memory, routines, teams, skills, MCP tools and connected apps.",
+  "description": "Personal bots with their own instructions, agent, memory, routines, skills, tools and connected apps.",
   "license": "MIT",
   "homepage": "https://github.com/oliexe/paseo-bots#readme",
   "repository": {

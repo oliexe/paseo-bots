@@ -12,9 +12,9 @@ Personal bots for Paseo. Each bot has its own standing instructions, provider an
 - Interactive chat: editable drafts, confirmation cards, choices and forms return answers to the original chat. Completed tool steps collapse together, search results show source cards, and handoff cards show another bot's progress with a link to its conversation. Quote messages into a reply or save them for later.
 - Avatars: choose a built-in pixel, modern or orbital generator and customize its seed, palette and shape, use an image URL, or upload a picture on web clients. No image service or API key is needed.
 - Chats: rename chats, pin them, and get a Paseo notification when a reply finishes in a chat you aren't reading (per bot: chats, chats and routines, or off). Chats live in a background workspace by default, or in a visible one Paseo lists too.
-- Generative UI: ui cards from the genui plugin render in bot chats.
+- Generative UI: UI cards from the genui plugin render in bot chats.
 - Languages: the UI follows Paseo's app language, with Simplified Chinese included.
-- Navigation: a Bots entry in Paseo's sidebar, and a row with avatar and status for each bot you pin there, with search and pinned bots inside the Bots list. Bot list options includes Manage routines. New bot contains defaults and preset management; Team map offers Team file import/export; Skills & Tools holds the shared library and apps.
+- Navigation: a Bots entry in Paseo's sidebar, and a row with avatar and status for each bot you pin there, with search and pinned bots inside the Bots list. Bot list options include Manage routines. New bot holds defaults and presets, Team map imports and exports team files, and Skills & Tools holds the shared library and apps.
 
 ## Setup
 
