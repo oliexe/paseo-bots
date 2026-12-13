@@ -202,3 +202,13 @@ paseo plugin reload paseo-bots
 ```
 
 The reload command applies changes to a local checkout already installed on that host. `paseo plugin ls` shows its status; `paseo plugin logs paseo-bots` shows startup and runtime errors. Source changes do not require restarting the Paseo daemon.
+
+## Releases
+
+Releases are automated with [Release Please](https://github.com/googleapis/release-please) and npm trusted publishing. Nobody bumps versions or edits `CHANGELOG.md` by hand.
+
+1. Write commit messages (or squash-merge PR titles) as conventional commits. `feat:` raises the minor version while the plugin is below 1.0, `fix:` and `perf:` raise the patch, and `feat!:` or a `BREAKING CHANGE:` footer marks a breaking change. `docs:` shows in the changelog without a release of its own; `chore:`, `test:`, `ci:` and `refactor:` are left out.
+2. Each push to `main` updates an open **chore: release x.y.z** pull request. It bumps `package.json`, `npm-shrinkwrap.json` and `shared/version.ts`, and adds the new section to `CHANGELOG.md`.
+3. Merging that pull request tags `vx.y.z`, creates the GitHub release, runs the typecheck, tests and `npm run check:release`, and publishes `@oliexe/paseo-bots` to npm with provenance. The registry picks up the new version on its next sync.
+
+`npm run check:release` checks what the registry needs: versions in step, the icon and screenshots present and packed, and overviews without install commands or em dashes. CI runs it on every pull request.
