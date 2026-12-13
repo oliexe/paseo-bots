@@ -11,6 +11,6 @@
     "https://raw.githubusercontent.com/oliexe/paseo-bots/main/docs/teams.png"
   ],
   "requirements": {
-    "paseo": ">=0.16.0"
+    "paseo": ">=0.18.0"
   }
 }

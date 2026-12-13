@@ -1,12 +1,7 @@
-import { execFile } from "node:child_process";
-import { homedir } from "node:os";
-import { join } from "node:path";
-import { promisify } from "node:util";
 import { createPaseoApi } from "@getpaseo/client";
 import { createHostClient } from "@getpaseo/client/node";
+import { localDaemonListen } from "./daemon-control";
 import type { BotsHost } from "./host";
-
-const execute = promisify(execFile);
 
 /** The public SDK has no plugin startup context. Borrow one when a hook/RPC
  * arrives; until then a server-owned local SDK connection keeps schedules alive
@@ -30,12 +25,9 @@ export function connectSchedulerHost(host: BotsHost): () => Promise<void> {
   const connect = async () => {
     if (stopped || host.hasPluginApi) return;
     try {
-      const home = process.env.PASEO_HOME || join(homedir(), ".paseo");
-      const { stdout } = await execute("paseo", ["daemon", "status", "--json", "--home", home], { timeout: 15_000, maxBuffer: 256 * 1024 });
+      const listen = await localDaemonListen();
       if (stopped || host.hasPluginApi) return;
-      const status = JSON.parse(stdout) as { listen?: string; connectedDaemon?: string };
-      if (!status.listen || status.connectedDaemon !== "reachable") throw new Error("The local Paseo daemon is not reachable.");
-      const client = createHostClient(status.listen, { clientId: "paseo-bots-scheduler", connectTimeoutMs: 10_000, reconnect: { enabled: true } });
+      const client = createHostClient(listen, { clientId: "paseo-bots-scheduler", connectTimeoutMs: 10_000, reconnect: { enabled: true } });
       const api = createPaseoApi(client);
       close = async () => { await api.dispose(); await client.close(); };
       await client.connect();

@@ -57,7 +57,7 @@ const SETUP_PROMPT =
 /** Autosave delay after the last edit in the settings panel. */
 const SAVE_DELAY_MS = 600;
 
-interface BotsSurfaceProps extends PluginScreenProps {
+interface BotsSurfaceProps extends Omit<PluginScreenProps, "openScreen"> {
   screen?: BotScreen;
   openScreen?(input: PluginOpenScreenInput): void;
 }
