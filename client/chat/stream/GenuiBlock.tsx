@@ -5,6 +5,8 @@ import { AppBlockView, SpecBlockView } from "paseo-plugin-genui/client/live-ui";
 import { openWorkspaceFile } from "paseo-plugin-genui/client/web";
 import { ui } from "../../typography";
 import type { StreamRow } from "./model";
+import { useStrings } from "../../i18n";
+import { chatStrings, chatText } from "../../i18n/chat";
 
 type GenuiRow = Extract<StreamRow, { kind: "genui" }>;
 
@@ -26,7 +28,7 @@ class GenuiErrorBoundary extends Component<{ theme: PluginTheme; children: React
   }
   render() {
     if (this.state.failed) {
-      return <Text style={{ color: this.props.theme.colors.statusDanger, fontSize: ui(12.5) }}>This card couldn&apos;t be rendered</Text>;
+      return <Text style={{ color: this.props.theme.colors.statusDanger, fontSize: ui(12.5) }}>{chatText("genui.renderFailed")}</Text>;
     }
     return this.props.children;
   }
@@ -42,11 +44,12 @@ export function GenuiBlock(props: GenuiBlockProps) {
 }
 
 function GenuiBlockContent({ row, theme, compact, platform, agentId, send, playAudio }: GenuiBlockProps) {
+  const t = useStrings(chatStrings);
   if (agentId === null) {
     // SpecBlockView needs a real agent id for its scope and send; outside an open chat there is nothing to send to.
     return (
       <View style={{ paddingVertical: 12 }}>
-        <Text style={{ color: theme.colors.foregroundMuted, fontSize: ui(14) }}>Open this chat to view the card</Text>
+        <Text style={{ color: theme.colors.foregroundMuted, fontSize: ui(14) }}>{t("genui.openChat")}</Text>
       </View>
     );
   }

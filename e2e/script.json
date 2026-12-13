@@ -1,0 +1,6 @@
+{
+  "onExhausted": "repeat",
+  "scenarios": {
+    "default": [{ "text": "Hello! I'm a scripted bot. **Ready** when you are." }]
+  }
+}

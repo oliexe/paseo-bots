@@ -1,5 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, Dimensions, Easing, PanResponder, Platform, View } from "react-native";
+import { useStrings } from "../i18n";
+import { surfaceStrings } from "../i18n/surface";
 
 // This plugin typechecks without the DOM library. Declare only what this module uses.
 type PointerListener = (event: { clientX: number }) => void;
@@ -21,6 +23,7 @@ export function ResizeHandle({ side, width, onResize, onCommit }: { side: "left"
   const onCommitRef = useRef(onCommit);
   onResizeRef.current = onResize;
   onCommitRef.current = onCommit;
+  const t = useStrings(surfaceStrings);
   if (Platform.OS !== "web" || !win.addEventListener) return null;
 
   const begin = (event: { nativeEvent: { clientX?: number; pageX?: number } }) => {
@@ -46,7 +49,7 @@ export function ResizeHandle({ side, width, onResize, onCommit }: { side: "left"
   return (
     <View
       accessibilityRole="adjustable"
-      accessibilityLabel="Resize"
+      accessibilityLabel={t("ui.resize")}
       onPointerDown={begin}
       style={[{ position: "absolute", top: 0, bottom: 0, width: 10, zIndex: 10, [side]: -5 }, { cursor: "col-resize" } as object]}
     />

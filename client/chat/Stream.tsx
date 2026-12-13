@@ -32,6 +32,8 @@ import { useSendBehavior } from "./composer/storage";
 import { sendCardText } from "./composer/card-send";
 import { tooltip } from "../ui/Tooltip";
 import { scrollWebListToEnd, watchWebListSize } from "../web";
+import { useStrings } from "../i18n";
+import { chatStrings } from "../i18n/chat";
 
 type Colors = PluginTheme["colors"];
 
@@ -81,6 +83,7 @@ function isTurnRunning(chat: ChatState): boolean {
 }
 
 export function ChatStream({ colors, theme, chat, api, agentId, compact, platform, typeVersion, playAudio, onOpenChat, onOpenBotChat, botId, voice, findOpen = false, onCloseFind, onUseDraft, onQuote, onBookmark, bookmarkedRows, revealBookmark, onRevealComplete }: ChatStreamProps) {
+  const t = useStrings(chatStrings);
   const toast = useToast();
   const sendBehavior = useSendBehavior();
   const sendToAgent = useCallback(
@@ -272,14 +275,14 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
       if (bookmarkMatchesRow(revealBookmark, layout.items[index]!.row)) {
         setBookmarkHighlight(revealBookmark.rowKey);
         reveal(index);
-      } else toast.error("This chat's history has changed and the original saved message is no longer available.");
+      } else toast.error(t("stream.savedChanged"));
       onRevealComplete?.();
       return;
     }
     if (chat.error) { bookmarkPage.current = null; return; }
     if (bookmarkPages >= bookmarkBudget) return;
     if (!chat.hasOlder) {
-      toast.error("This saved message is no longer in the chat history. You can remove its bookmark from Saved messages.");
+      toast.error(t("stream.savedGone"));
       onRevealComplete?.();
       return;
     }
@@ -367,9 +370,9 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
       } : {})}
     >
       {revealBookmark ? <View style={{ padding: 10, gap: 8, flexDirection: "row", flexWrap: "wrap", alignItems: "center", borderBottomWidth: 1, borderBottomColor: colors.border }}>
-        <Text style={{ flex: 1, minWidth: 160, color: colors.foregroundMuted, fontSize: ui(13) }}>{chat.error ? "Could not load the saved message. Retry the chat sync below." : bookmarkPages >= bookmarkBudget ? `Searched ${bookmarkPages} older pages. The saved message may be further back.` : "Finding saved message…"}</Text>
-        {bookmarkPages >= bookmarkBudget ? <SecondaryButton colors={colors} label="Keep looking" onPress={() => setBookmarkBudget((value) => value + 25)} /> : null}
-        <SecondaryButton colors={colors} label="Cancel" onPress={() => onRevealComplete?.()} />
+        <Text style={{ flex: 1, minWidth: 160, color: colors.foregroundMuted, fontSize: ui(13) }}>{chat.error ? t("stream.savedLoadFailed") : bookmarkPages >= bookmarkBudget ? t("stream.searchedPages", { pages: bookmarkPages }) : t("stream.findingSaved")}</Text>
+        {bookmarkPages >= bookmarkBudget ? <SecondaryButton colors={colors} label={t("stream.keepLooking")} onPress={() => setBookmarkBudget((value) => value + 25)} /> : null}
+        <SecondaryButton colors={colors} label={t("common.cancel")} onPress={() => onRevealComplete?.()} />
       </View> : null}
       {findOpen ? (
         <FindBar
@@ -455,6 +458,7 @@ function ScrollToBottomButton({ colors, visible, onPress }: { colors: Colors; vi
     animation.start(({ finished }) => finished && !visible && setMounted(false));
     return () => animation.stop();
   }, [visible, opacity]);
+  const t = useStrings(chatStrings);
   if (!mounted) return null;
   const tokens = nativeTokens(colors);
   return (
@@ -462,8 +466,8 @@ function ScrollToBottomButton({ colors, visible, onPress }: { colors: Colors; vi
       <Animated.View style={{ opacity }}>
         <Pressable
           accessibilityRole="button"
-          accessibilityLabel="Scroll to bottom"
-          {...tooltip("Scroll to bottom")}
+          accessibilityLabel={t("stream.scrollToBottom")}
+          {...tooltip(t("stream.scrollToBottom"))}
           onPress={onPress}
           style={{
             width: 48,
@@ -488,6 +492,7 @@ function ScrollToBottomButton({ colors, visible, onPress }: { colors: Colors; vi
 
 /** agent-panel.tsx TimelineSyncErrorCallout. */
 function SyncErrorCallout({ colors, retrying, onRetry }: { colors: Colors; retrying: boolean; onRetry(): void }) {
+  const t = useStrings(chatStrings);
   return (
     <View style={{ width: "100%", alignItems: "center", paddingHorizontal: 16, paddingTop: 8 }}>
       <View style={{ width: "100%", maxWidth: CONTENT_MAX_WIDTH }}>
@@ -505,8 +510,8 @@ function SyncErrorCallout({ colors, retrying, onRetry }: { colors: Colors; retry
             paddingHorizontal: 16,
           }}
         >
-          <Text style={{ color: colors.foregroundMuted, fontSize: ui(14) }}>Couldn't refresh agent history.</Text>
-          <SecondaryButton colors={colors} label={retrying ? "Retrying…" : "Retry"} disabled={retrying} onPress={onRetry} />
+          <Text style={{ color: colors.foregroundMuted, fontSize: ui(14) }}>{t("stream.refreshFailed")}</Text>
+          <SecondaryButton colors={colors} label={retrying ? t("common.retrying") : t("common.retry")} disabled={retrying} onPress={onRetry} />
         </View>
       </View>
     </View>
@@ -518,6 +523,7 @@ function SyncErrorCallout({ colors, retrying, onRetry }: { colors: Colors; retry
  * plugin API can't unarchive an agent, so the callout only says so.
  */
 function ArchivedCallout({ colors, compact }: { colors: Colors; compact: boolean }) {
+  const t = useStrings(chatStrings);
   return (
     <View style={{ width: "100%", alignItems: "center", paddingHorizontal: 16, paddingTop: 16 }}>
       <View style={{ width: "100%", maxWidth: CONTENT_MAX_WIDTH }}>
@@ -535,7 +541,7 @@ function ArchivedCallout({ colors, compact }: { colors: Colors; compact: boolean
             paddingHorizontal: compact ? 16 : 24,
           }}
         >
-          <Text style={{ color: colors.foregroundMuted, fontSize: ui(14) }}>This agent is archived</Text>
+          <Text style={{ color: colors.foregroundMuted, fontSize: ui(14) }}>{t("stream.archived")}</Text>
         </View>
       </View>
     </View>

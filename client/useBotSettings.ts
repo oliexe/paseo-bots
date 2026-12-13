@@ -2,6 +2,8 @@ import { useSettings } from "@getpaseo/plugin/client";
 import { useToast } from "@getpaseo/plugin/client/ui";
 import { useRef } from "react";
 import { botSettings, type BotSettingsValues } from "../shared/bot";
+import { tr } from "./i18n";
+import { surfaceStrings } from "./i18n/surface";
 
 /**
  * Settings are saved as JSON, and Paseo refuses a document holding `undefined`, which
@@ -42,11 +44,11 @@ export function useBotSettings() {
         await current.reload();
         await new Promise((resolve) => setTimeout(resolve, 50));
       }
-      toast.error(latest.current.saveError ?? "Couldn't save bots. Try again.");
+      toast.error(latest.current.saveError ?? tr(surfaceStrings, "ui.saveError"));
       return false;
     };
     const result = queue.current.then(run).catch((error: unknown) => {
-      toast.error(error instanceof Error ? error.message : "Couldn't save bots. Try again.");
+      toast.error(error instanceof Error ? error.message : tr(surfaceStrings, "ui.saveError"));
       return false;
     });
     queue.current = result.catch(() => false);

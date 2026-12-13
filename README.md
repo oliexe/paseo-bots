@@ -21,7 +21,10 @@ Personal bots for [Paseo](https://paseo.sh). Give each bot instructions, a model
 | **Interactive chat** | Review editable drafts, answer forms, select options and confirm actions in the conversation. Completed tool steps collapse together; search results have source cards. |
 | **Conversations** | Threads beneath each bot, pinned chats, saved messages, search and device-local reply drafts. Handoff cards link to another bot's conversation. |
 | **Avatars** | Built-in pixel, modern and orbital generators with a seed, palette and shape, plus custom image uploads. No image service or API key is needed. |
-| **Quick access** | One Bots entry in Paseo's sidebar. Search and pin bots inside Bots, and manage routines from Bot list options. |
+| **Quick access** | A Bots entry in Paseo's sidebar, plus a row with avatar and status for each bot you pin there. Search and pin bots inside Bots, and manage routines from Bot list options. |
+| **Notifications** | A Paseo notification when a reply finishes in a chat you aren't reading, per bot: for chats, for chats and routines, or off. Opening a chat clears its dot. |
+| **Generative UI** | ```` ```ui ```` cards from the [genui](https://github.com/anh-chu/paseo-plugin-genui) plugin render in bot chats, and their buttons reply to the bot. |
+| **Languages** | The UI follows Paseo's app language; Simplified Chinese is included. |
 
 ## Screenshots
 
@@ -38,7 +41,7 @@ These screenshots show the earlier UI. The usage guide below describes the curre
 
 ## Install
 
-Requires Paseo **0.16.0 or later** on the host and connected clients, with plugins enabled and an agent provider configured. Install a published release with:
+Requires Paseo **0.18.0 or later** on the host and connected clients, with plugins enabled and an agent provider configured. Install a published release with:
 
 ```bash
 paseo plugin install npm:@oliexe/paseo-bots
@@ -73,7 +76,15 @@ Applying or dismissing a proposal notifies the chat that proposed it, so the bot
 
 Use **Pin to top** in a bot's menu for quick access. The same action on a chat puts it in the **Pinned** section. **Find bots…** filters the bot list; **Bot list options** controls archived bots and chat order. Threads stay nested beneath bots inside the single **Bots** sidebar entry. Existing conversations remain accessible, and older visible workspaces keep their original visibility. Command Center also offers **Open Bots** and **New bot**.
 
-The chat menu also offers **Copy transcript**, **Copy path**, **Copy chat ID** and **Archive**.
+The chat menu (right-click a chat, or its **⋮**) also offers **Rename**, **Copy transcript**, **Copy path**, **Copy chat ID** and **Archive**.
+
+### Paseo's sidebar, notifications and visible chats
+
+Choose **Show in Paseo sidebar** in a bot's menu, or turn on **Show in Paseo's sidebar** under the bot's **Chats** settings, to give it its own row under **Bots** in Paseo's sidebar. The row shows the bot's avatar and whether a chat is working, needs you or has a reply to read; pressing it opens the bot's latest chat.
+
+Under **Chats → Notify me**, a bot notifies you when a reply finishes in a chat you aren't reading: **For chats** (the default), **For chats and routines**, or **Off**. Replies that are only a silence marker such as `NO_REPLY` never notify. A chat's dot clears when you open it.
+
+**Where chats live** keeps new chats in a background workspace that only Bots shows (the default), or in a **Visible** workspace that Paseo's sidebar and other agent tools list as well; Paseo then sends their notifications itself. Existing chats stay where they are.
 
 ### Drafts and sending
 
@@ -150,6 +161,8 @@ Press **Skills & Tools** at the bottom of the bot list.
 - **MCP servers**: press **+**, then **New server**, or **Import config** to pick up the servers set up in Claude Code, Claude Desktop or Cursor. Press **Test and turn on** on the server's page.
 
 Then give them to a bot in its settings: skills under **Skills**, MCP servers under **Access**.
+
+Self-hosted tool gateways that speak MCP work the same way. For [Executor](https://github.com/UsefulSoftwareCo/executor), add a **New server** with the Streamable HTTP URL `http://127.0.0.1:4788/mcp` (or the command `executor mcp`), test it, and switch it on for the bots that should use its integrations.
 
 Remote HTTP and SSE servers also support **OAuth** under **Authentication**. Save the server, then press **Connect** to approve access in your browser. Tokens and client secrets stay on the host; the local proxy refreshes tokens for bots automatically. **Client registration** accepts a pre-registered client ID and optional secret when automatic registration is unavailable, and shows the redirect URI to register. From another device, use **Signing in from another device?** and paste the complete callback URL if the browser cannot reach the host's loopback address. **Disconnect** removes the saved credentials and blocks existing proxy connections. Start a new chat after changing a server from headers to OAuth; OAuth connections run on the host where this plugin is installed. In Paseo 0.16, exact **Always allowed** OAuth tool grants work with Claude; other providers keep their native approval rules. Legacy SSE requires a provider that supports it, such as Claude; use Streamable HTTP with Codex.
 

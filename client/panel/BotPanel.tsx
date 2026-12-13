@@ -14,17 +14,21 @@ import { MemorySection, PlaybooksSection, SkillsSection, SoulSection } from "./K
 import { HistorySection, OverviewSection, UsageSection } from "./OverviewSections";
 import { RoutinesSection } from "./RoutinesSection";
 import { tooltip } from "../ui/Tooltip";
+import { tr, useStrings } from "../i18n";
+import { panelStrings } from "../i18n/panel";
 
 type Colors = PluginTheme["colors"];
 
 export type SectionId = "overview" | "identity" | "soul" | "skills" | "playbooks" | "memory" | "routines" | "access" | "model" | "permissions" | "chats" | "history" | "usage";
 
+type RowKey = keyof (typeof panelStrings)["resources"]["en"]["panel"]["rows"];
+
 interface SectionEntry {
   id: SectionId;
-  label: string;
   icon: string;
-  /** Setting names inside the section; search matches and lists them. */
-  rows: string[];
+  /** Setting names inside the section (keys under panel.rows); search matches and lists them. */
+  rows: RowKey[];
+  /** English search words, kept in every language on top of the shown titles. */
   keywords: string;
   /** Browsing rather than settings: opens as a modal instead of a page. */
   modal?: boolean;
@@ -32,49 +36,51 @@ interface SectionEntry {
 
 // OpenMausBot's order (bot-settings/sections.ts), minus sections Paseo has no equivalent for,
 // grouped like Paseo's settings sidebar.
-const GROUPS: { label: string; sections: SectionEntry[] }[] = [
+const GROUPS: { id: keyof (typeof panelStrings)["resources"]["en"]["panel"]["groups"]; sections: SectionEntry[] }[] = [
   {
-    label: "Bot",
+    id: "bot",
     sections: [
-      { id: "overview", label: "Overview", icon: "LayoutDashboard", rows: ["Set up with the bot", "System prompt"], keywords: "summary setup prompt preview tokens" },
-      { id: "identity", label: "Identity", icon: "IdCard", rows: ["Avatar", "Colour", "Shape", "Image URL", "Name", "Title", "Blurb", "Voice", "Read replies aloud"], keywords: "description picture color face upload generate speech speak tts" },
-      { id: "soul", label: "Soul", icon: "ScrollText", rows: ["Standing instructions"], keywords: "system prompt soul behaviour behavior" },
-      { id: "chats", label: "Chats", icon: "MessagesSquare", rows: ["Notify me", "Chat workspace", "Show in Paseo's sidebar"], keywords: "notification notify alert desktop push workspace visible background dashboard observatory sidebar pin" },
+      { id: "overview", icon: "LayoutDashboard", rows: ["setUpWithBot", "systemPrompt"], keywords: "summary setup prompt preview tokens" },
+      { id: "identity", icon: "IdCard", rows: ["avatar", "colour", "shape", "imageUrl", "name", "title", "blurb", "voice", "readRepliesAloud"], keywords: "description picture color face upload generate speech speak tts" },
+      { id: "soul", icon: "ScrollText", rows: ["standingInstructions"], keywords: "system prompt soul behaviour behavior" },
+      { id: "chats", icon: "MessagesSquare", rows: ["notifyMe", "chatWorkspace", "showInSidebar"], keywords: "notification notify alert desktop push workspace visible background dashboard observatory sidebar pin" },
     ],
   },
   {
-    label: "Knowledge",
+    id: "knowledge",
     sections: [
-      { id: "skills", label: "Skills", icon: "Puzzle", rows: ["Library skills"], keywords: "skill github SKILL.md library" },
-      { id: "playbooks", label: "Playbooks", icon: "BookOpenCheck", rows: ["New playbook", "Trigger words", "Steps"], keywords: "playbook process guidance triggers steps procedure" },
-      { id: "memory", label: "Memory", icon: "Brain", rows: ["MEMORY.md", "Topic files", "Changes", "Daily log", "New topic file"], keywords: "memory notes remember undo journal log" },
+      { id: "skills", icon: "Puzzle", rows: ["librarySkills"], keywords: "skill github SKILL.md library" },
+      { id: "playbooks", icon: "BookOpenCheck", rows: ["newPlaybook", "triggerWords", "steps"], keywords: "playbook process guidance triggers steps procedure" },
+      { id: "memory", icon: "Brain", rows: ["memoryFile", "topicFiles", "changes", "dailyLog", "newTopicFile"], keywords: "memory notes remember undo journal log" },
     ],
   },
   {
-    label: "Automation",
-    sections: [{ id: "routines", label: "Routines", icon: "CalendarClock", rows: ["New routine", "Cadence", "Run now"], keywords: "schedule routine daily interval cron automation" }],
+    id: "automation",
+    sections: [{ id: "routines", icon: "CalendarClock", rows: ["newRoutine", "cadence", "runNow"], keywords: "schedule routine daily interval cron automation" }],
   },
   {
-    label: "Agent",
+    id: "agent",
     sections: [
-      { id: "access", label: "Access", icon: "KeyRound", rows: ["Working folder", "Paseo tools", "MCP servers", "Connected apps", "Always allowed"], keywords: "folder directory path mcp tools apps composio gmail slack grants library" },
-      { id: "model", label: "Model", icon: "Sparkles", rows: ["Host", "Agent profile", "Provider", "Model", "Thinking"], keywords: "effort reasoning" },
-      { id: "permissions", label: "Permissions", icon: "Shield", rows: ["Mode", "Contact other bots", "Allowed commands"], keywords: "approval permissions ask auto bots contact delegate commands allowlist shell" },
+      { id: "access", icon: "KeyRound", rows: ["workingFolder", "paseoTools", "mcpServers", "connectedApps", "alwaysAllowed"], keywords: "folder directory path mcp tools apps composio gmail slack grants library" },
+      { id: "model", icon: "Sparkles", rows: ["host", "agentProfile", "provider", "model", "thinking"], keywords: "effort reasoning" },
+      { id: "permissions", icon: "Shield", rows: ["mode", "contactOtherBots", "allowedCommands"], keywords: "approval permissions ask auto bots contact delegate commands allowlist shell" },
     ],
   },
   {
-    label: "Activity",
+    id: "activity",
     sections: [
-      { id: "history", label: "History", icon: "History", rows: ["Earlier versions"], keywords: "undo restore changes", modal: true },
-      { id: "usage", label: "Usage", icon: "ChartNoAxesColumn", rows: ["Chats", "Tokens", "Cost"], keywords: "usage", modal: true },
+      { id: "history", icon: "History", rows: ["earlierVersions"], keywords: "undo restore changes", modal: true },
+      { id: "usage", icon: "ChartNoAxesColumn", rows: ["chats", "tokens", "cost"], keywords: "usage", modal: true },
     ],
   },
 ];
 
 const SECTIONS = GROUPS.flatMap((group) => group.sections);
 
+/** A section's title in the app language, or null for an unknown or modal section. */
 export function botSectionTitle(id: string | undefined): string | null {
-  return SECTIONS.find((entry) => entry.id === id && !entry.modal)?.label ?? null;
+  const entry = SECTIONS.find((candidate) => candidate.id === id && !candidate.modal);
+  return entry ? tr(panelStrings, `panel.sections.${entry.id}`) : null;
 }
 
 export interface PanelProps {
@@ -121,12 +127,14 @@ export function BotPanel(props: BotPanelProps) {
   const problems = botProblems(bot, host.isLocal);
   const open = section ? SECTIONS.find((entry) => entry.id === section && !entry.modal) : undefined;
   const [sheet, setSheet] = useState<SectionEntry | null>(null);
+  const t = useStrings(panelStrings);
+  const title = (entry: SectionEntry) => t(`panel.sections.${entry.id}`);
   const choose = (entry: SectionEntry) => (entry.modal ? setSheet(entry) : onSection(entry.id));
 
   if (open) {
     return (
       <View style={{ flex: 1, backgroundColor: colors.surface0 }}>
-        {props.hostHeader ? null : <PanelHeader colors={colors} compact={compact} title={open.label} onBack={() => onSection(null)} onClose={onClose} />}
+        {props.hostHeader ? null : <PanelHeader colors={colors} compact={compact} title={title(open)} onBack={() => onSection(null)} onClose={onClose} />}
         <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ padding: 16, paddingTop: 24, paddingBottom: 32 + bottomInset }}>
           {renderSection(open.id, props)}
         </ScrollView>
@@ -137,42 +145,42 @@ export function BotPanel(props: BotPanelProps) {
   const needle = query.trim().toLowerCase();
   const matches = needle
     ? SECTIONS.flatMap((entry) => {
-        const rows = entry.rows.filter((row) => row.toLowerCase().includes(needle));
-        const hit = rows.length > 0 || `${entry.label} ${entry.keywords}`.toLowerCase().includes(needle);
+        const rows = entry.rows.map((row) => t(`panel.rows.${row}`)).filter((row) => row.toLowerCase().includes(needle));
+        const hit = rows.length > 0 || `${title(entry)} ${entry.keywords}`.toLowerCase().includes(needle);
         return hit ? [{ entry, rows }] : [];
       })
     : [];
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface0 }}>
-      {props.hostHeader ? null : <PanelHeader colors={colors} compact={compact} title={bot.name || "Untitled bot"} onClose={onClose} />}
+      {props.hostHeader ? null : <PanelHeader colors={colors} compact={compact} title={bot.name || t("panel.untitledBot")} onClose={onClose} />}
       <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 24 + bottomInset }}>
         <View style={{ paddingHorizontal: 8, paddingTop: 8, gap: 8 }}>
-          <SearchField colors={colors} value={query} onChangeText={setQuery} placeholder="Search settings" />
-          {problems.length > 0 ? <Alert colors={colors} variant="warning" title="Needs attention" description={problems} /> : null}
+          <SearchField colors={colors} value={query} onChangeText={setQuery} placeholder={t("panel.searchSettings")} />
+          {problems.length > 0 ? <Alert colors={colors} variant="warning" title={t("panel.needsAttention")} description={problems} /> : null}
         </View>
         {needle ? (
           <View style={{ paddingVertical: 8, paddingHorizontal: 8, gap: 2 }}>
             {matches.map(({ entry, rows }) => (
-              <SectionRow key={entry.id} colors={colors} compact={compact} entry={entry} hint={rows.join(", ")} onPress={() => choose(entry)} />
+              <SectionRow key={entry.id} colors={colors} compact={compact} entry={entry} label={title(entry)} hint={rows.join(t("history.separator"))} onPress={() => choose(entry)} />
             ))}
             {matches.length === 0 ? (
-              <Text style={{ fontSize: ui(14), color: colors.foregroundMuted, textAlign: "center", paddingVertical: 32 }}>No settings match "{query.trim()}"</Text>
+              <Text style={{ fontSize: ui(14), color: colors.foregroundMuted, textAlign: "center", paddingVertical: 32 }}>{t("panel.noMatch", { query: query.trim() })}</Text>
             ) : null}
           </View>
         ) : (
           GROUPS.map((group) => (
-            <View key={group.label} style={{ paddingVertical: 8, paddingHorizontal: 8, gap: 2 }}>
-              <Text style={{ fontSize: ui(14), color: nativeTokens(colors).foregroundExtraMuted, paddingHorizontal: 8, paddingVertical: 4 }}>{group.label}</Text>
+            <View key={group.id} style={{ paddingVertical: 8, paddingHorizontal: 8, gap: 2 }}>
+              <Text style={{ fontSize: ui(14), color: nativeTokens(colors).foregroundExtraMuted, paddingHorizontal: 8, paddingVertical: 4 }}>{t(`panel.groups.${group.id}`)}</Text>
               {group.sections.map((entry) => (
-                <SectionRow key={entry.id} colors={colors} compact={compact} entry={entry} onPress={() => choose(entry)} />
+                <SectionRow key={entry.id} colors={colors} compact={compact} entry={entry} label={title(entry)} onPress={() => choose(entry)} />
               ))}
             </View>
           ))
         )}
       </ScrollView>
       {sheet ? (
-        <Modal title={sheet.label} open onOpenChange={(next) => !next && setSheet(null)}>
+        <Modal title={title(sheet)} open onOpenChange={(next) => !next && setSheet(null)}>
           <Modal.Content>{renderSection(sheet.id, props)}</Modal.Content>
         </Modal>
       ) : null}
@@ -216,12 +224,12 @@ function renderSection(id: SectionId, props: PanelProps): ReactNode {
  * padding, radius 8, 16pt icon, muted 14pt label, surfaceSidebarHover on hover) with a
  * drill-in chevron when the detail replaces the list. Touch-sized (36) on compact.
  */
-function SectionRow({ colors, compact, entry, hint, onPress }: { colors: Colors; compact: boolean; entry: SectionEntry; hint?: string; onPress(): void }) {
+function SectionRow({ colors, compact, entry, label, hint, onPress }: { colors: Colors; compact: boolean; entry: SectionEntry; label: string; hint?: string; onPress(): void }) {
   const { hovered, hoverProps } = useHover();
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={entry.label}
+      accessibilityLabel={label}
       onPress={onPress}
       {...hoverProps}
       style={({ pressed }) => ({
@@ -238,7 +246,7 @@ function SectionRow({ colors, compact, entry, hint, onPress }: { colors: Colors;
       <Icon name={entry.icon} size={16} color={hovered ? colors.foreground : colors.foregroundMuted} />
       <View style={{ flex: 1, minWidth: 0 }}>
         <Text numberOfLines={1} style={{ fontSize: ui(14), color: hovered ? colors.foreground : colors.foregroundMuted }}>
-          {entry.label}
+          {label}
         </Text>
         {hint ? (
           <Text numberOfLines={1} style={{ fontSize: ui(12), color: colors.foregroundMuted }}>
@@ -257,6 +265,7 @@ function SectionRow({ colors, compact, entry, hint, onPress }: { colors: Colors;
  * the title is ScreenTitle (14pt, weight 300 desktop / 400 compact).
  */
 function PanelHeader({ colors, compact, title, onBack, onClose }: { colors: Colors; compact: boolean; title: string; onBack?: () => void; onClose(): void }) {
+  const t = useStrings(panelStrings);
   return (
     <View
       style={{
@@ -271,11 +280,11 @@ function PanelHeader({ colors, compact, title, onBack, onClose }: { colors: Colo
         backgroundColor: colors.surface0,
       }}
     >
-      {onBack ? <HeaderButton colors={colors} compact={compact} icon="ArrowLeft" label="Back to bot settings" iconSize={20} onPress={onBack} /> : null}
+      {onBack ? <HeaderButton colors={colors} compact={compact} icon="ArrowLeft" label={t("panel.backToSettings")} iconSize={20} onPress={onBack} /> : null}
       <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontSize: ui(14), fontWeight: compact ? "400" : "300", color: colors.foreground }}>
         {title}
       </Text>
-      <HeaderButton colors={colors} compact={compact} icon="X" label="Close bot settings" iconSize={18} onPress={onClose} />
+      <HeaderButton colors={colors} compact={compact} icon="X" label={t("panel.closeSettings")} iconSize={18} onPress={onClose} />
     </View>
   );
 }

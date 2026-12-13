@@ -14,6 +14,8 @@ import { useMenu } from "../ui/Menu";
 import { Alert, type BadgeVariant, Button, CardNote, DrillRow, InputField, KebabButton, PressableRow, RowText, SectionLink, SheetFooter, StatusBadge, TextAreaField } from "./controls";
 import type { PanelProps } from "./BotPanel";
 import { RoutineStopRequests, routineStopNotice, visibleRoutineRuns } from "./routine-runs";
+import { tr, useStrings } from "../i18n";
+import { panelStrings } from "../i18n/panel";
 
 type Colors = PanelProps["colors"];
 
@@ -24,30 +26,30 @@ type Colors = PanelProps["colors"];
 /** Paseo's formatNextRun (utils/schedule-format.ts): "soon", "in 12m", "in 3h", "in 2d". */
 function formatNextRun(next: Date, now: number = Date.now()): string {
   const diff = next.getTime() - now;
-  if (diff < 60_000) return "soon";
-  if (diff < 3_600_000) return `in ${Math.round(diff / 60_000)}m`;
-  if (diff < 86_400_000) return `in ${Math.round(diff / 3_600_000)}h`;
-  return `in ${Math.round(diff / 86_400_000)}d`;
+  if (diff < 60_000) return tr(panelStrings, "routines.soon");
+  if (diff < 3_600_000) return tr(panelStrings, "routines.inMinutes", { n: Math.round(diff / 60_000) });
+  if (diff < 86_400_000) return tr(panelStrings, "routines.inHours", { n: Math.round(diff / 3_600_000) });
+  return tr(panelStrings, "routines.inDays", { n: Math.round(diff / 86_400_000) });
 }
 
 function routineState(routine: Routine, next: Date | null): { label: string; variant: BadgeVariant } {
-  if (!routine.enabled) return { label: "Paused", variant: "muted" };
+  if (!routine.enabled) return { label: tr(panelStrings, "routines.state.paused"), variant: "muted" };
   // A webhook routine has no next time but stays ready to run.
-  if (!next && routine.schedule.kind !== "webhook") return { label: "Finished", variant: "muted" };
-  return { label: "Active", variant: "success" };
+  if (!next && routine.schedule.kind !== "webhook") return { label: tr(panelStrings, "routines.state.finished"), variant: "muted" };
+  return { label: tr(panelStrings, "routines.state.active"), variant: "success" };
 }
 
 /** Cadence → history → future, like Paseo's schedule rows; status stays on the badge. */
 function routineMeta(routine: Routine, run: RoutineRun | undefined, next: Date | null): string {
   const parts = [describeSchedule(routine.schedule)];
   const when = relativeTime(run?.startedAt);
-  if (!run) parts.push("Never run");
-  else if (run.status === "failed") parts.push(`Failed ${when}: ${run.error ?? "unknown error"}`);
-  else if (run.status === "canceled") parts.push(`Stopped ${when}`);
-  else if (run.status === "skipped-busy") parts.push(`Skipped ${when}, still working`);
-  else if (run.status === "skipped-missed") parts.push(`Missed ${when}`);
-  else parts.push(`Last run ${when}`);
-  if (routine.enabled && next) parts.push(`Next run ${formatNextRun(next)}`);
+  if (!run) parts.push(tr(panelStrings, "routines.meta.never"));
+  else if (run.status === "failed") parts.push(tr(panelStrings, "routines.meta.failed", { when, error: run.error ?? tr(panelStrings, "routines.meta.unknownError") }));
+  else if (run.status === "canceled") parts.push(tr(panelStrings, "routines.meta.stopped", { when }));
+  else if (run.status === "skipped-busy") parts.push(tr(panelStrings, "routines.meta.skippedBusy", { when }));
+  else if (run.status === "skipped-missed") parts.push(tr(panelStrings, "routines.meta.missed", { when }));
+  else parts.push(tr(panelStrings, "routines.meta.last", { when }));
+  if (routine.enabled && next) parts.push(tr(panelStrings, "routines.meta.next", { when: formatNextRun(next) }));
   return parts.join(" · ");
 }
 
@@ -55,8 +57,6 @@ const ROUTINES_KEY = ["paseo-bots", "routines"];
 const UPCOMING = 6;
 const UPCOMING_DAYS = 7;
 const RECENT = 10;
-const RUN_LABELS: Record<RoutineRun["status"], string> = { running: "Running", succeeded: "Done", failed: "Failed", canceled: "Stopped", "skipped-busy": "Skipped, still working", "skipped-missed": "Missed" };
-const TRIGGER_LABELS: Record<RoutineRun["trigger"], string> = { schedule: "on schedule", manual: "run by you", webhook: "from its webhook" };
 
 /** "Today 09:00", "Tomorrow 09:00" or "Mon, Sep 28 09:00". */
 function runTime(at: Date, now: Date): string {
@@ -64,9 +64,9 @@ function runTime(at: Date, now: Date): string {
   const day = new Date(at.getFullYear(), at.getMonth(), at.getDate()).getTime();
   const today = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
   const offset = Math.round((day - today) / 86_400_000);
-  if (offset === 0) return `Today ${time}`;
-  if (offset === 1) return `Tomorrow ${time}`;
-  if (offset === -1) return `Yesterday ${time}`;
+  if (offset === 0) return tr(panelStrings, "routines.today", { time });
+  if (offset === 1) return tr(panelStrings, "routines.tomorrow", { time });
+  if (offset === -1) return tr(panelStrings, "routines.yesterday", { time });
   return `${at.toLocaleDateString(undefined, { weekday: "short", month: "short", day: "numeric" })} ${time}`;
 }
 
@@ -79,6 +79,7 @@ export function RoutinesSection({ colors, bot, localHost, onPatch, flush, onOpen
   const toast = useToast();
   const menu = useMenu();
   const queryClient = useQueryClient();
+  const t = useStrings(panelStrings);
   const [runs, setRuns] = useState(false);
   const [stopping, setStopping] = useState<ReadonlySet<string>>(new Set());
   const [stopErrors, setStopErrors] = useState<Record<string, string>>({});
@@ -96,9 +97,9 @@ export function RoutinesSection({ colors, bot, localHost, onPatch, flush, onOpen
     try {
       await flush();
       const { run: started } = await runNow({ botId: bot.id, routineId: routine.id });
-      if (started.status === "running") toast.show(`Started "${routine.name}". It appears as a chat under ${bot.name}.`, { variant: "success" });
-      else if (started.status === "skipped-busy") toast.show(`"${routine.name}" is still working on its last run.`);
-      else toast.error(started.error ?? "Couldn't start the run.");
+      if (started.status === "running") toast.show(t("routines.started", { routine: routine.name, bot: bot.name }), { variant: "success" });
+      else if (started.status === "skipped-busy") toast.show(t("routines.stillWorking", { routine: routine.name }));
+      else toast.error(started.error ?? t("routines.couldNotStart"));
       void queryClient.invalidateQueries({ queryKey: ["paseo-bots"] });
     } catch (error) {
       toast.error(errorText(error));
@@ -137,7 +138,7 @@ export function RoutinesSection({ colors, bot, localHost, onPatch, flush, onOpen
     try {
       await flush();
       await copyText((await webhook({ routineId: routine.id })).url);
-      toast.show("Webhook URL copied", { variant: "success" });
+      toast.show(t("routines.webhookCopied"), { variant: "success" });
     } catch (error) {
       toast.error(errorText(error));
     }
@@ -145,16 +146,16 @@ export function RoutinesSection({ colors, bot, localHost, onPatch, flush, onOpen
 
   const remove = async (routine: Routine) => {
     const confirmed = await confirmDialog({
-      title: "Delete routine",
-      message: `Delete "${routine.name}"? This cannot be undone.`,
-      confirmLabel: "Delete",
+      title: t("routines.deleteTitle"),
+      message: t("common.deleteCannotUndo", { name: routine.name }),
+      confirmLabel: t("common.delete"),
       destructive: true,
     });
     if (confirmed) setRoutines(bot.routines.filter((entry) => entry.id !== routine.id));
   };
 
   if (!host.isLocal) {
-    return <Alert colors={colors} description="Routines run on the host that stores the bot. Switch the bot to this host to schedule it." />;
+    return <Alert colors={colors} description={t("routines.remoteOnly")} />;
   }
 
   const now = new Date();
@@ -172,45 +173,45 @@ export function RoutinesSection({ colors, bot, localHost, onPatch, flush, onOpen
       {records.isError ? <Alert colors={colors} description={errorText(records.error)} /> : null}
       {records.data?.scheduler === false ? (
         <View style={{ marginBottom: 24 }}>
-          <Alert colors={colors} variant="warning" description={records.data.error ?? "The scheduler is connecting to Paseo. Routines resume when the connection is ready."} />
+          <Alert colors={colors} variant="warning" description={records.data.error ?? t("routines.schedulerConnecting")} />
         </View>
       ) : null}
       <SettingsSection
-        title="Routines"
-        info="Each run starts a new chat under this bot with the routine's prompt, at the bot's mode. Runs missed by under 12 hours catch up once."
-        trailing={<SectionLink colors={colors} label="New routine" onPress={() => setEditing("new")} />}
+        title={t("routines.title")}
+        info={t("routines.info")}
+        trailing={<SectionLink colors={colors} label={t("routines.new")} onPress={() => setEditing("new")} />}
       >
         <SettingsCard>
-          {bot.routines.length === 0 ? <CardNote colors={colors} text="No routines yet" /> : null}
+          {bot.routines.length === 0 ? <CardNote colors={colors} text={t("routines.empty")} /> : null}
           {bot.routines.map((routine) => {
             const record = recordOf(routine);
             const next = nextRun(scheduleFor(routine.schedule), new Date(record?.lastRunAt ?? routine.createdAt), now);
             const badge = routineState(routine, next);
             return (
-              <PressableRow key={routine.id} colors={colors} accessibilityLabel={`Edit routine ${routine.name}`} onPress={() => setEditing(routine)}>
+              <PressableRow key={routine.id} colors={colors} accessibilityLabel={t("routines.editLabel", { name: routine.name })} onPress={() => setEditing(routine)}>
                 {() => (
                   <>
-                    <RowText colors={colors} label={routine.name || "Untitled routine"} hint={routineMeta(routine, record?.runs.at(-1), next)} hintLines={2} />
+                    <RowText colors={colors} label={routine.name || t("routines.untitled")} hint={routineMeta(routine, record?.runs.at(-1), next)} hintLines={2} />
                     <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
                       <StatusBadge colors={colors} label={badge.label} variant={badge.variant} />
                       <KebabButton
                         colors={colors}
-                        label="Routine actions"
+                        label={t("routines.actions")}
                         onOpen={(anchor) =>
                           menu.open({
                             anchor,
                             align: "end",
                             width: 220,
-                            title: routine.name || "Routine",
+                            title: routine.name || t("routines.routine"),
                             entries: [
-                              { label: "Edit routine", icon: "Pencil", onSelect: () => setEditing(routine) },
+                              { label: t("routines.edit"), icon: "Pencil", onSelect: () => setEditing(routine) },
                               routine.enabled
-                                ? { label: "Pause routine", icon: "Pause", onSelect: () => update(routine.id, { enabled: false }) }
-                                : { label: "Resume routine", icon: "Play", onSelect: () => update(routine.id, { enabled: true }) },
-                              { label: "Run now", icon: "RotateCw", disabled: !routine.prompt.trim(), pendingLabel: "Starting...", onSelect: () => run(routine) },
-                              ...(routine.schedule.kind === "webhook" ? [{ label: "Copy webhook URL", icon: "Webhook", onSelect: () => copyWebhook(routine) }] : []),
+                                ? { label: t("routines.pause"), icon: "Pause", onSelect: () => update(routine.id, { enabled: false }) }
+                                : { label: t("routines.resume"), icon: "Play", onSelect: () => update(routine.id, { enabled: true }) },
+                              { label: t("routines.runNow"), icon: "RotateCw", disabled: !routine.prompt.trim(), pendingLabel: t("routines.starting"), onSelect: () => run(routine) },
+                              ...(routine.schedule.kind === "webhook" ? [{ label: t("routines.copyWebhook"), icon: "Webhook", onSelect: () => copyWebhook(routine) }] : []),
                               { kind: "separator" as const },
-                              { label: "Delete routine", icon: "Trash2", destructive: true, onSelect: () => void remove(routine) },
+                              { label: t("routines.delete"), icon: "Trash2", destructive: true, onSelect: () => void remove(routine) },
                             ],
                           })
                         }
@@ -224,45 +225,45 @@ export function RoutinesSection({ colors, bot, localHost, onPatch, flush, onOpen
         </SettingsCard>
       </SettingsSection>
       {bot.routines.length ? (
-        <SettingsSection title="Activity">
+        <SettingsSection title={t("common.activity")}>
           <SettingsCard>
             <DrillRow
               colors={colors}
-              label="Runs"
-              hint={[upcoming[0] ? `Next ${runTime(upcoming[0].at, now)}` : null, latestRun ? `last ${runTime(new Date(latestRun.run.startedAt), now)}` : null].filter(Boolean).join(", ") || "None yet"}
+              label={t("routines.runs")}
+              hint={[upcoming[0] ? t("routines.nextAt", { time: runTime(upcoming[0].at, now) }) : null, latestRun ? t("routines.lastAt", { time: runTime(new Date(latestRun.run.startedAt), now) }) : null].filter(Boolean).join(t("history.separator")) || t("common.noneYet")}
               onPress={() => setRuns(true)}
             />
           </SettingsCard>
         </SettingsSection>
       ) : null}
       {runs ? (
-        <Modal title="Runs" open onOpenChange={(next) => !next && setRuns(false)}>
+        <Modal title={t("routines.runs")} open onOpenChange={(next) => !next && setRuns(false)}>
           <Modal.Content contentContainerStyle={{ gap: 0 }}>
-            <SettingsSection title="Upcoming" info={`The next runs over the coming ${UPCOMING_DAYS} days, in your device's time zone.`}>
+            <SettingsSection title={t("routines.upcomingTitle")} info={t("routines.upcomingInfo", { days: UPCOMING_DAYS })}>
               <SettingsCard>
-                {upcoming.length === 0 ? <CardNote colors={colors} text="Nothing scheduled" /> : null}
+                {upcoming.length === 0 ? <CardNote colors={colors} text={t("routines.nothingScheduled")} /> : null}
                 {upcoming.map(({ at, routine }) => (
                   <SettingsRow key={`${routine.id}:${at.getTime()}`} label={runTime(at, now)} hint={routine.name} />
                 ))}
               </SettingsCard>
             </SettingsSection>
-            <SettingsSection title="Active and recent runs" info="Open a run to see its chat. Stop ends an active turn without changing its schedule or undoing actions already completed.">
+            <SettingsSection title={t("routines.recentTitle")} info={t("routines.recentInfo")}>
               <SettingsCard>
-                {recent.length === 0 ? <CardNote colors={colors} text="No runs yet" /> : null}
+                {recent.length === 0 ? <CardNote colors={colors} text={t("routines.noRuns")} /> : null}
                 {recent.map(({ run: entry, routine }) => {
-                  const hint = [`${runTime(new Date(entry.startedAt), now)} · ${RUN_LABELS[entry.status]} · ${TRIGGER_LABELS[entry.trigger]}`, entry.error ?? entry.output].filter(Boolean).join("\n");
+                  const hint = [`${runTime(new Date(entry.startedAt), now)} · ${t(`routines.status.${entry.status}`)} · ${t(`routines.trigger.${entry.trigger}`)}`, entry.error ?? entry.output].filter(Boolean).join("\n");
                   const agentId = entry.agentId;
                   return <Fragment key={entry.id}>
                     {agentId ? <SettingsAction
                       label={routine.name}
                       hint={hint}
-                      actionLabel="Open chat"
+                      actionLabel={t("routines.openChat")}
                       onPress={() => {
                         setRuns(false);
                         onOpenChat(agentId);
                       }}
                     /> : <SettingsRow label={routine.name} hint={hint} />}
-                    {entry.status === "running" ? <SettingsAction label="Active run" actionLabel={stopping.has(entry.id) ? "Stopping…" : stopErrors[entry.id] ? "Retry stop" : "Stop"} disabled={stopping.has(entry.id)} error={stopErrors[entry.id]} onPress={() => void stop(routine, entry)} /> : null}
+                    {entry.status === "running" ? <SettingsAction label={t("routines.activeRun")} actionLabel={stopping.has(entry.id) ? t("routines.stopping") : stopErrors[entry.id] ? t("routines.retryStop") : t("routines.stop")} disabled={stopping.has(entry.id)} error={stopErrors[entry.id]} onPress={() => void stop(routine, entry)} /> : null}
                   </Fragment>;
                 })}
               </SettingsCard>
@@ -327,27 +328,28 @@ function RoutineForm({ colors, bot, host, hostTimeZone, routine, onCancel, onSub
   // Presets rewrite the cron field; remounting it is how Paseo's CadenceEditor resets it too.
   const [cronKey, setCronKey] = useState(0);
   const chats = useBotChats(host, bot.id);
+  const t = useStrings(panelStrings);
 
   const once = schedule.kind === "once";
   const hook = schedule.kind === "webhook";
   const interval = schedule.kind === "interval";
-  const zoneError = !hook && !interval && !validTimeZone(timeZone) ? "Use an IANA time zone, for example Europe/Prague" : null;
+  const zoneError = !hook && !interval && !validTimeZone(timeZone) ? t("routines.form.zoneError") : null;
   const minutes = Number(intervalText);
-  const intervalError = interval && (!Number.isInteger(minutes) || minutes < 5 || minutes > 1440) ? "Enter a whole number from 5 to 1440" : null;
+  const intervalError = interval && (!Number.isInteger(minutes) || minutes < 5 || minutes > 1440) ? t("routines.form.intervalError") : null;
   const trimmedCron = cronText.trim();
   const presetValue = once ? ONCE : hook ? WEBHOOK : interval ? INTERVAL : (CRON_PRESETS.find((preset) => preset.expression === trimmedCron)?.id ?? CUSTOM_CRON);
   const cronError = once || hook || interval ? null : validateCron(trimmedCron);
   const onceDate = once ? parseLocalDateTime(onceText, timeZone) : null;
   const onceChanged = original.kind !== "once" || onceDate?.getTime() !== new Date(original.at).getTime();
-  const onceError = !once || zoneError ? null : !onceDate ? "Use YYYY-MM-DD HH:MM" : onceChanged && onceDate.getTime() <= Date.now() ? "Pick a time in the future" : null;
+  const onceError = !once || zoneError ? null : !onceDate ? t("routines.form.onceFormat") : onceChanged && onceDate.getTime() <= Date.now() ? t("routines.form.onceFuture") : null;
   const canSubmit = prompt.trim().length > 0 && prompt.length <= 20_000 && !cronError && !onceError && !zoneError && !intervalError;
 
   // Runs' own chats aren't offered as a results chat; a chosen chat that's gone stays listed so it can be changed.
   const resultChats = (chats.data ?? []).filter((chat) => !chat.labels?.[ROUTINE_LABEL]);
   const resultOptions = [
-    { label: "Only the run's own chat", value: OWN_CHAT },
+    { label: t("routines.form.ownChat"), value: OWN_CHAT },
     ...resultChats.map((chat) => ({ label: displayTitle(chat.title), value: chat.id })),
-    ...(resultsChatId && !resultChats.some((chat) => chat.id === resultsChatId) ? [{ label: "A chat that's no longer here", value: resultsChatId }] : []),
+    ...(resultsChatId && !resultChats.some((chat) => chat.id === resultsChatId) ? [{ label: t("routines.form.goneChat"), value: resultsChatId }] : []),
   ];
 
   const submit = () => {
@@ -362,20 +364,20 @@ function RoutineForm({ colors, bot, host, hostTimeZone, routine, onCancel, onSub
   };
 
   return (
-    <Modal title={routine ? "Edit routine" : "New routine"} open onOpenChange={(open) => !open && onCancel()}>
+    <Modal title={routine ? t("routines.form.edit") : t("routines.form.new")} open onOpenChange={(open) => !open && onCancel()}>
       <Modal.Content contentContainerStyle={{ gap: 0 }}>
         <View style={{ marginBottom: 24 }}>
           <SettingsCard>
-            <InputField colors={colors} label="Name" initialValue={name} placeholder="Morning check-in" onChangeText={setName} />
-            <TextAreaField colors={colors} label="Prompt" hint="Sent as the first message of each run" error={prompt.length > 20_000 ? "Keep the prompt within 20,000 characters" : null} defaultValue={prompt} onChangeText={setPrompt} placeholder="What should the bot do each run?" />
+            <InputField colors={colors} label={t("common.name")} initialValue={name} placeholder={t("routines.form.namePlaceholder")} onChangeText={setName} />
+            <TextAreaField colors={colors} label={t("routines.form.prompt")} hint={t("routines.form.promptHint")} error={prompt.length > 20_000 ? t("routines.form.promptTooLong") : null} defaultValue={prompt} onChangeText={setPrompt} placeholder={t("routines.form.promptPlaceholder")} />
           </SettingsCard>
         </View>
-        <SettingsSection title="Cadence" info="A run that is still working when the next is due is skipped. Calendar schedules follow the selected time zone, including daylight saving.">
+        <SettingsSection title={t("routines.form.cadenceTitle")} info={t("routines.form.cadenceInfo")}>
           <SettingsCard>
             <SettingsSelect
-              label="Repeats"
+              label={t("routines.form.repeats")}
               value={presetValue}
-              options={[...CRON_PRESETS.map((preset) => ({ label: preset.label, value: preset.id })), { label: "Custom cron", value: CUSTOM_CRON }, { label: "Fixed interval", value: INTERVAL }, { label: "Once", value: ONCE }, { label: "When its webhook is called", value: WEBHOOK }]}
+              options={[...CRON_PRESETS.map((preset) => ({ label: preset.label, value: preset.id })), { label: t("routines.form.customCron"), value: CUSTOM_CRON }, { label: t("routines.form.interval"), value: INTERVAL }, { label: t("routines.form.once"), value: ONCE }, { label: t("routines.form.webhook"), value: WEBHOOK }]}
               onValueChange={(value) => {
                 if (value === INTERVAL) { setSchedule({ kind: "interval", minutes: Number(intervalText) || 60 }); return; }
                 if (value === CUSTOM_CRON) { setSchedule({ kind: "cron", expression: cronText, timeZone }); return; }
@@ -394,16 +396,16 @@ function RoutineForm({ colors, bot, host, hostTimeZone, routine, onCancel, onSub
                 setSchedule({ kind: "cron", expression: preset.expression, timeZone });
               }}
             />
-            {!hook && !interval ? <InputField colors={colors} label="Time zone" initialValue={timeZone} placeholder="Europe/Prague" hint={`Host: ${hostTimeZone}`} error={zoneError} autoCapitalize="none" autoCorrect={false} onChangeText={setTimeZone} /> : null}
+            {!hook && !interval ? <InputField colors={colors} label={t("routines.form.timeZone")} initialValue={timeZone} placeholder="Europe/Prague" hint={t("routines.form.hostZone", { zone: hostTimeZone })} error={zoneError} autoCapitalize="none" autoCorrect={false} onChangeText={setTimeZone} /> : null}
             {hook ? (
-              routine ? <WebhookRows colors={colors} routineId={id} /> : <CardNote colors={colors} text="Save this routine to get its webhook URL. Only callers on the host can reach this URL." />
+              routine ? <WebhookRows colors={colors} routineId={id} /> : <CardNote colors={colors} text={t("routines.form.saveForWebhook")} />
             ) : interval ? (
-              <InputField colors={colors} label="Every (minutes)" initialValue={intervalText} hint="5 to 1440 minutes. Fixed intervals keep their cadence." error={intervalError} onChangeText={setIntervalText} />
+              <InputField colors={colors} label={t("routines.form.every")} initialValue={intervalText} hint={t("routines.form.everyHint")} error={intervalError} onChangeText={setIntervalText} />
             ) : once ? (
               <InputField colors={colors}
                 key="once"
-                label="At"
-                hint={onceDate ? `${onceDate.toLocaleString()} on your device` : "YYYY-MM-DD HH:MM in the selected time zone"}
+                label={t("routines.form.at")}
+                hint={onceDate ? t("routines.form.onDevice", { time: onceDate.toLocaleString() }) : t("routines.form.atHint")}
                 error={onceError}
                 initialValue={onceText}
                 placeholder="2026-09-27 09:00"
@@ -416,7 +418,7 @@ function RoutineForm({ colors, bot, host, hostTimeZone, routine, onCancel, onSub
             ) : (
               <InputField colors={colors}
                 key={`cron-${cronKey}`}
-                label="Cron"
+                label={t("routines.form.cron")}
                 monospace
                 autoCapitalize="none"
                 autoCorrect={false}
@@ -432,14 +434,14 @@ function RoutineForm({ colors, bot, host, hostTimeZone, routine, onCancel, onSub
             )}
           </SettingsCard>
         </SettingsSection>
-        <SettingsSection title="Results" info="Every run has its own chat. A results chat also gets a card for each run with how it went.">
+        <SettingsSection title={t("routines.form.resultsTitle")} info={t("routines.form.resultsInfo")}>
           <SettingsCard>
-            <SettingsSelect label="Post results to" value={resultsChatId ?? OWN_CHAT} options={resultOptions} onValueChange={(value) => setResultsChatId(value === OWN_CHAT ? null : value)} />
+            <SettingsSelect label={t("routines.form.postTo")} value={resultsChatId ?? OWN_CHAT} options={resultOptions} onValueChange={(value) => setResultsChatId(value === OWN_CHAT ? null : value)} />
           </SettingsCard>
         </SettingsSection>
         <SheetFooter>
-          <Button colors={colors} size="md" label="Cancel" onPress={onCancel} style={{ flex: 1 }} />
-          <Button colors={colors} size="md" variant="default" label={routine ? "Save changes" : "Create routine"} disabled={!canSubmit} onPress={submit} style={{ flex: 1 }} />
+          <Button colors={colors} size="md" label={t("common.cancel")} onPress={onCancel} style={{ flex: 1 }} />
+          <Button colors={colors} size="md" variant="default" label={routine ? t("common.saveChanges") : t("routines.form.create")} disabled={!canSubmit} onPress={submit} style={{ flex: 1 }} />
         </SheetFooter>
       </Modal.Content>
     </Modal>
@@ -453,9 +455,10 @@ function WebhookRows({ colors, routineId }: { colors: Colors; routineId: string 
   const queryClient = useQueryClient();
   const key = ["paseo-bots", "webhook", routineId];
   const url = useQuery({ queryKey: key, queryFn: () => webhook({ routineId }) });
+  const t = useStrings(panelStrings);
 
   const rotate = async () => {
-    const confirmed = await confirmDialog({ title: "New webhook URL", message: "The current URL stops working. Anything that calls it needs the new one.", confirmLabel: "Replace", destructive: true });
+    const confirmed = await confirmDialog({ title: t("routines.webhook.rotateTitle"), message: t("routines.webhook.rotateMessage"), confirmLabel: t("common.replace"), destructive: true });
     if (!confirmed) return;
     try {
       queryClient.setQueryData(key, await webhook({ routineId, rotate: true }));
@@ -468,13 +471,13 @@ function WebhookRows({ colors, routineId }: { colors: Colors; routineId: string 
   return (
     <>
       <SettingsAction
-        label="Webhook URL"
-        hint={value ?? (url.isError ? errorText(url.error) : "Loading...")}
-        actionLabel="Copy"
+        label={t("routines.webhook.url")}
+        hint={value ?? (url.isError ? errorText(url.error) : t("common.loading"))}
+        actionLabel={t("common.copy")}
         disabled={!value}
-        onPress={() => void copyText(value!).then(() => toast.show("Webhook URL copied", { variant: "success" })).catch((error) => toast.error(errorText(error)))}
+        onPress={() => void copyText(value!).then(() => toast.show(t("routines.webhookCopied"), { variant: "success" })).catch((error) => toast.error(errorText(error)))}
       />
-      <SettingsAction label="New URL" hint="POST to it from this computer; the body reaches the bot as data, not instructions." actionLabel="Replace" disabled={!value} onPress={() => void rotate()} />
+      <SettingsAction label={t("routines.webhook.newUrl")} hint={t("routines.webhook.newUrlHint")} actionLabel={t("common.replace")} disabled={!value} onPress={() => void rotate()} />
     </>
   );
 }

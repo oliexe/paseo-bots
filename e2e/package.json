@@ -1,0 +1,16 @@
+{
+  "name": "paseo-bots-e2e",
+  "private": true,
+  "type": "module",
+  "description": "End-to-end walkthrough of paseo-bots in an isolated Paseo daemon with a scripted provider and its web UI.",
+  "scripts": {
+    "test": "node run.mjs"
+  },
+  "dependencies": {
+    "@getpaseo/cli": "0.21.2",
+    "@getpaseo/server": "0.21.2",
+    "paseo-scripted-provider": "0.5.1",
+    "paseo-scripted-provider-testkit": "0.5.1",
+    "playwright": "1.58.2"
+  }
+}

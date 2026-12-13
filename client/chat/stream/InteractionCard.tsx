@@ -12,6 +12,8 @@ import { errorText } from "../../native";
 import { TextAreaField } from "../../panel/controls";
 import { useDeviceStorage } from "../composer/storage";
 import { appendDraftText } from "../composer/logic";
+import { useStrings } from "../../i18n";
+import { chatStrings } from "../../i18n/chat";
 
 type Colors = PluginTheme["colors"];
 const queryKey = (card: Pick<Interaction, "id" | "agentId">) => ["paseo-bots", "interaction", card.agentId, card.id];
@@ -49,6 +51,7 @@ export function InteractionCard(props: { colors: Colors; compact: boolean; initi
 }
 
 function CardContent({ colors, initial, onUseDraft }: { colors: Colors; compact: boolean; initial: Interaction; onUseDraft?(text: string): void }) {
+  const t = useStrings(chatStrings);
   const nativeComposers = useComposers({ agentId: initial.agentId });
   const get = useRpc(interactionGetRpc);
   const respond = useRpc(interactionRespondRpc);
@@ -99,8 +102,8 @@ function CardContent({ colors, initial, onUseDraft }: { colors: Colors; compact:
     edit({ ...draft, selected: spec.multiple ? draft.selected.includes(id) ? draft.selected.filter((entry) => entry !== id) : [...draft.selected, id] : [id] });
   };
   const copyDraft = async () => {
-    try { await copyText(displayed.text); toast.show("Draft copied", { variant: "success" }); }
-    catch (failure) { toast.error(`Couldn't copy the draft: ${errorText(failure)}`); }
+    try { await copyText(displayed.text); toast.show(t("interaction.draftCopied"), { variant: "success" }); }
+    catch (failure) { toast.error(t("interaction.copyFailed", { error: errorText(failure) })); }
   };
   const addToReply = async () => {
     try {
@@ -111,38 +114,38 @@ function CardContent({ colors, initial, onUseDraft }: { colors: Colors; compact:
         composer.setPrompt(appendDraftText(composer.prompt, displayed.text));
         await composer.focus();
       }
-      toast.show("Draft added to your reply", { variant: "success" });
-    } catch (failure) { toast.error(`Couldn't open the reply: ${errorText(failure)}`); }
+      toast.show(t("interaction.draftAdded"), { variant: "success" });
+    } catch (failure) { toast.error(t("interaction.replyFailed", { error: errorText(failure) })); }
   };
 
-  const status = settled ? card.status === "dismissed" ? "Dismissed" : "Answered" : card.status === "submitting" ? "Sending answer" : "Your input";
+  const status = settled ? card.status === "dismissed" ? t("interaction.dismissed") : t("interaction.answered") : card.status === "submitting" ? t("interaction.sendingAnswer") : t("interaction.yourInput");
   const fields = spec.kind === "form" || spec.kind === "draft" ? spec.fields : [];
-  const shownError = settled ? null : card.error ?? error ?? (query.isError ? `Couldn't check this card: ${errorText(query.error)}` : null);
+  const shownError = settled ? null : card.error ?? error ?? (query.isError ? t("interaction.checkFailed", { error: errorText(query.error) }) : null);
 
   return (
     <SettingsSection title={spec.title} info={spec.description || undefined}>
       <SettingsCard>
-        <SettingsRow label="Status" hint={status} />
+        <SettingsRow label={t("common.status")} hint={status} />
         {spec.kind === "confirm" && spec.preview ? <View style={{ padding: 16 }}><Markdown>{spec.preview}</Markdown></View> : null}
         {spec.kind === "choice" ? spec.multiple ? <>
-          <SettingsRow label="Choices" hint="Select all that apply." />
+          <SettingsRow label={t("interaction.choices")} hint={t("interaction.selectAll")} />
           {spec.options.map((option) => <SettingsSwitch key={option.id} label={option.label} hint={option.description} value={displayed.selected.includes(option.id)} disabled={!editable} onValueChange={() => select(option.id)} />)}
-        </> : <SettingsSelect label="Choice" hint={spec.options.find((option) => displayed.selected.includes(option.id))?.description} value={displayed.selected[0] ?? ""} options={[{ label: "Choose an option", value: "" }, ...spec.options.map((option) => ({ label: option.label, value: option.id }))]} disabled={!editable} onValueChange={(id) => edit({ ...draft, selected: id ? [id] : [] })} /> : null}
+        </> : <SettingsSelect label={t("interaction.choice")} hint={spec.options.find((option) => displayed.selected.includes(option.id))?.description} value={displayed.selected[0] ?? ""} options={[{ label: t("interaction.chooseOption"), value: "" }, ...spec.options.map((option) => ({ label: option.label, value: option.id }))]} disabled={!editable} onValueChange={(id) => edit({ ...draft, selected: id ? [id] : [] })} /> : null}
         {fields.map((field) => <CardField key={field.id} colors={colors} field={field} value={displayed.values[field.id] ?? ""} editable={editable} onChange={(value) => updateValue(field.id, value)} />)}
         {spec.kind === "draft" ? <>
-          <TextAreaField colors={colors} label="Draft" accessibilityLabel={`${spec.title} draft`} editable={editable} value={displayed.text} maxLength={50_000} onChangeText={(text) => edit({ ...draft, text })} />
-          <SettingsAction label="Copy draft" actionLabel="Copy" onPress={() => void copyDraft()} />
-          {onUseDraft || nativeComposers.length ? <SettingsAction label="Add to reply" hint="Preserves the text already in your reply" actionLabel="Add" onPress={() => void addToReply()} /> : null}
+          <TextAreaField colors={colors} label={t("interaction.draft")} accessibilityLabel={t("interaction.draftInput", { title: spec.title })} editable={editable} value={displayed.text} maxLength={50_000} onChangeText={(text) => edit({ ...draft, text })} />
+          <SettingsAction label={t("interaction.copyDraft")} actionLabel={t("common.copy")} onPress={() => void copyDraft()} />
+          {onUseDraft || nativeComposers.length ? <SettingsAction label={t("interaction.addToReply")} hint={t("interaction.addToReplyHint")} actionLabel={t("interaction.add")} onPress={() => void addToReply()} /> : null}
         </> : null}
-        {settled && card.response ? <SettingsRow label="Response" hint={card.status === "dismissed" ? "You dismissed this card. The bot was told not to perform the proposed action." : spec.kind === "confirm" ? `You chose “${spec.actions.find((action) => action.id === card.response?.action)?.label ?? card.response.action}”. Your answer was sent to the bot.` : "Your answer was sent to the bot in this chat."} /> : null}
-        {shownError ? <SettingsRow label="Could not send answer" error={shownError} /> : null}
-        {missing && !settled ? <SettingsRow label="Card unavailable" hint="Ask the bot for a new one." /> : null}
-        {query.isError ? <SettingsAction label="Check card status" actionLabel="Check again" onPress={() => void query.refetch()} /> : null}
+        {settled && card.response ? <SettingsRow label={t("interaction.response")} hint={card.status === "dismissed" ? t("interaction.dismissedResponse") : spec.kind === "confirm" ? t("interaction.chose", { label: spec.actions.find((action) => action.id === card.response?.action)?.label ?? card.response.action }) : t("interaction.sent")} /> : null}
+        {shownError ? <SettingsRow label={t("interaction.sendFailed")} error={shownError} /> : null}
+        {missing && !settled ? <SettingsRow label={t("interaction.unavailable")} hint={t("interaction.askNew")} /> : null}
+        {query.isError ? <SettingsAction label={t("interaction.checkStatus")} actionLabel={t("common.checkAgain")} onPress={() => void query.refetch()} /> : null}
         {!settled && !missing ? <>
-          <SettingsRow label="Your response" hint={card.status === "submitting" ? "Your answer is saved. Retrying delivers the same answer without changing it." : spec.kind === "draft" ? "Edit the draft before approving. Your bot receives the exact text you approve." : "Your response goes to the bot in this chat."} />
-          {card.status === "submitting" ? <SettingsAction label="Deliver saved answer" actionLabel={busy ? "Sending…" : "Retry delivery"} disabled={busy || !query.isSuccess} onPress={() => void submit()} /> : <>
-            {spec.kind === "confirm" ? spec.actions.map((action) => <SettingsAction key={action.id} label={action.label} actionLabel={busy ? "Sending…" : action.label} disabled={!editable} onPress={() => void submit({ ...draft, action: action.id })} />) : <SettingsAction label="Send response" actionLabel={busy ? "Sending…" : spec.submitLabel} disabled={!editable} onPress={() => void submit({ ...draft, action: "submit" })} />}
-            <SettingsAction label="Dismiss card" actionLabel="Dismiss" disabled={!editable} onPress={() => void submit({ action: "dismiss", values: {}, selected: [], text: "" })} />
+          <SettingsRow label={t("interaction.yourResponse")} hint={card.status === "submitting" ? t("interaction.submittingHint") : spec.kind === "draft" ? t("interaction.draftHint") : t("interaction.responseHint")} />
+          {card.status === "submitting" ? <SettingsAction label={t("interaction.deliverSaved")} actionLabel={busy ? t("common.sending") : t("interaction.retryDelivery")} disabled={busy || !query.isSuccess} onPress={() => void submit()} /> : <>
+            {spec.kind === "confirm" ? spec.actions.map((action) => <SettingsAction key={action.id} label={action.label} actionLabel={busy ? t("common.sending") : action.label} disabled={!editable} onPress={() => void submit({ ...draft, action: action.id })} />) : <SettingsAction label={t("interaction.sendResponse")} actionLabel={busy ? t("common.sending") : spec.submitLabel} disabled={!editable} onPress={() => void submit({ ...draft, action: "submit" })} />}
+            <SettingsAction label={t("interaction.dismissCard")} actionLabel={t("common.dismiss")} disabled={!editable} onPress={() => void submit({ action: "dismiss", values: {}, selected: [], text: "" })} />
           </>}
         </> : null}
       </SettingsCard>
@@ -151,10 +154,11 @@ function CardContent({ colors, initial, onUseDraft }: { colors: Colors; compact:
 }
 
 function CardField({ colors, field, value, editable, onChange }: { colors: Colors; field: InteractionField; value: string; editable: boolean; onChange(value: string): void }) {
+  const t = useStrings(chatStrings);
   const input = useRef<SettingsInputHandle>(null);
   useEffect(() => { if (input.current && input.current.getText() !== value) input.current.replaceText(value); }, [value]);
   const label = `${field.label}${field.required ? " *" : ""}`;
-  if (field.kind === "select") return <SettingsSelect label={label} value={value} options={[{ label: field.required ? "Choose an option" : "Not selected", value: "" }, ...field.options.map((option) => ({ label: option, value: option }))]} disabled={!editable} onValueChange={onChange} />;
+  if (field.kind === "select") return <SettingsSelect label={label} value={value} options={[{ label: field.required ? t("interaction.chooseOption") : t("interaction.notSelected"), value: "" }, ...field.options.map((option) => ({ label: option, value: option }))]} disabled={!editable} onValueChange={onChange} />;
   if (field.kind === "textarea") return <TextAreaField colors={colors} label={label} editable={editable} value={value} maxLength={8000} placeholder={field.placeholder} onChangeText={onChange} />;
   return <SettingsInput ref={input} label={label} initialValue={value} disabled={!editable} placeholder={field.kind === "date" ? "YYYY-MM-DD" : field.placeholder} onChangeText={onChange} />;
 }

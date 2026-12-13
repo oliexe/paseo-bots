@@ -10,6 +10,8 @@ import { errorText, nativeTokens } from "../native";
 import { Button, InputField, SheetActions, TextAreaField } from "../panel/controls";
 import { ColourRow, pickPicture, PictureSource } from "../panel/picture";
 import { canPickFiles } from "../web";
+import { useStrings } from "../i18n";
+import { teamStrings } from "../i18n/teams";
 
 type Colors = PluginTheme["colors"];
 
@@ -36,6 +38,7 @@ export function TeamSheet({
   onSave(team: TeamDraft): void;
   onDelete?: () => void;
 }) {
+  const t = useStrings(teamStrings);
   const toast = useToast();
   const [name, setName] = useState(group?.name ?? "");
   const [logo, setLogo] = useState<Logo>(() => (group ? teamLogoOf(group) : { seed: randomSeed(), palette: null, imageUrl: null }));
@@ -54,27 +57,27 @@ export function TeamSheet({
       .catch((error: unknown) => toast.error(errorText(error)));
 
   return (
-    <Modal title={group ? "Edit team" : "New team"} open onOpenChange={(open) => !open && onClose()}>
+    <Modal title={group ? t("sheet.editTitle") : t("newTeam")} open onOpenChange={(open) => !open && onClose()}>
       <Modal.Content contentContainerStyle={{ gap: 0 }}>
         <View style={{ marginBottom: 24 }}>
           <SettingsCard>
-            <InputField colors={colors} label="Name" initialValue={name} placeholder="Operations" onChangeText={setName} />
+            <InputField colors={colors} label={t("sheet.name")} initialValue={name} placeholder={t("sheet.namePlaceholder")} onChangeText={setName} />
           </SettingsCard>
         </View>
-        <SettingsSection title="Logo">
+        <SettingsSection title={t("sheet.logo")}>
           <SettingsCard>
-            <SettingsRow label="Picture" hint={logo.imageUrl?.startsWith("data:") ? "Your picture" : logo.imageUrl ? "The image from its URL" : "Pixel art drawn for this team"}>
+            <SettingsRow label={t("sheet.picture")} hint={logo.imageUrl?.startsWith("data:") ? t("sheet.yourPicture") : logo.imageUrl ? t("sheet.urlPicture") : t("sheet.pixelArt")}>
               <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
                 <TeamLogo group={{ id: group?.id ?? "", logo }} size={40} dark={nativeTokens(colors).dark} />
-                <Button colors={colors} variant="outline" size="sm" label="Reroll" onPress={() => patchLogo({ seed: randomSeed(), imageUrl: null })} />
+                <Button colors={colors} variant="outline" size="sm" label={t("sheet.reroll")} onPress={() => patchLogo({ seed: randomSeed(), imageUrl: null })} />
               </View>
             </SettingsRow>
-            {canPickFiles ? <SettingsAction label="Upload a picture" hint="Cropped to a square" actionLabel="Upload" onPress={upload} /> : null}
+            {canPickFiles ? <SettingsAction label={t("sheet.upload")} hint={t("sheet.uploadHint")} actionLabel={t("sheet.uploadAction")} onPress={upload} /> : null}
             <ColourRow colors={colors} value={logo.palette} onChange={(palette) => patchLogo({ palette })} />
-            <PictureSource colors={colors} imageUrl={logo.imageUrl} hint="Optional. Replaces the pixel logo" placeholder="https://example.com/logo.png" onChange={(imageUrl) => patchLogo({ imageUrl })} />
+            <PictureSource colors={colors} imageUrl={logo.imageUrl} hint={t("sheet.urlHint")} placeholder="https://example.com/logo.png" onChange={(imageUrl) => patchLogo({ imageUrl })} />
           </SettingsCard>
         </SettingsSection>
-        <SettingsSection title="Members" info="Every member gets the roster and the shared instructions in its prompt. A bot can be on one team at a time.">
+        <SettingsSection title={t("sheet.members")} info={t("sheet.membersInfo")}>
           <SettingsCard>
             {live.map((bot) => {
               const other = teamOf(bot.id, groups);
@@ -83,7 +86,7 @@ export function TeamSheet({
                 <SettingsSwitch
                   key={bot.id}
                   label={bot.name}
-                  hint={elsewhere ? `On ${elsewhere.name || "another team"}; adding moves it here` : bot.title || undefined}
+                  hint={elsewhere ? t("sheet.onOtherTeam", { team: elsewhere.name || t("sheet.anotherTeam") }) : bot.title || undefined}
                   value={memberIds.includes(bot.id)}
                   onValueChange={(on) => toggle(bot.id, on)}
                 />
@@ -91,28 +94,28 @@ export function TeamSheet({
             })}
           </SettingsCard>
         </SettingsSection>
-        <SettingsSection title="Chief of Staff" info="Your main contact for the team. It decides what to handle itself and asks teammates for the rest.">
+        <SettingsSection title={t("sheet.chief")} info={t("sheet.chiefInfo")}>
           <SettingsCard>
             <SettingsSelect
-              label="Lead"
+              label={t("sheet.lead")}
               value={lead ?? ""}
               disabled={members.length === 0}
-              options={[{ label: "None", value: "" }, ...members.map((bot) => ({ label: bot.name, value: bot.id }))]}
+              options={[{ label: t("sheet.none"), value: "" }, ...members.map((bot) => ({ label: bot.name, value: bot.id }))]}
               onValueChange={(value) => setLeadId(value || null)}
             />
           </SettingsCard>
         </SettingsSection>
-        <SettingsSection title="Shared instructions" info="Added to every member's prompt. Only you edit them.">
+        <SettingsSection title={t("sheet.instructions")} info={t("sheet.instructionsInfo")}>
           <SettingsCard>
-            <TextAreaField colors={colors} accessibilityLabel="Shared instructions" value={instructions} onChangeText={setInstructions} minHeight={160} placeholder="We handle the family's paperwork. Keep anything with an account number out of replies." />
+            <TextAreaField colors={colors} accessibilityLabel={t("sheet.instructions")} value={instructions} onChangeText={setInstructions} minHeight={160} placeholder={t("sheet.instructionsPlaceholder")} />
           </SettingsCard>
         </SettingsSection>
-        <SheetActions leading={onDelete ? <Button colors={colors} variant="ghost" label="Delete team" icon="Trash2" onPress={onDelete} /> : null}>
-          <Button colors={colors} variant="ghost" label="Cancel" onPress={onClose} />
+        <SheetActions leading={onDelete ? <Button colors={colors} variant="ghost" label={t("sheet.deleteTeam")} icon="Trash2" onPress={onDelete} /> : null}>
+          <Button colors={colors} variant="ghost" label={t("cancel")} onPress={onClose} />
           <Button
             colors={colors}
             variant="default"
-            label={group ? "Save" : "Create team"}
+            label={group ? t("save") : t("sheet.createTeam")}
             disabled={!name.trim()}
             onPress={() => onSave({ name: name.trim().slice(0, 60), logo, leadId: lead, memberIds: members.map((bot) => bot.id), instructions })}
           />

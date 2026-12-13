@@ -4,6 +4,8 @@ import { Pressable, Text, View } from "react-native";
 import { nativeTokens } from "../../native";
 import { ui } from "../../typography";
 import type { SlashCommand } from "./logic";
+import { useStrings } from "../../i18n";
+import { chatStrings } from "../../i18n/chat";
 
 type Colors = PluginTheme["colors"];
 
@@ -29,8 +31,9 @@ export function CommandMenu({
   onHover(index: number): void;
   onSelect(command: SlashCommand): void;
 }) {
+  const t = useStrings(chatStrings);
   const tokens = nativeTokens(colors);
-  const empty = loading ? "Loading..." : error ?? "No results found.";
+  const empty = loading ? t("commandMenu.loading") : error ?? t("commandMenu.noResults");
   return (
     <View
       accessibilityRole="menu"

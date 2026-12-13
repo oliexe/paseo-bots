@@ -12,6 +12,8 @@ import { confirmDialog, errorText, MONO_FONT, MONO_PROPS } from "../native";
 import { code, codeLine, ui } from "../typography";
 import type { PanelProps } from "./BotPanel";
 import { Button, CardNote, DrillRow, SheetActions } from "./controls";
+import { useStrings } from "../i18n";
+import { panelStrings } from "../i18n/panel";
 
 type Colors = PanelProps["colors"];
 
@@ -40,6 +42,7 @@ export function ChangesSheet({ colors, bot, onUndone, onClose }: { colors: Color
   const toast = useToast();
   const [open, setOpen] = useState<JournalRow | null>(null);
   const [busy, setBusy] = useState(false);
+  const t = useStrings(panelStrings);
   const rows = (query.data?.entries ?? []).slice(0, SHOWN);
 
   const revert = async (row: JournalRow) => {
@@ -50,7 +53,7 @@ export function ChangesSheet({ colors, bot, onUndone, onClose }: { colors: Color
       onUndone();
       setOpen(null);
     } catch (error) {
-      toast.error(`Couldn't undo: ${errorText(error)}`);
+      toast.error(t("memoryActivity.undoFailed", { error: errorText(error) }));
     } finally {
       setBusy(false);
     }
@@ -65,12 +68,12 @@ export function ChangesSheet({ colors, bot, onUndone, onClose }: { colors: Color
           {open.diff ? (
             <ToolCallDetailsContent colors={colors} detail={{ type: "edit", filePath: file, unifiedDiff: open.diff }} maxHeight={420} />
           ) : (
-            <Text style={{ fontSize: ui(14), color: colors.foregroundMuted }}>{open.kind === "deleted" ? "The file was deleted." : "Too large to show."}</Text>
+            <Text style={{ fontSize: ui(14), color: colors.foregroundMuted }}>{open.kind === "deleted" ? t("memoryActivity.deleted") : t("memoryActivity.tooLarge")}</Text>
           )}
-          {!open.canUndo ? <Text style={{ fontSize: ui(13), color: colors.foregroundMuted }}>The earlier version was too large to keep, so this can't be undone.</Text> : null}
+          {!open.canUndo ? <Text style={{ fontSize: ui(13), color: colors.foregroundMuted }}>{t("memoryActivity.cantUndo")}</Text> : null}
           <SheetActions>
-            <Button colors={colors} variant="ghost" label="Back" disabled={busy} onPress={() => setOpen(null)} />
-            <Button colors={colors} variant="default" label={busy ? "Undoing..." : "Undo"} disabled={!open.canUndo || busy} onPress={() => void revert(open)} />
+            <Button colors={colors} variant="ghost" label={t("common.back")} disabled={busy} onPress={() => setOpen(null)} />
+            <Button colors={colors} variant="default" label={busy ? t("memoryActivity.undoing") : t("memoryActivity.undo")} disabled={!open.canUndo || busy} onPress={() => void revert(open)} />
           </SheetActions>
         </Modal.Content>
       </Modal>
@@ -78,11 +81,11 @@ export function ChangesSheet({ colors, bot, onUndone, onClose }: { colors: Color
   }
 
   return (
-    <Modal title="Memory changes" open onOpenChange={(value) => !value && onClose()}>
+    <Modal title={t("memoryActivity.changesTitle")} open onOpenChange={(value) => !value && onClose()}>
       <Modal.Content>
-        <Text style={{ fontSize: ui(14), color: colors.foregroundMuted }}>Every change to the memory files, by the bot or by you. Undo puts a file back the way it was before that change.</Text>
+        <Text style={{ fontSize: ui(14), color: colors.foregroundMuted }}>{t("memoryActivity.changesIntro")}</Text>
         <SettingsCard>
-          {rows.length === 0 ? <CardNote colors={colors} text={query.isLoading ? "Loading..." : "No changes yet"} loading={query.isLoading} /> : null}
+          {rows.length === 0 ? <CardNote colors={colors} text={query.isLoading ? t("common.loading") : t("memoryActivity.noChanges")} loading={query.isLoading} /> : null}
           {rows.map((row) => (
             <DrillRow key={row.id} colors={colors} label={journalSummary(row, bot.name)} hint={`${relativeTime(row.at)} · ${journalSource(row)}`} onPress={() => setOpen(row)} />
           ))}
@@ -97,19 +100,18 @@ export function LogSheet({ colors, bot, onClose }: { colors: Colors; bot: Bot; o
   const query = useDailyLog(bot.id);
   const [open, setOpen] = useState<string | null>(null);
   const days = (query.data?.days ?? []).slice(0, DAYS);
+  const t = useStrings(panelStrings);
   const now = new Date();
 
   if (open) return <LogDay colors={colors} bot={bot} day={open} onBack={() => setOpen(null)} onClose={onClose} />;
   return (
-    <Modal title="Daily log" open onOpenChange={(value) => !value && onClose()}>
+    <Modal title={t("memoryActivity.logTitle")} open onOpenChange={(value) => !value && onClose()}>
       <Modal.Content>
-        <Text style={{ fontSize: ui(14), color: colors.foregroundMuted }}>
-          After each finished turn the app adds a line: what the bot said and which tools it used. It isn't loaded into chats; the bot looks things up in it with search_chats.
-        </Text>
+        <Text style={{ fontSize: ui(14), color: colors.foregroundMuted }}>{t("memoryActivity.logIntro")}</Text>
         <SettingsCard>
-          {days.length === 0 ? <CardNote colors={colors} text={query.isLoading ? "Loading..." : "No entries yet"} loading={query.isLoading} /> : null}
+          {days.length === 0 ? <CardNote colors={colors} text={query.isLoading ? t("common.loading") : t("memoryActivity.noEntries")} loading={query.isLoading} /> : null}
           {days.map((entry) => (
-            <DrillRow key={entry.day} colors={colors} label={dayName(entry.day, now)} hint={`${entry.lines} ${entry.lines === 1 ? "entry" : "entries"}`} onPress={() => setOpen(entry.day)} />
+            <DrillRow key={entry.day} colors={colors} label={dayName(entry.day, now)} hint={t("memoryActivity.entryCount", { count: entry.lines })} onPress={() => setOpen(entry.day)} />
           ))}
         </SettingsCard>
       </Modal.Content>
@@ -123,16 +125,17 @@ function LogDay({ colors, bot, day, onBack, onClose }: { colors: Colors; bot: Bo
   const queryClient = useQueryClient();
   const toast = useToast();
   const text = useQuery({ queryKey: [...logKey(bot.id), day], queryFn: () => log({ botId: bot.id, day }) });
+  const t = useStrings(panelStrings);
 
   const destroy = async () => {
     const label = dayName(day, new Date());
-    if (!(await confirmDialog({ title: "Delete log", message: `Delete the log for ${label}? This cannot be undone.`, confirmLabel: "Delete", destructive: true }))) return;
+    if (!(await confirmDialog({ title: t("memoryActivity.deleteLogTitle"), message: t("memoryActivity.deleteLogMessage", { day: label }), confirmLabel: t("common.delete"), destructive: true }))) return;
     try {
       await remove({ botId: bot.id, day });
       await queryClient.invalidateQueries({ queryKey: logKey(bot.id) });
       onBack();
     } catch (error) {
-      toast.error(`Couldn't delete: ${errorText(error)}`);
+      toast.error(t("memoryActivity.deleteFailed", { error: errorText(error) }));
     }
   };
 
@@ -142,14 +145,14 @@ function LogDay({ colors, bot, day, onBack, onClose }: { colors: Colors; bot: Bo
         <View style={{ padding: 16, borderRadius: 8, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface1, minHeight: 120 }}>
           {text.data ? (
             <Text selectable {...MONO_PROPS} style={{ fontFamily: MONO_FONT, fontSize: code(), lineHeight: codeLine(), color: colors.foreground }}>
-              {text.data.text?.trim() || "This day's log is empty."}
+              {text.data.text?.trim() || t("memoryActivity.emptyDay")}
             </Text>
           ) : (
             <ActivityIndicator size="small" color={colors.foregroundMuted} />
           )}
         </View>
-        <SheetActions leading={<Button colors={colors} variant="ghost" label="Delete" icon="Trash2" onPress={() => void destroy()} />}>
-          <Button colors={colors} variant="default" label="Back" onPress={onBack} />
+        <SheetActions leading={<Button colors={colors} variant="ghost" label={t("common.delete")} icon="Trash2" onPress={() => void destroy()} />}>
+          <Button colors={colors} variant="default" label={t("common.back")} onPress={onBack} />
         </SheetActions>
       </Modal.Content>
     </Modal>

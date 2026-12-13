@@ -11,15 +11,18 @@ Personal bots for Paseo. Each bot has its own standing instructions, provider an
 - Paseo tools: bots can start other agents, open workspaces and terminals, set up schedules and use the browser.
 - Interactive chat: editable drafts, confirmation cards, choices and forms return answers to the original chat. Completed tool steps collapse together, search results show source cards, and handoff cards show another bot's progress with a link to its conversation. Quote messages into a reply or save them for later.
 - Avatars: choose a built-in pixel, modern or orbital generator and customize its seed, palette and shape, use an image URL, or upload a picture on web clients. No image service or API key is needed.
-- Navigation: one Bots entry in Paseo's sidebar, with search and pinned bots inside the Bots list. Bot list options includes Manage routines. New bot contains defaults and preset management; Team map offers Team file import/export; Skills & Tools holds the shared library and apps.
+- Chats: rename chats, pin them, and get a Paseo notification when a reply finishes in a chat you aren't reading (per bot: chats, chats and routines, or off). Chats live in a background workspace by default, or in a visible one Paseo lists too.
+- Generative UI: ui cards from the genui plugin render in bot chats.
+- Languages: the UI follows Paseo's app language, with Simplified Chinese included.
+- Navigation: a Bots entry in Paseo's sidebar, and a row with avatar and status for each bot you pin there, with search and pinned bots inside the Bots list. Bot list options includes Manage routines. New bot contains defaults and preset management; Team map offers Team file import/export; Skills & Tools holds the shared library and apps.
 
 ## Setup
 
-Requires Paseo 0.16.0 or later. Bots run on the agent providers already set up on the host, such as Claude Code or Codex. Scheduled routines run while the daemon is running, even when the app is closed, and support explicit time zones.
+Requires Paseo 0.18.0 or later. Bots run on the agent providers already set up on the host, such as Claude Code or Codex. Scheduled routines run while the daemon is running, even when the app is closed, and support explicit time zones.
 
 For connected apps, open Skills & Tools in the Bots screen and sign in to Composio in your browser. Bots uses your personal Composio project and its app connections. Credentials stay on the Paseo host: bots reach Composio through a local relay that only allows the apps and tools you switched on for each bot.
 
-Remote MCP servers support browser OAuth sign-in, automatic token refresh and optional pre-registered client credentials. Choose OAuth in the server's Authentication setting, then Connect. Credentials stay on this host; Disconnect removes them and blocks the connection. A full callback URL can finish sign-in when the browser is on another device.
+Remote MCP servers support browser OAuth sign-in, automatic token refresh and optional pre-registered client credentials. Choose OAuth in the server's Authentication setting, then Connect. Self-hosted MCP gateways such as Executor are added the same way. Credentials stay on this host; Disconnect removes them and blocks the connection. A full callback URL can finish sign-in when the browser is on another device.
 
 ## Data and permissions
 

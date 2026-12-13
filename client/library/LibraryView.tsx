@@ -11,6 +11,8 @@ import type { LibraryTarget } from "../navigation";
 import { errorText, nativeTokens } from "../native";
 import { SlideOver } from "../ui/Columns";
 import { useMenu } from "../ui/Menu";
+import { useStrings } from "../i18n";
+import { libraryStrings } from "../i18n/library";
 import { AppPage } from "./AppPage";
 import { useAppsAccounts, useAppsCatalog, useAppsInvalidate, useAppsStatus } from "./apps";
 import { AppsPage } from "./AppsPage";
@@ -51,6 +53,7 @@ interface LibraryViewProps {
  * that pushes the page.
  */
 export function LibraryView({ colors, layout, values, commit, target, onTarget: setTarget, onBack, bottomInset, hostNavigation = false }: LibraryViewProps) {
+  const t = useStrings(libraryStrings);
   const compact = layout.compact;
   const toast = useToast();
   const menu = useMenu();
@@ -74,7 +77,7 @@ export function LibraryView({ colors, layout, values, commit, target, onTarget: 
     const account = appAccounts.data?.accounts.find((entry) => entry.slug === pending.slug && entry.status === "connected" && !pending.known.includes(entry.id));
     if (account) {
       const name = appCatalog.data?.apps.find((app) => app.slug === pending.slug)?.name ?? pending.slug;
-      toast.show(`Connected ${name}`, { variant: "success" });
+      toast.show(t("toast.appConnected", { name }), { variant: "success" });
       setPending(null);
       setTarget({ kind: "app", id: pending.slug });
       void invalidateApps();
@@ -101,10 +104,13 @@ export function LibraryView({ colors, layout, values, commit, target, onTarget: 
     if (!(await save((current) => ({ library: upsertSkills(current, skills) })))) return;
     for (const skill of skills) void queryClient.invalidateQueries({ queryKey: skillQueryKey(skill.id) });
     const unreviewed = skills.filter((skill) => !skill.reviewedSha).length;
-    toast.show(
-      `${skills.length === 1 ? `Added ${skills[0]!.id}` : `Added ${skills.length} skills`}${unreviewed ? `. Review ${unreviewed === 1 ? "it" : "them"} before bots use ${unreviewed === 1 ? "it" : "them"}.` : ""}`,
-      { variant: "success" },
-    );
+    const message =
+      skills.length === 1
+        ? t(unreviewed ? "toast.addedSkillReview" : "toast.addedSkill", { id: skills[0]!.id })
+        : !unreviewed
+          ? t("toast.addedSkills", { n: skills.length })
+          : t(unreviewed === 1 ? "toast.addedSkillsReviewOne" : "toast.addedSkillsReviewMany", { n: skills.length });
+    toast.show(message, { variant: "success" });
     setTarget({ kind: "skill", id: skills[0]!.id });
   };
 
@@ -142,7 +148,7 @@ export function LibraryView({ colors, layout, values, commit, target, onTarget: 
       await openExternalUrl(url);
     } catch (error) {
       setPending(null);
-      toast.error(`Couldn't start the sign-in: ${errorText(error)}`);
+      toast.error(t("toast.signInFailed", { error: errorText(error) }));
     }
   };
 
@@ -158,7 +164,7 @@ export function LibraryView({ colors, layout, values, commit, target, onTarget: 
     try {
       await deleteSkillFiles({ id });
     } catch (error) {
-      toast.error(`Couldn't delete the files: ${errorText(error)}`);
+      toast.error(t("toast.deleteFilesFailed", { error: errorText(error) }));
       return;
     }
     if (await save((current, currentBots) => ({ library: { ...current, skills: current.skills.filter((skill) => skill.id !== id) }, bots: forgetItem(currentBots, "skill", id) }))) {
@@ -177,10 +183,10 @@ export function LibraryView({ colors, layout, values, commit, target, onTarget: 
       anchor,
       align: "end",
       width: 220,
-      title: "Add skill",
+      title: t("list.addSkill"),
       entries: [
-        { label: "Import skills", icon: "Download", onSelect: () => setSheet({ kind: "import-skills" }) },
-        { label: "New skill", icon: "FilePlus", onSelect: () => setSheet({ kind: "new-skill" }) },
+        { label: t("menu.importSkills"), icon: "Download", onSelect: () => setSheet({ kind: "import-skills" }) },
+        { label: t("menu.newSkill"), icon: "FilePlus", onSelect: () => setSheet({ kind: "new-skill" }) },
       ],
     });
 
@@ -189,10 +195,10 @@ export function LibraryView({ colors, layout, values, commit, target, onTarget: 
       anchor,
       align: "end",
       width: 220,
-      title: "Add MCP server",
+      title: t("list.addServer"),
       entries: [
-        { label: "New server", icon: "Plus", onSelect: () => setSheet({ kind: "new-server", initial: BLANK_SERVER }) },
-        { label: "Import config", icon: "Import", onSelect: () => setSheet({ kind: "paste-servers" }) },
+        { label: t("menu.newServer"), icon: "Plus", onSelect: () => setSheet({ kind: "new-server", initial: BLANK_SERVER }) },
+        { label: t("menu.importConfig"), icon: "Import", onSelect: () => setSheet({ kind: "paste-servers" }) },
       ],
     });
 
@@ -210,7 +216,7 @@ export function LibraryView({ colors, layout, values, commit, target, onTarget: 
     shown?.kind === "app" && appAccountsFor.length
       ? (appCatalog.data?.apps.find((entry) => entry.slug === shown.id) ?? { slug: shown.id, name: shown.id, description: "", logo: null, domain: null, noAuth: false })
       : undefined;
-  const pageTitle = skill ? skill.id : server ? server.name : app ? app.name : shown?.kind === "apps" ? "Connected apps" : "";
+  const pageTitle = skill ? skill.id : server ? server.name : app ? app.name : shown?.kind === "apps" ? t("list.connectedApps") : "";
   const showTitle = !compact;
 
   const page = skill ? (
@@ -283,7 +289,7 @@ export function LibraryView({ colors, layout, values, commit, target, onTarget: 
         // Phones stack a page over the list, so a swipe or Back returns to it.
         <View style={{ flex: 1 }}>
           <View style={{ flex: 1, backgroundColor: nativeTokens(colors).surfaceSidebar }}>
-            <BackBar colors={colors} title="Skills & Tools" backLabel="Back to bots" onBack={onBack} />
+            <BackBar colors={colors} title={t("title")} backLabel={t("backToBots")} onBack={onBack} />
             {list}
           </View>
           {shown ? (

@@ -12,16 +12,19 @@ import type { PanelProps } from "./BotPanel";
 import { LibraryPicker } from "./LibraryPicker";
 import { Alert, Button, CardNote, DrillRow, FormTextArea, InputField, SectionLink, SectionMeta, SheetActions, TextAreaField } from "./controls";
 import { ChangesSheet, LogSheet, useDailyLog, useMemoryJournal } from "./MemoryActivity";
+import { useStrings } from "../i18n";
+import { panelStrings } from "../i18n/panel";
 
 type Colors = PanelProps["colors"];
 
 const kb = (bytes: number) => (bytes / 1000).toFixed(1);
 
 
-function LocalOnly({ colors, what }: { colors: Colors; what: string }) {
+function LocalOnly({ colors, what }: { colors: Colors; what: "skills" | "memory" }) {
+  const t = useStrings(panelStrings);
   return (
     <View style={{ marginBottom: 24 }}>
-      <Alert colors={colors} description={`${what} live on the host that stores this bot, so they only apply while the bot runs there.`} />
+      <Alert colors={colors} description={what === "skills" ? t("knowledge.localOnlySkills") : t("knowledge.localOnlyMemory")} />
     </View>
   );
 }
@@ -32,15 +35,16 @@ function LocalOnly({ colors, what }: { colors: Colors; what: string }) {
 export function SoulSection({ colors, bot, onPatch }: PanelProps) {
   const [editing, setEditing] = useState(false);
   const bytes = utf8Bytes(bot.soul);
+  const t = useStrings(panelStrings);
   return (
     <>
-      <SettingsSection title="Instructions" info="Comes right after the bot's identity in the system prompt and outranks memory and skills.">
+      <SettingsSection title={t("knowledge.soul.title")} info={t("knowledge.soul.info")}>
         <SettingsCard>
-          <SettingsAction label="Standing instructions" hint="How the bot behaves in every chat" actionLabel="Edit" onPress={() => setEditing(true)} />
+          <SettingsAction label={t("knowledge.soul.standing")} hint={t("knowledge.soul.standingHint")} actionLabel={t("common.edit")} onPress={() => setEditing(true)} />
           <SettingsRow
-            label="Size"
-            hint={bytes ? `${kb(bytes)} of ${SOUL_MAX_BYTES / 1000} KB` : "Empty"}
-            error={bytes > SOUL_MAX_BYTES ? `Over the ${SOUL_MAX_BYTES / 1000} KB limit` : null}
+            label={t("knowledge.soul.size")}
+            hint={bytes ? t("knowledge.soul.sizeHint", { size: kb(bytes), max: SOUL_MAX_BYTES / 1000 }) : t("knowledge.soul.empty")}
+            error={bytes > SOUL_MAX_BYTES ? t("knowledge.soul.over", { max: SOUL_MAX_BYTES / 1000 }) : null}
           />
         </SettingsCard>
       </SettingsSection>
@@ -63,24 +67,25 @@ function SoulSheet({ colors, saved, onClose, onSave }: { colors: Colors; saved: 
   const [draft, setDraft] = useState(saved);
   const bytes = utf8Bytes(draft);
   const changed = draft !== saved;
+  const t = useStrings(panelStrings);
   return (
-    <Modal title="Standing instructions" open onOpenChange={(open) => !open && onClose()}>
+    <Modal title={t("knowledge.soul.standing")} open onOpenChange={(open) => !open && onClose()}>
       <Modal.Content>
         <FormTextArea
           colors={colors}
-          accessibilityLabel="Standing instructions"
+          accessibilityLabel={t("knowledge.soul.standing")}
           value={draft}
           onChangeText={setDraft}
           minHeight={320}
-          placeholder="You manage my email. Draft replies in my voice; never send without asking."
+          placeholder={t("knowledge.soul.placeholder")}
         />
         <SheetActions
           leading={
             <SectionMeta colors={colors} text={`${kb(bytes)} / ${SOUL_MAX_BYTES / 1000} KB`} tone={bytes > SOUL_MAX_BYTES ? "danger" : bytes > SOUL_MAX_BYTES * 0.8 ? "warning" : undefined} />
           }
         >
-          <Button colors={colors} variant="ghost" label="Reset" disabled={!changed} onPress={() => setDraft(saved)} />
-          <Button colors={colors} variant="default" label="Save" disabled={!changed || bytes > SOUL_MAX_BYTES} onPress={() => onSave(draft)} />
+          <Button colors={colors} variant="ghost" label={t("common.reset")} disabled={!changed} onPress={() => setDraft(saved)} />
+          <Button colors={colors} variant="default" label={t("common.save")} disabled={!changed || bytes > SOUL_MAX_BYTES} onPress={() => onSave(draft)} />
         </SheetActions>
       </Modal.Content>
     </Modal>
@@ -91,10 +96,11 @@ function SoulSheet({ colors, saved, onClose, onSave }: { colors: Colors; saved: 
 
 export function SkillsSection(props: PanelProps) {
   const host = useBotHost(props.bot.hostId, props.localHost);
+  const t = useStrings(panelStrings);
   return (
     <>
-      {!host.isLocal ? <LocalOnly colors={props.colors} what="Skills" /> : null}
-      <LibraryPicker {...props} kind="skill" title="Skills" info="Switched-on skills are listed in the bot's prompt and read when a task needs them. Add and edit skills in Skills & Tools." />
+      {!host.isLocal ? <LocalOnly colors={props.colors} what="skills" /> : null}
+      <LibraryPicker {...props} kind="skill" title={t("knowledge.skills.title")} info={t("knowledge.skills.info")} />
     </>
   );
 }
@@ -124,20 +130,21 @@ export function MemorySection({ colors, bot, localHost, onPatch }: PanelProps) {
   const over = bot.memory && !!mainMemory && (mainMemory.lines > MEMORY_LINES || mainMemory.bytes > MEMORY_BYTES);
   const changes = journal.data?.entries.length ?? 0;
   const days = log.data?.days.length ?? 0;
+  const t = useStrings(panelStrings);
 
   return (
     <>
-      {!host.isLocal ? <LocalOnly colors={colors} what="Memory files" /> : null}
-      {files.error ? <Alert colors={colors} variant="error" title="Could not load memory" description={errorText(files.error)} actionLabel="Retry" onAction={() => void files.refetch()} /> : null}
-      <SettingsSection title="Prompt" info="Turn this off when the bot keeps its memory elsewhere, for example in an MCP server. The files below stay; chats just don't load them.">
+      {!host.isLocal ? <LocalOnly colors={colors} what="memory" /> : null}
+      {files.error ? <Alert colors={colors} variant="error" title={t("knowledge.memory.loadError")} description={errorText(files.error)} actionLabel={t("common.retry")} onAction={() => void files.refetch()} /> : null}
+      <SettingsSection title={t("knowledge.memory.promptTitle")} info={t("knowledge.memory.promptInfo")}>
         <SettingsCard>
-          <SettingsSwitch label="Load memory into chats" hint="MEMORY.md, the memory instructions and recent work go into every chat's system prompt" value={bot.memory} onValueChange={(memory) => onPatch({ memory })} />
+          <SettingsSwitch label={t("knowledge.memory.load")} hint={t("knowledge.memory.loadHint")} value={bot.memory} onValueChange={(memory) => onPatch({ memory })} />
         </SettingsCard>
       </SettingsSection>
       <SettingsSection
-        title="Files"
-        info="The bot updates these itself as it learns; edit them to correct or add facts. While memory is on, MEMORY.md is loaded into every chat; topic files are read on demand."
-        trailing={<SectionLink colors={colors} label="New topic file" onPress={() => setSheet("topic")} />}
+        title={t("knowledge.memory.filesTitle")}
+        info={t("knowledge.memory.filesInfo")}
+        trailing={<SectionLink colors={colors} label={t("knowledge.memory.newTopic")} onPress={() => setSheet("topic")} />}
       >
         <SettingsCard>
           {(data?.files ?? [{ name: "MEMORY.md", bytes: 0, lines: 0, topic: false }]).map((file) => (
@@ -147,32 +154,32 @@ export function MemorySection({ colors, bot, localHost, onPatch }: PanelProps) {
               label={file.topic ? `memory/${file.name}` : file.name}
               hint={
                 !data
-                  ? "Loading..."
+                  ? t("common.loading")
                   : file.topic
-                    ? `${file.lines} lines · ${kb(file.bytes)} KB`
+                    ? t("knowledge.memory.topicHint", { lines: file.lines, size: kb(file.bytes) })
                     : bot.memory
-                      ? `${data.injectedLines} of ${MEMORY_LINES} lines · ${kb(data.injectedBytes)} of ${MEMORY_BYTES / 1000} KB loaded into every chat`
-                      : `${file.lines} lines · ${kb(file.bytes)} KB · not loaded into chats`
+                      ? t("knowledge.memory.loadedHint", { lines: data.injectedLines, maxLines: MEMORY_LINES, size: kb(data.injectedBytes), maxSize: MEMORY_BYTES / 1000 })
+                      : t("knowledge.memory.unloadedHint", { lines: file.lines, size: kb(file.bytes) })
               }
-              error={!file.topic && over ? "Over the budget, so the end is left out" : null}
+              error={!file.topic && over ? t("knowledge.memory.overBudget") : null}
               hintLines={2}
               onPress={() => setOpen(file.name)}
             />
           ))}
           {data ? (
             <SettingsAction
-              label="Folder"
+              label={t("knowledge.memory.folder")}
               hint={data.folder.replace(/^\/(?:Users|home)\/[^/]+/, "~")}
-              actionLabel="Copy"
-              onPress={() => void copyText(data.folder).then(() => toast.show("Path copied", { variant: "success" }))}
+              actionLabel={t("common.copy")}
+              onPress={() => void copyText(data.folder).then(() => toast.show(t("knowledge.memory.pathCopied"), { variant: "success" }))}
             />
           ) : null}
         </SettingsCard>
       </SettingsSection>
-      <SettingsSection title="Activity">
+      <SettingsSection title={t("common.activity")}>
         <SettingsCard>
-          <DrillRow colors={colors} label="Changes" hint={journal.isLoading ? "Loading..." : changes ? `${changes} ${changes === 1 ? "change" : "changes"}, with undo` : "No changes yet"} onPress={() => setSheet("changes")} />
-          <DrillRow colors={colors} label="Daily log" hint={log.isLoading ? "Loading..." : days ? `${days} ${days === 1 ? "day" : "days"}` : "No entries yet"} onPress={() => setSheet("log")} />
+          <DrillRow colors={colors} label={t("knowledge.memory.changes")} hint={journal.isLoading ? t("common.loading") : changes ? t("knowledge.memory.changeCount", { count: changes }) : t("knowledge.memory.noChanges")} onPress={() => setSheet("changes")} />
+          <DrillRow colors={colors} label={t("knowledge.memory.dailyLog")} hint={log.isLoading ? t("common.loading") : days ? t("knowledge.memory.dayCount", { count: days }) : t("knowledge.memory.noEntries")} onPress={() => setSheet("log")} />
         </SettingsCard>
       </SettingsSection>
       {sheet === "topic" ? (
@@ -202,7 +209,8 @@ function TopicSheet({ colors, botId, onClose, onCreated }: { colors: Colors; bot
   const name = topic.trim().replace(/\.md$/, "");
   const [creating, setCreating] = useState(false);
   const createLock = useRef(false);
-  const error = name && (!TOPIC_NAME.test(name) || name.length > 252) ? "Use up to 252 letters, numbers, spaces, dots and dashes" : null;
+  const t = useStrings(panelStrings);
+  const error = name && (!TOPIC_NAME.test(name) || name.length > 252) ? t("knowledge.memory.topicNameError") : null;
   const create = () => {
     if (createLock.current) return;
     createLock.current = true; setCreating(true);
@@ -212,14 +220,14 @@ function TopicSheet({ colors, botId, onClose, onCreated }: { colors: Colors; bot
       .finally(() => { createLock.current = false; setCreating(false); });
   };
   return (
-    <Modal title="New topic file" open onOpenChange={(value) => !value && onClose()}>
+    <Modal title={t("knowledge.memory.newTopic")} open onOpenChange={(value) => !value && onClose()}>
       <Modal.Content>
         <SettingsCard>
-          <InputField colors={colors} label="Name" hint="Letters, numbers, spaces, dots and dashes" error={error} initialValue="" placeholder="projects" onChangeText={setTopic} />
+          <InputField colors={colors} label={t("common.name")} hint={t("knowledge.memory.topicNameHint")} error={error} initialValue="" placeholder="projects" onChangeText={setTopic} />
         </SettingsCard>
         <SheetActions>
-          <Button colors={colors} variant="ghost" label="Cancel" onPress={onClose} />
-          <Button colors={colors} variant="default" label="Create" loading={creating} disabled={!name || !!error || creating} onPress={create} />
+          <Button colors={colors} variant="ghost" label={t("common.cancel")} onPress={onClose} />
+          <Button colors={colors} variant="default" label={t("common.create")} loading={creating} disabled={!name || !!error || creating} onPress={create} />
         </SheetActions>
       </Modal.Content>
     </Modal>
@@ -244,6 +252,7 @@ function MemorySheet({ colors, botId, name, onChanged, onClose }: { colors: Colo
   const topic = name !== "MEMORY.md";
   const label = topic ? `memory/${name}` : name;
   const dirty = text !== null && text !== saved;
+  const t = useStrings(panelStrings);
 
   useEffect(() => {
     let cancelled = false;
@@ -262,7 +271,7 @@ function MemorySheet({ colors, botId, name, onChanged, onClose }: { colors: Colo
   }, [botId, name, read, retry]);
 
   const close = async () => {
-    if (dirty && !(await confirmDialog({ title: "Discard changes", message: `Discard your changes to ${label}?`, confirmLabel: "Discard", destructive: true }))) return;
+    if (dirty && !(await confirmDialog({ title: t("knowledge.memory.discardTitle"), message: t("knowledge.memory.discardMessage", { file: label }), confirmLabel: t("knowledge.memory.discard"), destructive: true }))) return;
     onClose();
   };
 
@@ -287,7 +296,7 @@ function MemorySheet({ colors, botId, name, onChanged, onClose }: { colors: Colo
     if (text === null || operationLock.current) return;
     operationLock.current = true;
     try {
-      const confirmed = await confirmDialog({ title: "Delete topic file", message: `Delete ${label}? You can restore it from Memory → Changes.`, confirmLabel: "Delete", destructive: true });
+      const confirmed = await confirmDialog({ title: t("knowledge.memory.deleteTopicTitle"), message: t("knowledge.memory.deleteTopicMessage", { file: label }), confirmLabel: t("common.delete"), destructive: true });
       if (!confirmed) return;
       setSaving(true);
       await remove({ botId, name, expectedRevision: revision });
@@ -299,18 +308,18 @@ function MemorySheet({ colors, botId, name, onChanged, onClose }: { colors: Colo
   return (
     <Modal title={label} open onOpenChange={(value) => !value && void close()}>
       <Modal.Content>
-        {loadError ? <Alert colors={colors} variant="error" title="Could not read memory" description={loadError} actionLabel="Retry" onAction={() => setRetry((value) => value + 1)} /> : text === null ? (
+        {loadError ? <Alert colors={colors} variant="error" title={t("knowledge.memory.readError")} description={loadError} actionLabel={t("common.retry")} onAction={() => setRetry((value) => value + 1)} /> : text === null ? (
           <SettingsCard>
             <View style={{ minHeight: 320, alignItems: "center", justifyContent: "center" }}>
               <ActivityIndicator size="small" color={colors.foregroundMuted} />
             </View>
           </SettingsCard>
         ) : (
-          <FormTextArea colors={colors} monospace accessibilityLabel={`${label} contents`} value={text} onChangeText={setText} minHeight={320} placeholder={"- Prefers short replies\n- Works Mon-Fri, CET"} />
+          <FormTextArea colors={colors} monospace accessibilityLabel={t("knowledge.memory.contents", { file: label })} value={text} onChangeText={setText} minHeight={320} placeholder={t("knowledge.memory.placeholder")} />
         )}
-        <SheetActions leading={topic ? <Button colors={colors} variant="ghost" label="Delete" icon="Trash2" disabled={saving || text === null} onPress={() => void destroy()} /> : null}>
-          <Button colors={colors} variant="ghost" label="Reset" disabled={!dirty || saving} onPress={() => setText(saved)} />
-          <Button colors={colors} variant="default" label={saving ? "Saving..." : "Save"} disabled={!dirty || saving} onPress={() => void save()} />
+        <SheetActions leading={topic ? <Button colors={colors} variant="ghost" label={t("common.delete")} icon="Trash2" disabled={saving || text === null} onPress={() => void destroy()} /> : null}>
+          <Button colors={colors} variant="ghost" label={t("common.reset")} disabled={!dirty || saving} onPress={() => setText(saved)} />
+          <Button colors={colors} variant="default" label={saving ? t("knowledge.memory.saving") : t("common.save")} disabled={!dirty || saving} onPress={() => void save()} />
         </SheetActions>
       </Modal.Content>
     </Modal>
@@ -322,30 +331,31 @@ function MemorySheet({ colors, botId, name, onChanged, onClose }: { colors: Colo
 /** OpenMausBot's playbooks: step-by-step guidance a chat gets when its first message mentions a trigger. */
 export function PlaybooksSection({ colors, bot, onPatch }: PanelProps) {
   const [editing, setEditing] = useState<Playbook | "new" | null>(null);
+  const t = useStrings(panelStrings);
   const save = (playbook: Playbook) => {
     onPatch({ playbooks: bot.playbooks.some((entry) => entry.id === playbook.id) ? bot.playbooks.map((entry) => (entry.id === playbook.id ? playbook : entry)) : [...bot.playbooks, playbook] });
     setEditing(null);
   };
   const remove = async (playbook: Playbook) => {
-    if (!(await confirmDialog({ title: "Delete playbook", message: `Delete "${playbook.name}"? This cannot be undone.`, confirmLabel: "Delete", destructive: true }))) return;
+    if (!(await confirmDialog({ title: t("knowledge.playbooks.deleteTitle"), message: t("common.deleteCannotUndo", { name: playbook.name }), confirmLabel: t("common.delete"), destructive: true }))) return;
     onPatch({ playbooks: bot.playbooks.filter((entry) => entry.id !== playbook.id) });
     setEditing(null);
   };
   return (
     <>
       <SettingsSection
-        title="Playbooks"
-        info="Steps for a kind of job. A chat gets a playbook when its first message mentions one of the playbook's trigger words, up to three at a time."
-        trailing={<SectionLink colors={colors} label="New playbook" onPress={() => setEditing("new")} />}
+        title={t("knowledge.playbooks.title")}
+        info={t("knowledge.playbooks.info")}
+        trailing={<SectionLink colors={colors} label={t("knowledge.playbooks.new")} onPress={() => setEditing("new")} />}
       >
         <SettingsCard>
-          {bot.playbooks.length === 0 ? <CardNote colors={colors} text="No playbooks yet" /> : null}
+          {bot.playbooks.length === 0 ? <CardNote colors={colors} text={t("knowledge.playbooks.empty")} /> : null}
           {bot.playbooks.map((playbook) => (
             <DrillRow
               key={playbook.id}
               colors={colors}
-              label={playbook.name || "Untitled playbook"}
-              hint={playbook.triggers.length ? `When a chat mentions ${playbook.triggers.join(", ")}` : "No trigger words, so no chat gets it"}
+              label={playbook.name || t("knowledge.playbooks.untitled")}
+              hint={playbook.triggers.length ? t("knowledge.playbooks.triggers", { triggers: playbook.triggers.join(", ") }) : t("knowledge.playbooks.noTriggers")}
               onPress={() => setEditing(playbook)}
             />
           ))}
@@ -362,22 +372,23 @@ function PlaybookSheet({ colors, playbook, onClose, onSave, onDelete }: { colors
   const [instructions, setInstructions] = useState(playbook?.instructions ?? "");
   const parsed = parseTriggers(triggers);
   const canSave = !!name.trim() && parsed.length > 0 && !!instructions.trim();
+  const t = useStrings(panelStrings);
   return (
-    <Modal title={playbook ? "Edit playbook" : "New playbook"} open onOpenChange={(open) => !open && onClose()}>
+    <Modal title={playbook ? t("knowledge.playbooks.edit") : t("knowledge.playbooks.new")} open onOpenChange={(open) => !open && onClose()}>
       <Modal.Content contentContainerStyle={{ gap: 0 }}>
         <View style={{ marginBottom: 24 }}>
           <SettingsCard>
-            <InputField colors={colors} label="Name" initialValue={name} placeholder="Month-end close" onChangeText={setName} />
-            <InputField colors={colors} label="Trigger words" hint="Comma-separated words or phrases" initialValue={triggers} placeholder="month end, close the books" onChangeText={setTriggers} />
-            <TextAreaField colors={colors} label="Steps" hint="Markdown. The bot follows these when a chat matches." value={instructions} onChangeText={setInstructions} minHeight={240} placeholder={"1. Export last month's transactions.\n2. Reconcile them against the bank statement.\n3. ..."} />
+            <InputField colors={colors} label={t("common.name")} initialValue={name} placeholder={t("knowledge.playbooks.namePlaceholder")} onChangeText={setName} />
+            <InputField colors={colors} label={t("knowledge.playbooks.triggerWords")} hint={t("knowledge.playbooks.triggerHint")} initialValue={triggers} placeholder={t("knowledge.playbooks.triggerPlaceholder")} onChangeText={setTriggers} />
+            <TextAreaField colors={colors} label={t("knowledge.playbooks.steps")} hint={t("knowledge.playbooks.stepsHint")} value={instructions} onChangeText={setInstructions} minHeight={240} placeholder={t("knowledge.playbooks.stepsPlaceholder")} />
           </SettingsCard>
         </View>
-        <SheetActions leading={onDelete ? <Button colors={colors} variant="ghost" label="Delete" icon="Trash2" onPress={onDelete} /> : null}>
-          <Button colors={colors} variant="ghost" label="Cancel" onPress={onClose} />
+        <SheetActions leading={onDelete ? <Button colors={colors} variant="ghost" label={t("common.delete")} icon="Trash2" onPress={onDelete} /> : null}>
+          <Button colors={colors} variant="ghost" label={t("common.cancel")} onPress={onClose} />
           <Button
             colors={colors}
             variant="default"
-            label="Save"
+            label={t("common.save")}
             disabled={!canSave}
             onPress={() => onSave({ id: playbook?.id ?? newPlaybookId(), name: name.trim().slice(0, 80), triggers: parsed, instructions })}
           />

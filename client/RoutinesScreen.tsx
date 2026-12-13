@@ -12,6 +12,8 @@ import { RoutinesSection } from "./panel/RoutinesSection";
 import { MenuProvider } from "./ui/Menu";
 import { useBotSettings } from "./useBotSettings";
 import { PAGE_STYLE } from "./library/parts";
+import { tr, useStrings } from "./i18n";
+import { surfaceStrings } from "./i18n/surface";
 
 export function RoutinesScreen(props: PluginScreenProps & { openScreen(input: PluginOpenScreenInput): void }) {
   return <MenuProvider colors={props.theme.colors} compact={props.layout.compact}><AvatarTheme dark={nativeTokens(props.theme.colors).dark}><RoutinesContent {...props} /></AvatarTheme></MenuProvider>;
@@ -19,6 +21,7 @@ export function RoutinesScreen(props: PluginScreenProps & { openScreen(input: Pl
 
 function RoutinesContent({ theme, host, openScreen, params }: PluginScreenProps & { openScreen(input: PluginOpenScreenInput): void }) {
   const colors = theme.colors;
+  const t = useStrings(surfaceStrings);
   const { settings, commit } = useBotSettings();
   const inspect = useRpc(routineStatusRpc);
   const status = useQuery({ queryKey: ["paseo-bots", "routines"], queryFn: () => inspect({}), refetchInterval: 15_000 });
@@ -28,7 +31,7 @@ function RoutinesContent({ theme, host, openScreen, params }: PluginScreenProps 
   const pending = useRef<Promise<boolean>>(Promise.resolve(true));
   useEffect(() => { setSelected(params.botId ?? ""); setQuery(""); }, [params.botId]);
   useEffect(() => { if (searchInput.current && searchInput.current.getText() !== query) searchInput.current.replaceText(query); }, [query]);
-  if (settings.status !== "ready") return <SettingsRow label="Routines" hint={settings.status === "loading" ? "Loading routines…" : undefined} error={settings.status === "loading" ? undefined : "Could not load bot settings."} />;
+  if (settings.status !== "ready") return <SettingsRow label={t("routines.title")} hint={settings.status === "loading" ? t("routines.loading") : undefined} error={settings.status === "loading" ? undefined : t("routines.loadError")} />;
   const bots = settings.values.bots.filter((bot) => !bot.archived && !bot.hostId);
   const search = query.trim().toLocaleLowerCase();
   const matches = bots.filter((bot) => !search || [bot.name, ...bot.routines.map((routine) => `${routine.name} ${routine.prompt}`)].join(" ").toLocaleLowerCase().includes(search));
@@ -46,14 +49,14 @@ function RoutinesContent({ theme, host, openScreen, params }: PluginScreenProps 
     });
   };
   return <ScrollView style={{ flex: 1, backgroundColor: colors.surface0 }} contentContainerStyle={PAGE_STYLE}>
-    <SettingsSection title="Bot routines" info={`Scheduled work and webhooks for every bot on ${host.label}.`}>
+    <SettingsSection title={t("routines.section")} info={t("routines.info", { host: host.label })}>
       <SettingsCard>
-        <SettingsRow label="Overview" hint={`${routines.length} routines · ${routines.filter((routine) => routine.enabled).length} enabled · ${running} running`} />
-        {status.error || status.data?.error ? <SettingsRow label="Scheduler" error={status.data?.error ?? errorText(status.error)} /> : null}
-        <SettingsInput ref={searchInput} label="Find routines" initialValue={query} onChangeText={setQuery} placeholder="Bot name, routine name or prompt" />
-        {matches.length ? <SettingsSelect label="Bot" value={bot?.id ?? ""} options={matches.map((entry) => ({ label: `${entry.name} · ${entry.routines.length} ${entry.routines.length === 1 ? "routine" : "routines"}`, value: entry.id }))} onValueChange={setSelected} /> : <SettingsRow label={bots.length ? "No matches" : "No bots"} hint={bots.length ? "No bots or routines match this search." : "Create a bot on this host to give it scheduled work."} />}
+        <SettingsRow label={t("routines.overview")} hint={t("routines.overviewHint", { total: routines.length, enabled: routines.filter((routine) => routine.enabled).length, running })} />
+        {status.error || status.data?.error ? <SettingsRow label={t("routines.scheduler")} error={status.data?.error ?? errorText(status.error)} /> : null}
+        <SettingsInput ref={searchInput} label={t("routines.find")} initialValue={query} onChangeText={setQuery} placeholder={t("routines.findPlaceholder")} />
+        {matches.length ? <SettingsSelect label={t("routines.bot")} value={bot?.id ?? ""} options={matches.map((entry) => ({ label: t("routines.botOption", { name: entry.name, count: entry.routines.length }), value: entry.id }))} onValueChange={setSelected} /> : <SettingsRow label={bots.length ? t("routines.noMatches") : t("routines.noBots")} hint={bots.length ? t("routines.noMatchesHint") : t("routines.noBotsHint")} />}
       </SettingsCard>
     </SettingsSection>
-    {bot ? <RoutinesSection key={bot.id} colors={colors} bot={bot} localHost={host} history={settings.values.history} library={settings.values.library ?? EMPTY_LIBRARY} groups={settings.values.groups ?? []} onPatch={patch} flush={async () => { if (!await pending.current) throw new Error("Could not save the routine. Try again."); }} onRestore={() => {}} onSetup={() => {}} onOpenChat={(chatId) => openScreen({ screenId: "bot-chat", params: { botId: bot.id, chatId, title: bot.name } })} /> : null}
+    {bot ? <RoutinesSection key={bot.id} colors={colors} bot={bot} localHost={host} history={settings.values.history} library={settings.values.library ?? EMPTY_LIBRARY} groups={settings.values.groups ?? []} onPatch={patch} flush={async () => { if (!await pending.current) throw new Error(tr(surfaceStrings, "routines.saveError")); }} onRestore={() => {}} onSetup={() => {}} onOpenChat={(chatId) => openScreen({ screenId: "bot-chat", params: { botId: bot.id, chatId, title: bot.name } })} /> : null}
   </ScrollView>;
 }

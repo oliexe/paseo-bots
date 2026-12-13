@@ -14,6 +14,8 @@ import { code, codeLine, ui } from "../typography";
 import { useAppsCatalog, useAppsStatus } from "../library/apps";
 import type { PanelProps } from "./BotPanel";
 import { CardNote, DrillRow, SectionMeta } from "./controls";
+import { tr, useStrings } from "../i18n";
+import { panelStrings } from "../i18n/panel";
 
 function useDebounced<T>(value: T, ms: number): T {
   const [debounced, setDebounced] = useState(value);
@@ -27,15 +29,15 @@ function useDebounced<T>(value: T, ms: number): T {
 // ---------------------------------------------------------------- overview
 
 function size(text: string): string {
-  return `${(utf8Bytes(text) / 1000).toFixed(1)} KB · ≈${estimateTokens(text).toLocaleString()} tokens`;
+  return tr(panelStrings, "overview.size", { size: (utf8Bytes(text) / 1000).toFixed(1), tokens: estimateTokens(text).toLocaleString() });
 }
 
 /** "Chief of Staff of Ops", "On Ops, led by Scout" or "No team". */
 function teamLine(bot: Bot, groups: PanelProps["groups"]): string {
   const group = teamOf(bot.id, groups);
-  if (!group) return "No team. Put it on one from the Team map.";
-  if (group.leadId === bot.id) return `Chief of Staff of ${group.name}`;
-  return `On ${group.name}`;
+  if (!group) return tr(panelStrings, "overview.noTeam");
+  if (group.leadId === bot.id) return tr(panelStrings, "overview.chiefOf", { team: group.name });
+  return tr(panelStrings, "overview.onTeam", { team: group.name });
 }
 
 export function OverviewSection({ colors, bot, library, groups, localHost, onSetup }: PanelProps) {
@@ -50,47 +52,48 @@ export function OverviewSection({ colors, bot, library, groups, localHost, onSet
     placeholderData: (previous) => previous,
   });
   const [sheet, setSheet] = useState<"summary" | "prompt" | null>(null);
+  const t = useStrings(panelStrings);
 
   const appsStatus = useAppsStatus();
   const appNames = new Map((useAppsCatalog(appsStatus.data?.configured ?? false).data?.apps ?? []).map((app) => [app.slug, app.name]));
   const tools = [
     ...botMcpServers(bot, library).map((server) => server.name),
-    ...botSkills(bot, library).map((skill) => `${skill.id} (skill)`),
-    ...(appsStatus.data?.configured && host.isLocal ? bot.apps.map((slug) => `${appNames.get(slug) ?? slug} (app)`) : []),
+    ...botSkills(bot, library).map((skill) => t("overview.skillTag", { name: skill.id })),
+    ...(appsStatus.data?.configured && host.isLocal ? bot.apps.map((slug) => t("overview.appTag", { name: appNames.get(slug) ?? slug })) : []),
   ];
   const sections = prompt.data?.sections ?? [];
 
   return (
     <>
-      <SettingsSection title="Setup">
+      <SettingsSection title={t("overview.setupTitle")}>
         <SettingsCard>
-          <SettingsAction label="Set up with the bot" hint="Starts a chat where the bot interviews you and proposes its own instructions and memory" actionLabel="Start" onPress={onSetup} />
+          <SettingsAction label={t("overview.setUp")} hint={t("overview.setUpHint")} actionLabel={t("overview.start")} onPress={onSetup} />
         </SettingsCard>
       </SettingsSection>
-      <SettingsSection title="About this bot">
+      <SettingsSection title={t("overview.aboutTitle")}>
         <SettingsCard>
-          <DrillRow colors={colors} label="Summary" hint="What it does, reaches and won't do" onPress={() => setSheet("summary")} />
-          <DrillRow colors={colors} label="System prompt" hint={prompt.data ? size(prompt.data.systemPrompt) : prompt.isError ? "Unable to compose the prompt" : "Loading..."} onPress={() => setSheet("prompt")} />
+          <DrillRow colors={colors} label={t("overview.summary")} hint={t("overview.summaryHint")} onPress={() => setSheet("summary")} />
+          <DrillRow colors={colors} label={t("overview.systemPrompt")} hint={prompt.data ? size(prompt.data.systemPrompt) : prompt.isError ? t("overview.composeFailed") : t("common.loading")} onPress={() => setSheet("prompt")} />
         </SettingsCard>
       </SettingsSection>
       {sheet === "summary" ? (
-        <Modal title="Summary" open onOpenChange={(next) => !next && setSheet(null)}>
+        <Modal title={t("overview.summary")} open onOpenChange={(next) => !next && setSheet(null)}>
           <Modal.Content>
             <SettingsCard>
-              <SettingsRow label="Does" hint={bot.title || bot.description || "No title yet. Add one under Identity."} />
-              <SettingsRow label="Team" hint={teamLine(bot, groups)} />
-              <SettingsRow label="Can reach" hint={tools.length ? tools.join(", ") : "Only its provider's built-in tools and Paseo's tools"} />
-              <SettingsRow label="Runs" hint={bot.routines.length ? bot.routines.map((routine) => `${routine.name}: ${describeSchedule(routine.schedule)}${routine.enabled ? "" : " (paused)"}`).join("\n") : "Only when you message it"} />
-              <SettingsRow label="Won't" hint={botLimits(bot, { local: host.isLocal, appsConfigured: !!appsStatus.data?.configured }).join("\n")} />
+              <SettingsRow label={t("overview.does")} hint={bot.title || bot.description || t("overview.noTitle")} />
+              <SettingsRow label={t("overview.team")} hint={teamLine(bot, groups)} />
+              <SettingsRow label={t("overview.canReach")} hint={tools.length ? tools.join(t("history.separator")) : t("overview.builtInOnly")} />
+              <SettingsRow label={t("overview.runs")} hint={bot.routines.length ? bot.routines.map((routine) => { const line = `${routine.name}: ${describeSchedule(routine.schedule)}`; return routine.enabled ? line : t("overview.paused", { line }); }).join("\n") : t("overview.onlyWhenMessaged")} />
+              <SettingsRow label={t("overview.wont")} hint={botLimits(bot, { local: host.isLocal, appsConfigured: !!appsStatus.data?.configured }).join("\n")} />
             </SettingsCard>
           </Modal.Content>
         </Modal>
       ) : null}
       {sheet === "prompt" ? (
-        <Modal title="System prompt" open onOpenChange={(next) => !next && setSheet(null)}>
+        <Modal title={t("overview.systemPrompt")} open onOpenChange={(next) => !next && setSheet(null)}>
           <Modal.Content>
-            <Text style={{ fontSize: ui(14), color: colors.foregroundMuted }}>Sent with every new chat{prompt.data ? `: ${size(prompt.data.systemPrompt)}` : "."}</Text>
-            {sections.length === 0 ? <CardNote colors={colors} text={prompt.isError ? "Unable to compose the prompt" : "Loading..."} loading={!prompt.isError} /> : null}
+            <Text style={{ fontSize: ui(14), color: colors.foregroundMuted }}>{prompt.data ? t("overview.sentWithSize", { size: size(prompt.data.systemPrompt) }) : t("overview.sentWith")}</Text>
+            {sections.length === 0 ? <CardNote colors={colors} text={prompt.isError ? t("overview.composeFailed") : t("common.loading")} loading={!prompt.isError} /> : null}
             {sections.map((section) => (
               <View key={section.title} style={{ gap: 8 }}>
                 <View style={{ flexDirection: "row", alignItems: "baseline", justifyContent: "space-between", gap: 8 }}>
@@ -114,38 +117,20 @@ export function OverviewSection({ colors, bot, library, groups, localHost, onSet
 // ---------------------------------------------------------------- history
 
 function summarize(before: Bot, after: Bot): string {
-  const labels: [keyof Bot, string][] = [
-    ["name", "name"],
-    ["title", "title"],
-    ["description", "blurb"],
-    ["avatar", "avatar"],
-    ["soul", "standing instructions"],
-    ["skillIds", "skills"],
-    ["routines", "routines"],
-    ["playbooks", "playbooks"],
-    ["mcpServerIds", "MCP servers"],
-    ["apps", "connected apps"],
-    ["alwaysAllow", "always-allowed tools"],
-    ["contactBots", "contact with other bots"],
-    ["cwd", "folder"],
-    ["hostId", "host"],
-    ["provider", "provider"],
-    ["model", "model"],
-    ["modeId", "mode"],
-    ["thinkingOptionId", "thinking"],
-  ];
-  const changed = labels.filter(([key]) => JSON.stringify(before[key]) !== JSON.stringify(after[key])).map(([, label]) => label);
-  return changed.length ? `Changed since: ${changed.join(", ")}` : "Same as now";
+  const fields = ["name", "title", "description", "avatar", "soul", "skillIds", "routines", "playbooks", "mcpServerIds", "apps", "alwaysAllow", "contactBots", "cwd", "hostId", "provider", "model", "modeId", "thinkingOptionId"] as const satisfies readonly (keyof Bot)[];
+  const changed = fields.filter((key) => JSON.stringify(before[key]) !== JSON.stringify(after[key])).map((key) => tr(panelStrings, `history.fields.${key}`));
+  return changed.length ? tr(panelStrings, "history.changedSince", { fields: changed.join(tr(panelStrings, "history.separator")) }) : tr(panelStrings, "history.same");
 }
 
 export function HistorySection({ colors, bot, history, onRestore }: PanelProps) {
   const mine = history.filter((entry) => entry.botId === bot.id).reverse();
+  const t = useStrings(panelStrings);
   return (
-    <SettingsSection title="Earlier versions" info="Each burst of edits is kept so you can undo it. Restoring keeps the current version here too.">
+    <SettingsSection title={t("history.title")} info={t("history.info")}>
       <SettingsCard>
-        {mine.length === 0 ? <CardNote colors={colors} text="No earlier versions yet" /> : null}
+        {mine.length === 0 ? <CardNote colors={colors} text={t("history.empty")} /> : null}
         {mine.map((entry) => (
-          <SettingsAction key={entry.at} label={`Version from ${relativeTime(entry.at)}`} hint={summarize(entry.snapshot, bot)} actionLabel="Restore" onPress={() => onRestore(entry.snapshot)} />
+          <SettingsAction key={entry.at} label={t("history.version", { when: relativeTime(entry.at) })} hint={summarize(entry.snapshot, bot)} actionLabel={t("history.restore")} onPress={() => onRestore(entry.snapshot)} />
         ))}
       </SettingsCard>
     </SettingsSection>
@@ -165,12 +150,13 @@ export function UsageSection({ bot, localHost }: PanelProps) {
   const cost = sum((usage) => usage.totalCostUsd);
   const working = list.filter((chat) => chat.status === "running").length;
   const loading = chats.isLoading;
+  const t = useStrings(panelStrings);
   return (
-    <SettingsSection title="All chats" info="From each chat's latest turn as reported by the provider. Archived chats aren't counted.">
+    <SettingsSection title={t("usage.title")} info={t("usage.info")}>
       <SettingsCard>
-        <SettingsRow label="Chats" hint={loading ? "Loading..." : `${list.length} open${working ? `, ${working} working now` : ""}`} />
-        <SettingsRow label="Tokens" hint={loading ? "Loading..." : `${input.toLocaleString()} in · ${output.toLocaleString()} out`} />
-        <SettingsRow label="Cost" hint={loading ? "Loading..." : cost > 0 ? `$${cost.toFixed(2)}` : "Not reported by this provider"} />
+        <SettingsRow label={t("usage.chats")} hint={loading ? t("common.loading") : working ? t("usage.openWorking", { count: list.length, working }) : t("usage.open", { count: list.length })} />
+        <SettingsRow label={t("usage.tokens")} hint={loading ? t("common.loading") : t("usage.inOut", { input: input.toLocaleString(), output: output.toLocaleString() })} />
+        <SettingsRow label={t("usage.cost")} hint={loading ? t("common.loading") : cost > 0 ? `$${cost.toFixed(2)}` : t("usage.notReported")} />
       </SettingsCard>
     </SettingsSection>
   );

@@ -10,6 +10,8 @@ import { canSpeak, speak, useVoices } from "../speech";
 import { canPickFiles } from "../web";
 import { Button, DrillRow, InputField, SheetActions, TextAreaField } from "./controls";
 import { ColourRow, pickPicture, PictureSource } from "./picture";
+import { tr, useStrings } from "../i18n";
+import { panelStrings } from "../i18n/panel";
 
 const DESCRIPTION_MAX = 4000;
 
@@ -23,43 +25,44 @@ export function IdentitySection({ colors, bot, onPatch }: PanelProps) {
   const [sheet, setSheet] = useState(false);
   const [nameEmpty, setNameEmpty] = useState(!bot.name.trim());
   const length = bot.description.length;
+  const t = useStrings(panelStrings);
 
   return (
     <>
-      <SettingsSection title="Avatar">
+      <SettingsSection title={t("identity.avatar")}>
         <SettingsCard>
-          <DrillRow colors={colors} label="Picture" hint={pictureHint(bot)} hintLines={2} trailing={<Avatar avatar={bot.avatar} size={40} />} onPress={() => setSheet(true)} />
+          <DrillRow colors={colors} label={t("identity.picture")} hint={pictureHint(bot)} hintLines={2} trailing={<Avatar avatar={bot.avatar} size={40} />} onPress={() => setSheet(true)} />
         </SettingsCard>
       </SettingsSection>
       {sheet ? <AvatarEditor colors={colors} bot={bot} setAvatar={setAvatar} onClose={() => setSheet(false)} /> : null}
-      <SettingsSection title="Profile">
+      <SettingsSection title={t("identity.profile")}>
         <SettingsCard>
           <InputField colors={colors}
-            label="Name"
-            error={nameEmpty ? "Give the bot a name" : null}
+            label={t("common.name")}
+            error={nameEmpty ? t("identity.nameRequired") : null}
             initialValue={bot.name}
-            placeholder="Email Manager"
+            placeholder={t("identity.namePlaceholder")}
             onChangeText={(name) => {
               setNameEmpty(!name.trim());
               onPatch({ name: name.replace(/\n/g, " ").slice(0, 100) });
             }}
           />
           <InputField colors={colors}
-            label="Title"
-            hint="One line: what the bot does"
+            label={t("identity.title")}
+            hint={t("identity.titleHint")}
             initialValue={bot.title}
-            placeholder="Describe what your bot does"
+            placeholder={t("identity.titlePlaceholder")}
             onChangeText={(title) => onPatch({ title: title.replace(/\n/g, " ").slice(0, 200) })}
           />
           <TextAreaField
             colors={colors}
-            label="Blurb"
-            hint="Who the bot is. Shown in the bot list and given to the agent."
-            error={length >= DESCRIPTION_MAX ? `At the ${DESCRIPTION_MAX} character limit` : null}
+            label={t("identity.blurb")}
+            hint={t("identity.blurbHint")}
+            error={length >= DESCRIPTION_MAX ? t("identity.blurbLimit", { max: DESCRIPTION_MAX }) : null}
             defaultValue={bot.description}
             maxLength={DESCRIPTION_MAX}
             onChangeText={(description) => onPatch({ description: description.slice(0, DESCRIPTION_MAX) })}
-            placeholder="Triages my inbox every morning and drafts replies in my voice."
+            placeholder={t("identity.blurbPlaceholder")}
           />
         </SettingsCard>
       </SettingsSection>
@@ -69,13 +72,14 @@ export function IdentitySection({ colors, bot, onPatch }: PanelProps) {
 }
 
 function pictureHint(bot: Bot): string {
-  if (bot.avatar.imageUrl?.startsWith("data:")) return "Your picture";
-  return bot.avatar.imageUrl ? "The image from its URL" : AVATAR_STYLE_OPTIONS.find((entry) => entry.value === avatarStyle(bot.avatar.style))!.description;
+  if (bot.avatar.imageUrl?.startsWith("data:")) return tr(panelStrings, "identity.yourPicture");
+  return bot.avatar.imageUrl ? tr(panelStrings, "identity.urlPicture") : AVATAR_STYLE_OPTIONS.find((entry) => entry.value === avatarStyle(bot.avatar.style))!.description;
 }
 
 /** Everything about the picture: the face, its colour and shape, or a picture of your own. */
 function AvatarEditor({ colors, bot, setAvatar, onClose }: { colors: PanelProps["colors"]; bot: Bot; setAvatar(patch: Partial<BotAvatar>): void; onClose(): void }) {
   const toast = useToast();
+  const t = useStrings(panelStrings);
   const [uploading, setUploading] = useState(false);
   const uploadLock = useRef(false), mounted = useRef(true);
   const latestSetAvatar = useRef(setAvatar);
@@ -90,38 +94,38 @@ function AvatarEditor({ colors, bot, setAvatar, onClose }: { colors: PanelProps[
     finally { uploadLock.current = false; if (mounted.current) setUploading(false); }
   };
   return (
-    <Modal title="Avatar" open onOpenChange={(open) => !open && onClose()}>
+    <Modal title={t("identity.avatar")} open onOpenChange={(open) => !open && onClose()}>
       <Modal.Content>
         <SettingsCard>
-          <SettingsRow label="Picture" hint={pictureHint(bot)}>
+          <SettingsRow label={t("identity.picture")} hint={pictureHint(bot)}>
             <Avatar avatar={bot.avatar} size={56} dark={nativeTokens(colors).dark} />
           </SettingsRow>
           <SettingsSelect
-            label="Style"
+            label={t("identity.style")}
             value={bot.avatar.imageUrl ? "custom" : avatarStyle(bot.avatar.style)}
-            options={[...AVATAR_STYLE_OPTIONS.map(({ label, value }) => ({ label, value })), ...(bot.avatar.imageUrl ? [{ label: "Custom picture", value: "custom" }] : [])]}
+            options={[...AVATAR_STYLE_OPTIONS.map(({ label, value }) => ({ label, value })), ...(bot.avatar.imageUrl ? [{ label: t("identity.customPicture"), value: "custom" }] : [])]}
             onValueChange={(style) => { if (style !== "custom") setAvatar({ style: avatarStyle(style), imageUrl: null }); }}
           />
-          <SettingsAction label="New face" hint="Draws a different one" actionLabel="Reroll" onPress={() => setAvatar({ seed: randomSeed(), imageUrl: null })} />
-          {canPickFiles ? <SettingsAction label="Upload a picture" hint="Cropped to a square" actionLabel={uploading ? "Loading…" : "Upload"} disabled={uploading} onPress={() => void upload()} /> : null}
+          <SettingsAction label={t("identity.newFace")} hint={t("identity.newFaceHint")} actionLabel={t("identity.reroll")} onPress={() => setAvatar({ seed: randomSeed(), imageUrl: null })} />
+          {canPickFiles ? <SettingsAction label={t("identity.upload")} hint={t("identity.uploadHint")} actionLabel={uploading ? t("identity.uploading") : t("identity.uploadAction")} disabled={uploading} onPress={() => void upload()} /> : null}
           {!bot.avatar.imageUrl ? <>
             <ColourRow colors={colors} value={bot.avatar.palette} onChange={(palette) => setAvatar({ palette })} />
             <AvatarSeed seed={bot.avatar.seed} onChange={(seed) => setAvatar({ seed })} />
           </> : null}
           <SettingsSelect
-            label="Shape"
+            label={t("identity.shape")}
             value={bot.avatar.shape}
             options={[
-              { label: "Circle", value: "circle" },
-              { label: "Rounded", value: "rounded" },
-              { label: "Square", value: "square" },
+              { label: t("identity.circle"), value: "circle" },
+              { label: t("identity.rounded"), value: "rounded" },
+              { label: t("identity.square"), value: "square" },
             ]}
             onValueChange={(shape) => setAvatar({ shape })}
           />
-          <PictureSource colors={colors} imageUrl={bot.avatar.imageUrl} hint="Optional. Replaces the built-in avatar" placeholder="https://example.com/avatar.png" onChange={(imageUrl) => setAvatar({ imageUrl })} />
+          <PictureSource colors={colors} imageUrl={bot.avatar.imageUrl} hint={t("identity.imageHint")} placeholder="https://example.com/avatar.png" onChange={(imageUrl) => setAvatar({ imageUrl })} />
         </SettingsCard>
         <SheetActions>
-          <Button colors={colors} variant="default" label="Done" onPress={onClose} />
+          <Button colors={colors} variant="default" label={t("common.done")} onPress={onClose} />
         </SheetActions>
       </Modal.Content>
     </Modal>
@@ -130,8 +134,9 @@ function AvatarEditor({ colors, bot, setAvatar, onClose }: { colors: PanelProps[
 
 function AvatarSeed({ seed, onChange }: { seed: string; onChange(seed: string): void }) {
   const input = useRef<SettingsInputHandle>(null);
+  const t = useStrings(panelStrings);
   useEffect(() => { if (input.current?.getText() !== seed) input.current?.replaceText(seed); }, [seed]);
-  return <SettingsInput ref={input} label="Seed" hint="The same seed and style always draw the same avatar" initialValue={seed} onChangeText={(text) => {
+  return <SettingsInput ref={input} label={t("identity.seed")} hint={t("identity.seedHint")} initialValue={seed} onChangeText={(text) => {
     const next = text.slice(0, 200);
     if (next !== text) input.current?.replaceText(next);
     onChange(next);
@@ -143,18 +148,19 @@ function VoiceSection({ bot, onPatch }: Pick<PanelProps, "bot" | "onPatch">) {
   const voices = useVoices();
   const setVoice = (patch: Partial<BotVoice>) => onPatch({ voice: { ...bot.voice, ...patch } });
   const missing = bot.voice.name !== null && voices.length > 0 && !voices.some((voice) => voice.name === bot.voice.name);
+  const t = useStrings(panelStrings);
   return (
-    <SettingsSection title="Voice" info="Replies are read with this computer's voices. Voices differ between devices; a missing one reads with the default.">
+    <SettingsSection title={t("identity.voiceTitle")} info={t("identity.voiceInfo")}>
       <SettingsCard>
         <SettingsSelect
-          label="Voice"
-          hint={missing ? `${bot.voice.name} isn't on this device` : undefined}
+          label={t("identity.voice")}
+          hint={missing ? t("identity.voiceMissing", { voice: bot.voice.name ?? "" }) : undefined}
           value={bot.voice.name ?? ""}
-          options={[{ label: "Default", value: "" }, ...voices.map((voice) => ({ label: voice.name.includes("(") ? voice.name : `${voice.name} (${voice.lang})`, value: voice.name }))]}
+          options={[{ label: t("common.default"), value: "" }, ...voices.map((voice) => ({ label: voice.name.includes("(") ? voice.name : `${voice.name} (${voice.lang})`, value: voice.name }))]}
           onValueChange={(name) => setVoice({ name: name || null })}
         />
-        <SettingsAction label="Hear it" hint="Reads a sentence in this voice" actionLabel="Play" onPress={() => speak(`voice-test:${bot.id}`, `Hi, I'm ${bot.name || "your bot"}.`, bot.voice.name)} />
-        <SettingsSwitch label="Read replies aloud" hint="Reads each reply as it finishes, while its chat is open" value={bot.voice.readReplies} onValueChange={(readReplies) => setVoice({ readReplies })} />
+        <SettingsAction label={t("identity.hear")} hint={t("identity.hearHint")} actionLabel={t("identity.play")} onPress={() => speak(`voice-test:${bot.id}`, t("identity.greeting", { name: bot.name || t("identity.yourBot") }), bot.voice.name)} />
+        <SettingsSwitch label={t("identity.readAloud")} hint={t("identity.readAloudHint")} value={bot.voice.readReplies} onValueChange={(readReplies) => setVoice({ readReplies })} />
       </SettingsCard>
     </SettingsSection>
   );

@@ -1,3 +1,5 @@
+import { chatText } from "../../i18n/chat";
+
 interface DraftActivity {
   creating: boolean;
   attachments: number;
@@ -41,8 +43,8 @@ export function subscribeDraftCreation(store: object, key: string, listener: () 
 /** Acquire before the first await; release in finally, even if creation fails. */
 export function beginDraftCreation(store: object, key: string): () => void {
   const state = activity(store, key);
-  if (state.creating) throw new Error("This chat is still being created. Your next message is saved in the draft.");
-  if (state.attachments) throw new Error("Wait for the attachments to finish before sending.");
+  if (state.creating) throw new Error(chatText("drafts.stillCreating"));
+  if (state.attachments) throw new Error(chatText("drafts.waitForAttachments"));
   state.creating = true;
   state.revision++;
   emit(state);
@@ -58,7 +60,7 @@ export function beginDraftCreation(store: object, key: string): () => void {
 /** Accepted files finish normally; another mount cannot send ahead of them. */
 export function beginDraftAttachments(store: object, key: string): () => void {
   const state = activity(store, key);
-  if (state.creating) throw new Error("Wait for the new chat to open before adding attachments.");
+  if (state.creating) throw new Error(chatText("drafts.waitForChat"));
   state.attachments++;
   emit(state);
   let released = false;

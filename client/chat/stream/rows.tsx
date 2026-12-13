@@ -25,6 +25,8 @@ import { HandoffCard } from "./HandoffCard";
 import { extractToolSources } from "../../../shared/tool-results";
 import { SourceCards } from "./SourceCards";
 import { GenuiBlock } from "./GenuiBlock";
+import { useStrings } from "../../i18n";
+import { chatStrings } from "../../i18n/chat";
 import { CopyButton, ExpandableBadge, isWeb, MessageAction, SpeakButton, Spinner } from "./ui";
 
 type Colors = PluginTheme["colors"];
@@ -117,10 +119,11 @@ export function RowContent({ row, context, compactBottom }: { row: StreamRow; co
 }
 
 function MessageActions({ row, context }: { row: Extract<StreamRow, { kind: "user" | "assistant" }>; context: RowContext }) {
+  const t = useStrings(chatStrings);
   const saved = context.bookmarkedRows?.has(row.key) ?? false;
   return <>
-    {context.quoteMessage && row.text.trim() ? <MessageAction colors={context.colors} icon="Reply" label="Quote in reply" onPress={() => context.quoteMessage?.(row)} /> : null}
-    {context.bookmarkMessage ? <MessageAction colors={context.colors} icon={saved ? "BookmarkCheck" : "Bookmark"} label={saved ? "Remove bookmark" : "Save message"} active={saved} onPress={() => context.bookmarkMessage?.(row, !saved)} /> : null}
+    {context.quoteMessage && row.text.trim() ? <MessageAction colors={context.colors} icon="Reply" label={t("rows.quote")} onPress={() => context.quoteMessage?.(row)} /> : null}
+    {context.bookmarkMessage ? <MessageAction colors={context.colors} icon={saved ? "BookmarkCheck" : "Bookmark"} label={saved ? t("rows.removeBookmark") : t("rows.saveMessage")} active={saved} onPress={() => context.bookmarkMessage?.(row, !saved)} /> : null}
   </>;
 }
 
@@ -128,6 +131,7 @@ function MessageActions({ row, context }: { row: Extract<StreamRow, { kind: "use
 
 
 const UserMessage = memo(function UserMessage({ colors, compact, text, cardReply, timestamp, attachments, actions }: { colors: Colors; compact: boolean; text: string; cardReply?: string; timestamp: number; attachments: ComposerAttachment[]; actions?: ReactNode }) {
+  const t = useStrings(chatStrings);
   const [hovered, setHovered] = useState(false);
   const [lightbox, setLightbox] = useState<ImageAttachment | null>(null);
   const [showOriginal, setShowOriginal] = useState(false);
@@ -154,7 +158,7 @@ const UserMessage = memo(function UserMessage({ colors, compact, text, cardReply
           {images.length > 0 ? (
             <View style={{ flexDirection: "row", gap: 8, flexWrap: "wrap", marginBottom: hasText || files.length > 0 ? 8 : 0 }}>
               {images.map((image) => (
-                <Pressable key={image.id} accessibilityRole="button" accessibilityLabel="Open image" onPress={() => setLightbox(image)}>
+                <Pressable key={image.id} accessibilityRole="button" accessibilityLabel={t("rows.openImage")} onPress={() => setLightbox(image)}>
                   <AttachmentPill colors={colors} attachment={image} />
                 </Pressable>
               ))}
@@ -172,12 +176,12 @@ const UserMessage = memo(function UserMessage({ colors, compact, text, cardReply
               {cardReply && !showOriginal ? cardReply : text}
             </Text>
           ) : null}
-          {cardReply ? <Pressable accessibilityRole="button" accessibilityLabel={showOriginal ? "Show readable answer" : "Show original response"} accessibilityState={{ expanded: showOriginal }} aria-expanded={showOriginal} onPress={() => setShowOriginal((value) => !value)} style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 5, paddingTop: 12, minHeight: 36 }}><Icon name={showOriginal ? "ChevronUp" : "Code"} size={13} color={colors.foregroundMuted} /><Text style={{ color: colors.foregroundMuted, fontSize: ui(12) }}>{showOriginal ? "Show readable answer" : "Show original response"}</Text></Pressable> : null}
+          {cardReply ? <Pressable accessibilityRole="button" accessibilityLabel={showOriginal ? t("rows.showReadable") : t("rows.showOriginal")} accessibilityState={{ expanded: showOriginal }} aria-expanded={showOriginal} onPress={() => setShowOriginal((value) => !value)} style={{ alignSelf: "flex-start", flexDirection: "row", alignItems: "center", gap: 5, paddingTop: 12, minHeight: 36 }}><Icon name={showOriginal ? "ChevronUp" : "Code"} size={13} color={colors.foregroundMuted} /><Text style={{ color: colors.foregroundMuted, fontSize: ui(12) }}>{showOriginal ? t("rows.showReadable") : t("rows.showOriginal")}</Text></Pressable> : null}
         </View>
         {hasText || actions ? (
           <View pointerEvents={showTrailing ? "auto" : "none"} style={{ alignSelf: "flex-end", flexDirection: "row", alignItems: "center", height: 24, gap: 8, marginTop: 8, opacity: showTrailing ? 1 : 0 }}>
             <Text style={{ color: colors.foregroundMuted, fontSize: METADATA_SIZE }}>{formatMessageTimestamp(new Date(timestamp))}</Text>
-            {hasText ? <CopyButton colors={colors} getContent={getText} label="Copy message" style={{ alignSelf: "center", marginRight: -4 }} /> : null}
+            {hasText ? <CopyButton colors={colors} getContent={getText} label={t("rows.copyMessage")} style={{ alignSelf: "center", marginRight: -4 }} /> : null}
             {actions}
           </View>
         ) : null}
@@ -221,24 +225,26 @@ function Lightbox({ colors, image, onClose }: { colors: Colors; image: ImageAtta
 // ---------------------------------------------------------------- assistant
 
 const AssistantMessage = memo(function AssistantMessage({ colors, text, phase, compactBottom, actions }: { colors: Colors; text: string; phase: "streaming" | "complete"; compactBottom: boolean; actions?: ReactNode }) {
+  const t = useStrings(chatStrings);
   const capped = useMemo(() => capMessageForRender(text), [text]);
   const revealed = useRevealedText(capped.text, phase);
   const bytes = useMemo(() => (capped.capped && phase === "complete" ? utf8ByteLength(text) : null), [capped.capped, phase, text]);
   return (
     <View style={{ paddingTop: 12, paddingBottom: compactBottom ? 0 : 12, ...(isWeb ? ({ userSelect: "text" } as object) : {}) }}>
       <Markdown colors={colors} text={revealed} streaming={phase === "streaming"} />
-      {bytes !== null ? <Text style={{ marginTop: 12, fontSize: ui(14), fontStyle: "italic", color: colors.foregroundMuted }}>This message was capped ({bytes} bytes).</Text> : null}
+      {bytes !== null ? <Text style={{ marginTop: 12, fontSize: ui(14), fontStyle: "italic", color: colors.foregroundMuted }}>{t("rows.capped", { bytes })}</Text> : null}
       {actions ? <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 6 }}>{actions}</View> : null}
     </View>
   );
 });
 
 const SpeakMessage = memo(function SpeakMessage({ colors, text }: { colors: Colors; text: string }) {
+  const t = useStrings(chatStrings);
   return (
     <View style={{ paddingVertical: 12 }}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8, marginBottom: 8 }}>
         <Icon name="MicVocal" size={12} color={colors.foregroundMuted} />
-        <Text style={{ fontSize: ui(14), color: colors.foregroundMuted }}>Spoke</Text>
+        <Text style={{ fontSize: ui(14), color: colors.foregroundMuted }}>{t("rows.spoke")}</Text>
       </View>
       <Text selectable style={{ fontSize: content(), lineHeight: Math.round(content() * 1.4), color: colors.foreground }}>
         {text}
@@ -301,15 +307,16 @@ const ToolCallRow = memo(function ToolCallRow({ colors, compact, cwd, name, stat
 });
 
 function ToolActivityGroup({ row, context }: { row: Extract<StreamRow, { kind: "tool-group" }>; context: RowContext }) {
+  const t = useStrings(chatStrings);
   const [expanded, setExpanded] = useState(false);
   const { colors } = context;
   const labels = [...new Set(row.tools.map((tool) => buildToolCallPresentation({ ...tool, cwd: context.cwd }).displayName))].slice(0, 3);
   return (
     <View style={{ paddingVertical: 4, gap: expanded ? 6 : 0 }}>
-      <Pressable accessibilityRole="button" accessibilityLabel={`${row.tools.length} completed steps: ${labels.join(", ")}`} accessibilityState={{ expanded }} onPress={() => setExpanded((value) => !value)} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 36 }}>
+      <Pressable accessibilityRole="button" accessibilityLabel={t("rows.completedStepsLabel", { number: row.tools.length, labels: labels.join(", ") })} accessibilityState={{ expanded }} onPress={() => setExpanded((value) => !value)} style={{ flexDirection: "row", alignItems: "center", gap: 8, minHeight: 36 }}>
         <Icon name={expanded ? "ChevronDown" : "ChevronRight"} size={14} color={colors.foregroundMuted} />
         <Icon name="ListChecks" size={15} color={colors.foregroundMuted} />
-        <Text style={{ fontSize: ui(13), color: colors.foregroundMuted }}>{row.tools.length} completed steps</Text>
+        <Text style={{ fontSize: ui(13), color: colors.foregroundMuted }}>{t("rows.completedSteps", { number: row.tools.length })}</Text>
         <Text numberOfLines={1} style={{ flex: 1, fontSize: ui(12), color: colors.foregroundMuted }}>{labels.join(" · ")}</Text>
       </Pressable>
       {expanded ? <View style={{ marginLeft: 7, paddingLeft: 16, borderLeftWidth: 1, borderLeftColor: colors.border }}>{row.tools.map((tool) => <RowContent key={tool.key} row={tool} context={context} compactBottom={false} />)}</View> : null}
@@ -327,26 +334,27 @@ const ThoughtRow = memo(function ThoughtRow({ colors, compact, text, loading }: 
 // ---------------------------------------------------------------- tasks
 
 const ACTIVITY_ICONS: Record<TaskActivity["type"], string> = { created: "SquareCheck", added: "Plus", started: "CircleDot", completed: "Check" };
-const ACTIVITY_LABELS: Record<Exclude<TaskActivity["type"], "created">, string> = { added: "Added", started: "Started", completed: "Completed" };
+const ACTIVITY_LABELS = { added: "rows.taskAdded", started: "rows.taskStarted", completed: "rows.taskCompleted" } as const;
 
 /** Paseo's TodoListCard: one badge per change to the task list, expanding to the list. */
 const TodoListCard = memo(function TodoListCard({ colors, items, activity }: { colors: Colors; items: TaskEntry[]; activity: TaskActivity }) {
+  const t = useStrings(chatStrings);
   const [expanded, setExpanded] = useState(false);
-  const label = activity.type === "created" ? `Created ${activity.count} tasks` : ACTIVITY_LABELS[activity.type];
+  const label = activity.type === "created" ? t("rows.createdTasks", { number: activity.count }) : t(ACTIVITY_LABELS[activity.type]);
   const secondary = activity.type === "created" ? undefined : activity.task;
   const renderDetails = useCallback(
     () => (
       <View style={{ padding: 8 }}>
         <View style={{ gap: 4 }}>
           {items.length === 0 ? (
-            <Text style={{ color: colors.foregroundMuted, fontSize: ui(14) }}>No tasks yet.</Text>
+            <Text style={{ color: colors.foregroundMuted, fontSize: ui(14) }}>{t("rows.noTasks")}</Text>
           ) : (
             items.map((task, index) => <TaskListRow key={task.id ?? `${index}:${task.text}`} colors={colors} task={task} />)
           )}
         </View>
       </View>
     ),
-    [colors, items],
+    [colors, items, t],
   );
   return <ExpandableBadge colors={colors} label={label} secondaryLabel={secondary} icon={ACTIVITY_ICONS[activity.type]} isExpanded={expanded} onToggle={() => setExpanded((value) => !value)} renderDetails={renderDetails} />;
 });
@@ -405,21 +413,22 @@ const Notification = memo(function Notification({ colors, level, message }: { co
   );
 });
 
-function compactionLabel(status: "loading" | "completed", trigger?: "auto" | "manual", preTokens?: number): string {
-  if (status === "loading") return "Compacting...";
-  if (trigger === "auto") return "Context automatically compacted";
-  if (trigger === "manual") return "Context manually compacted";
-  if (preTokens) return `Context compacted (${Math.round(preTokens / 1000)}K tokens)`;
-  return "Context compacted";
+function compactionLabel(t: ReturnType<typeof useStrings<typeof chatStrings.resources.en>>, status: "loading" | "completed", trigger?: "auto" | "manual", preTokens?: number): string {
+  if (status === "loading") return t("rows.compacting");
+  if (trigger === "auto") return t("rows.compactedAuto");
+  if (trigger === "manual") return t("rows.compactedManual");
+  if (preTokens) return t("rows.compactedTokens", { tokens: Math.round(preTokens / 1000) });
+  return t("rows.compacted");
 }
 
 const CompactionMarker = memo(function CompactionMarker({ colors, status, trigger, preTokens }: { colors: Colors; status: "loading" | "completed"; trigger?: "auto" | "manual"; preTokens?: number }) {
+  const t = useStrings(chatStrings);
   return (
     <View style={{ flexDirection: "row", alignItems: "center", paddingVertical: 12, paddingHorizontal: 16, gap: 8 }}>
       <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         {status === "loading" ? <Spinner color="#a1a1aa" /> : <Icon name="Scissors" size={12} color="#a1a1aa" />}
-        <Text style={{ fontSize: METADATA_SIZE, color: colors.foregroundMuted }}>{compactionLabel(status, trigger, preTokens)}</Text>
+        <Text style={{ fontSize: METADATA_SIZE, color: colors.foregroundMuted }}>{compactionLabel(t, status, trigger, preTokens)}</Text>
       </View>
       <View style={{ flex: 1, height: 1, backgroundColor: colors.border }} />
     </View>
@@ -439,11 +448,12 @@ function TurnFooterRow({ children }: { children: ReactNode }) {
 
 /** Paseo's AssistantTurnFooter: copy, then "Worked for 2m 12s", swapping to the end time on hover or tap. */
 export const CompletedTurnFooter = memo(function CompletedTurnFooter({ colors, footer, voice }: { colors: Colors; footer: TurnFooterInfo; voice?: string | null }) {
+  const t = useStrings(chatStrings);
   const [hovered, setHovered] = useState(false);
   const [revealed, setRevealed] = useState(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(() => () => void (timer.current && clearTimeout(timer.current)), []);
-  const durationLabel = footer.durationMs !== null ? `Worked for ${formatDuration(footer.durationMs)}` : "";
+  const durationLabel = footer.durationMs !== null ? t("rows.workedFor", { duration: formatDuration(footer.durationMs) }) : "";
   const timestampLabel = footer.completedAt !== null ? formatMessageTimestamp(new Date(footer.completedAt)) : "";
   const primary = durationLabel || timestampLabel;
   const canSwap = Boolean(durationLabel && timestampLabel);
@@ -470,7 +480,7 @@ export const CompletedTurnFooter = memo(function CompletedTurnFooter({ colors, f
             onHoverIn={() => setHovered(true)}
             onHoverOut={() => setHovered(false)}
             accessibilityRole={canSwap ? "button" : undefined}
-            accessibilityLabel={canSwap ? `${durationLabel}, ended ${timestampLabel}` : primary}
+            accessibilityLabel={canSwap ? t("rows.workedEnded", { worked: durationLabel, time: timestampLabel }) : primary}
           >
             <View style={{ position: "relative" }}>
               {/* Sizer keeps the width stable while the labels swap. */}

@@ -3,6 +3,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useRpc } from "@getpaseo/plugin/client";
 import { interactionRestoreRpc } from "../shared/interaction";
 import { mergeEntries } from "./chat/stream/model";
+import { tr } from "./i18n";
+import { surfaceStrings } from "./i18n/surface";
 
 type AgentHandle = ReturnType<PaseoApi["agents"]["ref"]>;
 type TimelinePage = Awaited<ReturnType<AgentHandle["timeline"]["refetch"]>>;
@@ -143,10 +145,10 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
         const older = await handle.timeline.refetch({ direction: "before", cursor: before, projection: "projected", limit: TIMELINE_PAGE_SIZE });
         if (older.error) throw new Error(older.error);
         if (older.reset || older.staleCursor || older.gap || older.startCursor?.epoch !== before.epoch) {
-          throw new Error("Chat history changed while refreshing. Retry to load it again.");
+          throw new Error(tr(surfaceStrings, "chat.historyChanged"));
         }
         if (!older.entries.length) break;
-        if (!older.startCursor || older.startCursor.seq >= before.seq) throw new Error("Chat history did not advance while refreshing.");
+        if (!older.startCursor || older.startCursor.seq >= before.seq) throw new Error(tr(surfaceStrings, "chat.historyStuck"));
         result = { ...result, entries: mergeEntries(result.entries, older.entries), startCursor: older.startCursor, hasOlder: older.hasOlder };
       }
       return result;
@@ -162,7 +164,7 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
         let recoveryError: string | null = null;
         if (restoreCards && mode === "tail") {
           try { await restoreRef.current({ agentId }); }
-          catch (error) { recoveryError = `Could not restore saved cards: ${message(error)}`; }
+          catch (error) { recoveryError = tr(surfaceStrings, "chat.restoreCardsError", { error: message(error) }); }
           if (disposed) return;
         }
         let replace = mode === "tail" || endCursor === null;

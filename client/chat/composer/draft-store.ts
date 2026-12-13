@@ -1,5 +1,6 @@
 import type { ComposerAttachment } from "../../../shared/attachments";
 import type { DraftStorage } from "../../device-store";
+import { chatText } from "../../i18n/chat";
 import { isDraftEmpty, parseDrafts, serializeDrafts, type ComposerDraft } from "./logic";
 
 const DRAFTS_KEY = "@paseo-bots:composer-drafts";
@@ -62,7 +63,7 @@ export class ComposerDraftStore {
       const json = serializeDrafts(this.drafts);
       const bounded = parseDrafts(json);
       if (Object.entries(bounded).some(([key, draft]) => draft.text !== this.drafts[key]?.text)) {
-        throw new Error("This draft is too large to save. Its full text is still here; shorten it or send it before leaving.");
+        throw new Error(chatText("drafts.tooLarge"));
       }
       await this.storage.writeItem(DRAFTS_KEY, json);
     } catch (error) {

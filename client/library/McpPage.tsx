@@ -13,6 +13,8 @@ import { code, ui } from "../typography";
 import { ServerSheet, type McpDraft } from "./McpSheets";
 import { McpOAuth } from "./McpOAuth";
 import { BotsCard, DangerZone, PageTitle } from "./parts";
+import { tr, useStrings } from "../i18n";
+import { libraryStrings } from "../i18n/library";
 
 type Colors = PluginTheme["colors"];
 
@@ -31,10 +33,12 @@ interface McpPageProps {
 function keysHint(server: LibraryMcpServer): string | null {
   const { config } = server;
   const keys = Object.keys(config.type === "stdio" ? config.env : config.headers);
-  return keys.length ? `${config.type === "stdio" ? "Environment" : "Headers"}: ${keys.join(", ")}` : null;
+  if (!keys.length) return null;
+  return tr(libraryStrings, config.type === "stdio" ? "mcp.environmentKeys" : "mcp.headersKeys", { keys: keys.join(", ") });
 }
 
 export function McpPage({ colors, server, bots, otherNames, showTitle, onPatch, onToggleBot, onDelete }: McpPageProps) {
+  const t = useStrings(libraryStrings);
   const probe = useRpc(mcpProbeRpc);
   const [editing, setEditing] = useState(false);
   const [testing, setTesting] = useState(false);
@@ -72,29 +76,35 @@ export function McpPage({ colors, server, bots, otherNames, showTitle, onPatch, 
   const tested = mcpServerTested(server);
 
   const tools = server.tools ?? [];
-  const toolsMeta = testing ? "Connecting..." : server.checkedAt ? `${server.tools ? `${tools.length} tools · ` : ""}checked ${relativeTime(server.checkedAt)}` : "";
+  const toolsMeta = testing
+    ? t("mcp.connecting")
+    : server.checkedAt
+      ? server.tools
+        ? t("mcp.toolsChecked", { n: tools.length, time: relativeTime(server.checkedAt) })
+        : t("mcp.checked", { time: relativeTime(server.checkedAt) })
+      : "";
 
   return (
     <>
       {showTitle ? <PageTitle colors={colors} title={server.name} /> : null}
       {!server.enabled && !tested ? (
         <View style={{ marginBottom: 24, gap: 12 }}>
-          <Alert colors={colors} variant="warning" title="Test before bots use it" description="New servers arrive switched off. The test starts it on this host and lists its tools; it turns on once it connects." />
+          <Alert colors={colors} variant="warning" title={t("mcp.testFirst")} description={t("mcp.testFirstInfo")} />
           <View style={{ alignItems: "flex-start" }}>
-            <Button colors={colors} variant="outline" icon="PlugZap" label={testing ? "Testing..." : "Test and turn on"} disabled={testing} onPress={() => void test(true)} />
+            <Button colors={colors} variant="outline" icon="PlugZap" label={testing ? t("mcp.testing") : t("mcp.testAndTurnOn")} disabled={testing} onPress={() => void test(true)} />
           </View>
         </View>
       ) : null}
-      <SettingsSection title="Server">
+      <SettingsSection title={t("mcp.server")}>
         <SettingsCard>
           <SettingsSwitch
-            label="Enabled"
-            hint={tested ? "When off, no bot gets this server" : "Test it to turn it on"}
+            label={t("common.enabled")}
+            hint={tested ? t("mcp.enabledHint") : t("mcp.testToEnable")}
             value={server.enabled}
             disabled={testing}
             onValueChange={(enabled) => (enabled && !tested ? void test(true) : onPatch({ enabled }))}
           />
-          <SettingsAction label="Connection" hint={[mcpTarget(server.config), keysHint(server)].filter(Boolean).join("\n")} actionLabel="Edit" onPress={() => setEditing(true)} />
+          <SettingsAction label={t("mcp.connection")} hint={[mcpTarget(server.config), keysHint(server)].filter(Boolean).join("\n")} actionLabel={t("common.edit")} onPress={() => setEditing(true)} />
         </SettingsCard>
       </SettingsSection>
 
@@ -111,20 +121,20 @@ export function McpPage({ colors, server, bots, otherNames, showTitle, onPatch, 
       /> : null}
 
       <SettingsSection
-        title="Tools"
-        info={'Connects the way an agent would and lists what the server offers. Use these names for "Always allowed" in a bot\'s Access settings.'}
+        title={t("mcp.tools")}
+        info={t("mcp.toolsInfo")}
         trailing={
           <View style={{ flexDirection: "row", alignItems: "center", gap: 12 }}>
             {toolsMeta ? <SectionMeta colors={colors} text={toolsMeta} /> : null}
-            {testing ? null : <SectionLink colors={colors} icon="RefreshCw" label={server.checkedAt ? "Test again" : "Test connection"} onPress={() => void test()} />}
+            {testing ? null : <SectionLink colors={colors} icon="RefreshCw" label={server.checkedAt ? t("mcp.testAgain") : t("mcp.testConnection")} onPress={() => void test()} />}
           </View>
         }
       >
         <SettingsCard>
-          {testing ? <CardNote colors={colors} loading text="Starting the server and listing its tools..." /> : null}
-          {!testing && server.checkError ? <SettingsRow label="Couldn't connect" error={server.checkError} /> : null}
-          {!testing && !server.checkError && server.tools === null ? <CardNote colors={colors} text="Test the connection to see this server's tools" /> : null}
-          {!testing && !server.checkError && server.tools?.length === 0 ? <CardNote colors={colors} text="The server lists no tools" /> : null}
+          {testing ? <CardNote colors={colors} loading text={t("mcp.starting")} /> : null}
+          {!testing && server.checkError ? <SettingsRow label={t("mcp.connectFailed")} error={server.checkError} /> : null}
+          {!testing && !server.checkError && server.tools === null ? <CardNote colors={colors} text={t("mcp.testToSee")} /> : null}
+          {!testing && !server.checkError && server.tools?.length === 0 ? <CardNote colors={colors} text={t("mcp.noTools")} /> : null}
           {!testing && !server.checkError
             ? tools.map((tool) => (
                 <View key={tool.name} style={{ paddingVertical: 12, paddingHorizontal: 16, gap: 4 }}>
@@ -145,11 +155,11 @@ export function McpPage({ colors, server, bots, otherNames, showTitle, onPatch, 
       <BotsCard colors={colors} bots={bots} noun="server" uses={(bot) => bot.mcpServerIds.includes(server.id)} onToggle={onToggleBot} />
 
       <DangerZone
-        label="Delete server"
-        hint="Removes it from the library and from every bot"
-        actionLabel="Delete"
-        confirmTitle="Delete MCP server?"
-        confirmMessage={`Delete "${server.name}"? No bot will get it any more.`}
+        label={t("mcp.deleteServer")}
+        hint={t("mcp.deleteHint")}
+        actionLabel={t("common.delete")}
+        confirmTitle={t("mcp.deleteTitle")}
+        confirmMessage={t("mcp.deleteMessage", { name: server.name })}
         onConfirm={onDelete}
       />
 

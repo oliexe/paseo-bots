@@ -67,13 +67,28 @@ export function useStrings<Resource extends Parameters<typeof defineTranslations
 }
 
 /** Text outside React (menu entries built in a callback, toasts): resolved in the current app language. */
-export function tr<Resource extends Parameters<typeof defineTranslations>[0]["resources"]["en"]>(
+export function tr<Resource extends StringsResource, Key extends StringsKey<Resource>>(
   messages: PluginTranslations<Resource>,
-  ...args: Parameters<ReturnType<typeof useTranslation<Resource>>["t"]>
+  key: Key,
+  ...args: StringsArguments<Resource, Key>
 ): string {
-  const [key, options] = args as unknown as [string, Record<string, unknown> | undefined];
+  const options = args[0] as Record<string, unknown> | undefined;
   if (runtime) return (runtime.t as unknown as (m: Messages, k: string, o?: Record<string, unknown>) => string)(messages as unknown as Messages, key, options);
   return english(messages as unknown as Messages, key, options);
 }
+
+// The SDK's key and argument types (text.d.ts), which @getpaseo/plugin doesn't export.
+type StringsResource = Parameters<typeof defineTranslations>[0]["resources"]["en"];
+type StringsKey<R> = {
+  [K in keyof R & string]: R[K] extends string ? K | (K extends `${infer Base}_${"zero" | "one" | "two" | "few" | "many" | "other"}` ? Base : never) : R[K] extends StringsResource ? `${K}.${StringsKey<R[K]>}` : never;
+}[keyof R & string];
+type Lookup<R, K extends string> = K extends `${infer Head}.${infer Tail}` ? (Head extends keyof R ? Lookup<R[Head], Tail> : never) : K extends keyof R ? R[K] : never;
+type Trim<V extends string> = V extends ` ${infer Rest}` | `${infer Rest} ` ? Trim<Rest> : V;
+type PlaceholderName<V extends string> = Trim<V> extends `-${infer Rest}` ? PlaceholderName<Rest> : Trim<V> extends `${infer Name},${string}` ? Trim<Name> : Trim<V>;
+type Placeholders<V> = V extends string ? (string extends V ? never : V extends `${string}{{${infer Name}}}${infer Rest}` ? PlaceholderName<Name> | Placeholders<Rest> : never) : never;
+type StringsOptions<R, K extends string> = { count?: number; [name: string]: unknown } & ([Lookup<R, `${K}_other`>] extends [never] ? {} : { count: number }) & {
+  [Name in Placeholders<Lookup<R, K> | Lookup<R, `${K}_other`>>]: string | number | boolean | Date;
+};
+type StringsArguments<R, K extends string> = {} extends StringsOptions<R, K> ? [options?: StringsOptions<R, K>] : [options: StringsOptions<R, K>];
 
 export type { Translate };

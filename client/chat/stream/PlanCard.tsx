@@ -5,6 +5,8 @@ import { Pressable, Text, View } from "react-native";
 import type { PlanOutcome } from "../../../shared/tools";
 import { Markdown } from "../../Markdown";
 import { ui } from "../../typography";
+import { useStrings } from "../../i18n";
+import { chatStrings } from "../../i18n/chat";
 
 type Colors = PluginTheme["colors"];
 
@@ -18,11 +20,11 @@ interface PlanCardProps {
   disableOuterSpacing?: boolean;
 }
 
-const TITLES: Record<Exclude<PlanOutcome, "pending">, string> = {
-  rejected: "Rejected plan",
-  approved: "Approved plan",
-  canceled: "Canceled plan",
-};
+const TITLES = {
+  rejected: "plan.rejected",
+  approved: "plan.approved",
+  canceled: "plan.canceled",
+} as const satisfies Record<Exclude<PlanOutcome, "pending">, string>;
 
 /** Paseo's PlanCard (components/plan-card.tsx): a collapsible plan with an optional action footer. */
 export function PlanCard(props: PlanCardProps) {
@@ -31,8 +33,9 @@ export function PlanCard(props: PlanCardProps) {
 }
 
 function PlanCardContent({ colors, title, description, text, outcome, footer, disableOuterSpacing = false }: PlanCardProps) {
+  const t = useStrings(chatStrings);
   const [expanded, setExpanded] = useState(outcome !== "rejected" && outcome !== "canceled");
-  const resolvedTitle = title ?? (!outcome || outcome === "pending" ? "Plan" : TITLES[outcome]);
+  const resolvedTitle = title ?? (!outcome || outcome === "pending" ? t("plan.plan") : t(TITLES[outcome]));
   return (
     <View
       style={{

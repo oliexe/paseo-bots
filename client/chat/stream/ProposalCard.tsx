@@ -18,6 +18,8 @@ import { useBotSettings } from "../../useBotSettings";
 import { decideProposal } from "../proposal-decision";
 import { PlanCard } from "./PlanCard";
 import { CardButton } from "./ui";
+import { useStrings } from "../../i18n";
+import { chatStrings, chatText } from "../../i18n/chat";
 
 type Colors = PluginTheme["colors"];
 
@@ -33,6 +35,7 @@ const OUTCOME = { pending: "pending", accepted: "approved", dismissed: "rejected
  * setup changes are applied together.
  */
 export function ProposalCard({ colors, compact, proposalId }: { colors: Colors; compact: boolean; proposalId: string }) {
+  const t = useStrings(chatStrings);
   const get = useRpc(proposalGetRpc);
   const accept = useRpc(proposalAcceptRpc);
   const prepare = useRpc(proposalPrepareRpc);
@@ -55,7 +58,7 @@ export function ProposalCard({ colors, compact, proposalId }: { colors: Colors; 
 
   if (query.isPending) return null;
   if (!proposal) {
-    return <Text style={{ marginVertical: 12, fontSize: ui(14), color: colors.foregroundMuted }}>{query.isError ? `Couldn't load the proposal: ${errorText(query.error)}` : "This proposal is no longer available."}</Text>;
+    return <Text style={{ marginVertical: 12, fontSize: ui(14), color: colors.foregroundMuted }}>{query.isError ? t("proposal.loadFailed", { error: errorText(query.error) }) : t("proposal.gone")}</Text>;
   }
 
   const values = settings.status === "ready" ? settings.values : null;
@@ -82,7 +85,7 @@ export function ProposalCard({ colors, compact, proposalId }: { colors: Colors; 
       queryClient.setQueryData(proposalQueryKey(proposal.id), { proposal: saved });
       if (saved.kind === "skill" && saved.status === "accepted") void queryClient.invalidateQueries({ queryKey: skillQueryKey(saved.data.name) });
     } catch (error) {
-      toast.error(`Couldn't finish the proposal: ${errorText(error)}`);
+      toast.error(t("proposal.finishFailed", { error: errorText(error) }));
       void query.refetch();
     } finally {
       decisionLock.current = false;
@@ -94,22 +97,22 @@ export function ProposalCard({ colors, compact, proposalId }: { colors: Colors; 
   const footer =
     proposal.status === "pending" ? (
       <>
-        {!receipt && view.warnings.length ? <Alert colors={colors} variant="warning" title="Check these first" description={view.warnings} /> : null}
-        {(receipt ? ["Your decision is saved. Finish it to update this card and notify the proposing chat."] : view.notes).map((note) => (
+        {!receipt && view.warnings.length ? <Alert colors={colors} variant="warning" title={t("proposal.checkFirst")} description={view.warnings} /> : null}
+        {(receipt ? [t("proposal.receipt")] : view.notes).map((note) => (
           <Text key={note} style={{ fontSize: ui(14), color: colors.foregroundMuted }}>
             {note}
           </Text>
         ))}
         <View style={compact ? { gap: 8, marginTop: 4 } : { gap: 8, marginTop: 4, flexDirection: "row", flexWrap: "wrap", alignItems: "center" }}>
-          {receipt ? <CardButton colors={colors} label={receipt.status === "accepted" ? "Finish saving" : "Finish dismissal"} icon="RefreshCw" primary busy={!!busy || !values} spinning={!!busy} onPress={() => void decide(receipt.status)} /> : <>
-            <CardButton colors={colors} label="Dismiss" icon="X" busy={!!busy || !values} spinning={busy === "dismiss"} onPress={() => void decide("dismissed")} />
+          {receipt ? <CardButton colors={colors} label={receipt.status === "accepted" ? t("proposal.finishSaving") : t("proposal.finishDismissal")} icon="RefreshCw" primary busy={!!busy || !values} spinning={!!busy} onPress={() => void decide(receipt.status)} /> : <>
+            <CardButton colors={colors} label={t("common.dismiss")} icon="X" busy={!!busy || !values} spinning={busy === "dismiss"} onPress={() => void decide("dismissed")} />
             <CardButton colors={colors} label={view.action} icon="Check" primary busy={!!busy || !values} spinning={busy === "save"} onPress={() => void decide("accepted")} />
           </>}
         </View>
       </>
     ) : proposal.notification && proposal.notification.status !== "sent" ? <>
-      {proposal.notification.status === "waiting" ? <Text style={{ fontSize: ui(14), color: colors.foregroundMuted }}>Decision saved. The chat will be notified when the bot finishes its current turn and any permission request is resolved.</Text> : <Alert colors={colors} variant="warning" title="Decision saved" description={proposal.notification.error ?? "The proposing chat has not been notified yet."} />}
-      {proposal.notification.status !== "unavailable" ? <CardButton colors={colors} label="Retry notification" icon="RefreshCw" busy={!!busy} spinning={!!busy} onPress={() => void decide(proposal.status === "accepted" ? "accepted" : "dismissed")} /> : null}
+      {proposal.notification.status === "waiting" ? <Text style={{ fontSize: ui(14), color: colors.foregroundMuted }}>{t("proposal.waiting")}</Text> : <Alert colors={colors} variant="warning" title={t("proposal.decisionSaved")} description={proposal.notification.error ?? t("proposal.notNotified")} />}
+      {proposal.notification.status !== "unavailable" ? <CardButton colors={colors} label={t("proposal.retryNotification")} icon="RefreshCw" busy={!!busy} spinning={!!busy} onPress={() => void decide(proposal.status === "accepted" ? "accepted" : "dismissed")} /> : null}
     </> : undefined;
 
   return <PlanCard colors={colors} title={view.titles[proposal.status]} description={view.description} text={view.text} outcome={OUTCOME[proposal.status]} footer={footer} />;
@@ -128,12 +131,14 @@ interface ProposalView {
 function skillView(proposal: Extract<Proposal, { kind: "skill" }>, bot: Bot | undefined, exists: boolean): ProposalView {
   const { name, description, text } = proposal.data;
   return {
-    titles: { pending: `${exists ? "Updated" : "New"} skill: ${name}`, accepted: `Saved skill: ${name}`, dismissed: `Dismissed skill: ${name}` },
+    titles: { pending: chatText(exists ? "proposal.skill.updated" : "proposal.skill.new", { name }), accepted: chatText("proposal.skill.saved", { name }), dismissed: chatText("proposal.skill.dismissed", { name }) },
     description,
     text: skillBody(text),
     warnings: scanSkillText(text),
-    notes: [`${exists ? `Replace ${name} in Skills & Tools` : "Save it to Skills & Tools"}${bot ? ` and turn it on for ${bot.name}?` : "?"}`],
-    action: exists ? "Update skill" : "Save skill",
+    notes: [exists
+      ? bot ? chatText("proposal.skill.replaceForBot", { name, bot: bot.name }) : chatText("proposal.skill.replace", { name })
+      : bot ? chatText("proposal.skill.saveForBot", { bot: bot.name }) : chatText("proposal.skill.save")],
+    action: chatText(exists ? "proposal.skill.update" : "proposal.skill.saveAction"),
   };
 }
 
@@ -143,29 +148,31 @@ function routineView(proposal: Extract<Proposal, { kind: "routine" }>, bot: Bot 
   const next = upcomingRuns(schedule, now, now, 3);
   const timing =
     schedule.kind === "webhook"
-      ? "It runs when its webhook is called. Copy the URL from the routine's settings."
+      ? chatText("proposal.routine.webhook")
       : next.length
-        ? `Next ${next.length === 1 ? "run" : `${next.length} runs`}: ${next.map((at) => at.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })).join(" · ")}`
-        : "It has no upcoming runs.";
+        ? (() => {
+            const times = next.map((at) => at.toLocaleString(undefined, { weekday: "short", month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" })).join(" · ");
+            return next.length === 1 ? chatText("proposal.routine.nextRun", { times }) : chatText("proposal.routine.nextRuns", { number: next.length, times });
+          })()
+        : chatText("proposal.routine.noRuns");
   return {
-    titles: { pending: `New routine: ${name}`, accepted: `Scheduled routine: ${name}`, dismissed: `Dismissed routine: ${name}` },
+    titles: { pending: chatText("proposal.routine.new", { name }), accepted: chatText("proposal.routine.scheduled", { name }), dismissed: chatText("proposal.routine.dismissed", { name }) },
     description: describeSchedule(schedule),
     text: prompt,
     warnings: [],
-    notes: [timing, `Each run starts a new chat${bot ? ` with ${bot.name}` : ""} and posts its result here.`],
-    action: "Create routine",
+    notes: [timing, bot ? chatText("proposal.routine.eachRunBot", { bot: bot.name }) : chatText("proposal.routine.eachRun")],
+    action: chatText("proposal.routine.create"),
   };
 }
 
 function changesView(proposal: Extract<Proposal, { kind: "changes" }>): ProposalView {
   const { summary, changes } = proposal.data;
-  const count = changes.length === 1 ? "the change" : `all ${changes.length} changes`;
   return {
-    titles: { pending: "Setup changes", accepted: "Applied setup changes", dismissed: "Dismissed setup changes" },
+    titles: { pending: chatText("proposal.changes.pending"), accepted: chatText("proposal.changes.applied"), dismissed: chatText("proposal.changes.dismissed") },
     description: summary,
     text: changes.map((change) => `- ${describeChange(change)}`).join("\n"),
     warnings: changeWarnings(changes),
-    notes: [`Apply ${count}? A bot's earlier settings stay under History in its settings.`],
-    action: "Apply changes",
+    notes: [changes.length === 1 ? chatText("proposal.changes.applyOne") : chatText("proposal.changes.applyAll", { number: changes.length })],
+    action: chatText("proposal.changes.apply"),
   };
 }

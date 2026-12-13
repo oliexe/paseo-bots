@@ -1,58 +1,55 @@
 import { SettingsCard, SettingsSection, SettingsSelect, SettingsSwitch } from "@getpaseo/plugin/client/ui";
 import { useBotHost } from "../data";
 import type { PanelProps } from "./BotPanel";
-
-const NOTIFY_HINTS = {
-  chats: "Replies you aren't reading",
-  all: "Replies and routine runs",
-  off: "No notifications",
-} as const;
+import { useStrings } from "../i18n";
+import { panelStrings } from "../i18n/panel";
 
 /** How the bot's chats reach you: notifications, where they live, and its place in Paseo's sidebar. */
 export function ChatsSection({ bot, localHost, sidebarPinned, onToggleSidebar, onPatch }: PanelProps) {
   const host = useBotHost(bot.hostId, localHost);
+  const t = useStrings(panelStrings);
   return (
     <>
       <SettingsSection
-        title="Notifications"
-        info="A Paseo notification when a reply finishes in a chat you aren't reading. Routine runs notify only with For chats and routines. A reply that is only a silence marker, such as NO_REPLY or [SILENT], never notifies."
+        title={t("chats.notifyTitle")}
+        info={t("chats.notifyInfo")}
       >
         <SettingsCard>
           <SettingsSelect
-            label="Notify me"
-            hint={host.isLocal ? NOTIFY_HINTS[bot.notify] : "Only bots on this host can notify"}
+            label={t("chats.notifyMe")}
+            hint={host.isLocal ? t(`chats.notifyHints.${bot.notify}`) : t("chats.remoteNotify")}
             value={bot.notify}
             disabled={!host.isLocal}
             options={[
-              { label: "For chats", value: "chats" },
-              { label: "For chats and routines", value: "all" },
-              { label: "Off", value: "off" },
+              { label: t("chats.forChats"), value: "chats" },
+              { label: t("chats.forChatsAndRoutines"), value: "all" },
+              { label: t("common.off"), value: "off" },
             ]}
             onValueChange={(notify) => onPatch({ notify })}
           />
         </SettingsCard>
       </SettingsSection>
       <SettingsSection
-        title="Where chats live"
-        info="Bots keeps chats in a background workspace that only Bots shows. A visible workspace also lists them in Paseo's sidebar and in tools that read Paseo's agents, such as agent dashboards, and Paseo sends their notifications itself. Existing chats stay where they are."
+        title={t("chats.whereTitle")}
+        info={t("chats.whereInfo")}
       >
         <SettingsCard>
           <SettingsSelect
-            label="Chat workspace"
-            hint={bot.chatWorkspace === "visible" ? "New chats also show in Paseo's sidebar" : "New chats show only in Bots"}
+            label={t("chats.workspace")}
+            hint={bot.chatWorkspace === "visible" ? t("chats.visibleHint") : t("chats.backgroundHint")}
             value={bot.chatWorkspace}
             options={[
-              { label: "Background", value: "background" },
-              { label: "Visible", value: "visible" },
+              { label: t("chats.background"), value: "background" },
+              { label: t("chats.visible"), value: "visible" },
             ]}
             onValueChange={(chatWorkspace) => onPatch({ chatWorkspace })}
           />
         </SettingsCard>
       </SettingsSection>
       {onToggleSidebar ? (
-        <SettingsSection title="Paseo sidebar" info="Pinned bots get their own row under Bots in Paseo's sidebar, with their status. Pressing it opens the bot's latest chat.">
+        <SettingsSection title={t("chats.sidebarTitle")} info={t("chats.sidebarInfo")}>
           <SettingsCard>
-            <SettingsSwitch label="Show in Paseo's sidebar" hint={sidebarPinned ? "Pinned under Bots" : "Only in the Bots list"} value={!!sidebarPinned} onValueChange={() => onToggleSidebar()} />
+            <SettingsSwitch label={t("chats.showInSidebar")} hint={sidebarPinned ? t("chats.pinned") : t("chats.notPinned")} value={!!sidebarPinned} onValueChange={() => onToggleSidebar()} />
           </SettingsCard>
         </SettingsSection>
       ) : null}

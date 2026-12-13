@@ -7,6 +7,8 @@ import { PLUGIN_VERSION } from "../shared/version";
 import { PixelSprite } from "./Avatar";
 import { nativeTokens } from "./native";
 import { ui } from "./typography";
+import { useStrings } from "./i18n";
+import { surfaceStrings } from "./i18n/surface";
 
 type Colors = PluginTheme["colors"];
 
@@ -15,6 +17,7 @@ const REPOSITORY_URL = "https://github.com/oliexe/paseo-bots";
 
 /** Shown in the chat pane before a bot is picked: six generated bots in grayscale over a small name and version footnote, and the repository at the bottom. */
 export function Splash({ colors, background }: { colors: Colors; background?: string }) {
+  const t = useStrings(surfaceStrings);
   const dark = nativeTokens(colors).dark;
   const lineup = useMemo(
     () =>
@@ -36,7 +39,7 @@ export function Splash({ colors, background }: { colors: Colors; background?: st
         <Text style={{ fontSize: ui(11), color: colors.foregroundMuted, opacity: 0.7 }}>v{PLUGIN_VERSION}</Text>
       </View>
       <View style={{ position: "absolute", left: 0, right: 0, bottom: 16, alignItems: "center" }}>
-        <ExternalLink href={REPOSITORY_URL} accessibilityLabel="paseo-bots on GitHub">
+        <ExternalLink href={REPOSITORY_URL} accessibilityLabel={t("splash.github")}>
           GitHub
         </ExternalLink>
       </View>

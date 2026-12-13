@@ -12,10 +12,10 @@ import type { PanelProps } from "./BotPanel";
 import { AdvancedToggle, CardNote, DrillRow, InputField, SectionMeta, StatusBadge, TextAreaField } from "./controls";
 import { AppsPicker } from "./AppsPicker";
 import { LibraryPicker } from "./LibraryPicker";
+import { useStrings } from "../i18n";
+import { panelStrings } from "../i18n/panel";
 
 const MANAGED = "__managed__";
-/** Shown by a select whose value isn't one of its options (SettingsSelect displays the raw value). */
-const CUSTOM = "Custom";
 const ABSOLUTE_PATH = /^(\/|~(\/|$)|[A-Za-z]:[\\/]|\\\\)/;
 
 // ---------------------------------------------------------------- access
@@ -24,10 +24,11 @@ export function AccessSection(props: PanelProps) {
   const { colors, bot, localHost, onPatch } = props;
   // A folder or grants already set count as in use, so they show.
   const [advanced, setAdvanced] = useState(bot.cwd !== null || bot.alwaysAllow.length > 0);
+  const t = useStrings(panelStrings);
   return (
     <>
       <PaseoToolsSection colors={colors} bot={bot} localHost={localHost} />
-      <LibraryPicker {...props} kind="mcp" title="MCP servers" info="Added on top of the MCP servers the provider already loads. Paseo's own tools are always included. Add and edit servers in Skills & Tools." />
+      <LibraryPicker {...props} kind="mcp" title={t("access.mcpTitle")} info={t("access.mcpInfo")} />
       <AppsPicker colors={colors} bot={bot} localHost={localHost} onPatch={onPatch} />
       <AdvancedToggle colors={colors} open={advanced} onToggle={() => setAdvanced(!advanced)} />
       {advanced ? (
@@ -46,17 +47,20 @@ function FolderSection({ colors, bot, localHost, onPatch }: PanelProps) {
   const [pathText, setPathText] = useState(bot.cwd ?? "");
   // Picking a folder from the list rewrites the path field; remounting resets its text.
   const [pathKey, setPathKey] = useState(0);
+  const t = useStrings(panelStrings);
+  // Shown by a select whose value isn't one of its options (SettingsSelect displays the raw value).
+  const custom = t("access.folder.custom");
   const options = [
-    ...(host.isLocal ? [{ label: "Shared", value: MANAGED }] : []),
+    ...(host.isLocal ? [{ label: t("access.folder.shared"), value: MANAGED }] : []),
     ...(workspaces.data ?? []).map((workspace) => ({ label: workspace.label, value: workspace.directory })),
   ];
-  const folderValue = bot.cwd === null ? (host.isLocal ? MANAGED : "Choose a folder") : options.some((option) => option.value === bot.cwd) ? bot.cwd : CUSTOM;
-  const pathError = pathText.trim() && !ABSOLUTE_PATH.test(pathText.trim()) ? "Use an absolute path" : null;
+  const folderValue = bot.cwd === null ? (host.isLocal ? MANAGED : t("access.folder.choose")) : options.some((option) => option.value === bot.cwd) ? bot.cwd : custom;
+  const pathError = pathText.trim() && !ABSOLUTE_PATH.test(pathText.trim()) ? t("access.folder.absolutePath") : null;
   return (
-    <SettingsSection title="Working folder" info="Where the bot's chats run. The shared folder keeps every bot chat in one Bots workspace.">
+    <SettingsSection title={t("access.folder.title")} info={t("access.folder.info")}>
       <SettingsCard>
         <SettingsSelect
-          label="Folder"
+          label={t("access.folder.label")}
           value={folderValue}
           options={options}
           onValueChange={(next) => {
@@ -69,11 +73,11 @@ function FolderSection({ colors, bot, localHost, onPatch }: PanelProps) {
         <InputField
           colors={colors}
           key={pathKey}
-          label="Path"
-          hint={host.isLocal ? "Empty uses the shared Bots folder" : "A folder on the bot's host"}
+          label={t("access.folder.path")}
+          hint={host.isLocal ? t("access.folder.pathHintLocal") : t("access.folder.pathHintRemote")}
           error={pathError}
           initialValue={pathText}
-          placeholder={host.isLocal ? "Shared Bots folder" : "/Users/me/work"}
+          placeholder={host.isLocal ? t("access.folder.pathPlaceholderLocal") : "/Users/me/work"}
           onChangeText={(text) => {
             setPathText(text);
             const trimmed = text.trim();
@@ -96,18 +100,19 @@ function GrantsSection({ colors, bot, library, localHost, onPatch }: PanelProps)
   const active = new Set([...servers.map((server) => server.name), ...(host.isLocal && bot.apps.length ? [APPS_MCP_NAME] : []), ...(host.isLocal ? [TOOLS_MCP_NAME] : [])]);
   const grants = toolGrants(lines).filter((grant) => active.has(grant.server));
   const ignored = lines.length - grants.length;
+  const t = useStrings(panelStrings);
   return (
     <SettingsSection
-      title="Always allowed"
-      info={'Tools from the bot\'s MCP servers it may use without asking, one "server/tool" per line. Only providers with exact tool grants (Claude, Codex, OpenCode) accept these.'}
-      trailing={<SectionMeta colors={colors} text={`${grants.length} valid${ignored ? ` · ${ignored} ignored` : ""}`} tone={ignored ? "warning" : undefined} />}
+      title={t("access.grants.title")}
+      info={t("access.grants.info")}
+      trailing={<SectionMeta colors={colors} text={ignored ? t("access.grants.validIgnored", { count: grants.length, ignored }) : t("access.grants.valid", { count: grants.length })} tone={ignored ? "warning" : undefined} />}
     >
       <SettingsCard>
-        {oauthNeedsProviderApproval ? <SettingsRow label="OAuth approvals" hint="With this Paseo version, automatic approval of individual OAuth tools is available only with Claude. Other providers use their normal approval prompts." /> : null}
+        {oauthNeedsProviderApproval ? <SettingsRow label={t("access.grants.oauthLabel")} hint={t("access.grants.oauthHint")} /> : null}
         <TextAreaField
           colors={colors}
           monospace
-          accessibilityLabel="Always allowed tools"
+          accessibilityLabel={t("access.grants.field")}
           value={allowText}
           onChangeText={(text) => {
             setAllowText(text);
@@ -133,24 +138,25 @@ function PaseoToolsSection({ colors, bot, localHost }: Pick<PanelProps, "colors"
   const tools = usePaseoTools(host, bot.provider);
   const [busy, setBusy] = useState(false);
   const state = tools.state;
-  const label = !state ? (tools.loading ? "Checking..." : "Couldn't read the host's settings") : state.on ? "Included in every chat" : "Turned off";
+  const t = useStrings(panelStrings);
+  const label = !state ? (tools.loading ? t("access.tools.checking") : t("access.tools.unreadable")) : state.on ? t("access.tools.included") : t("access.tools.turnedOff");
   const hint = !state
     ? null
     : state.on
-      ? "Other agents, workspaces, terminals, schedules and the browser"
+      ? t("access.tools.includedHint")
       : state.reason === "provider"
-        ? `Off for ${bot.provider} on ${host.label}`
+        ? t("access.tools.offProvider", { provider: bot.provider, host: host.label })
         : state.reason === "host"
-          ? `Off for every agent on ${host.label}`
-          : `Paseo's MCP server is off on ${host.label}`;
+          ? t("access.tools.offHost", { host: host.label })
+          : t("access.tools.offMcp", { host: host.label });
   return (
-    <SettingsSection title="Paseo tools" info="Paseo gives every agent it starts its own tools, bots included. Changing this changes it for all agents on the host.">
+    <SettingsSection title={t("access.tools.title")} info={t("access.tools.info")}>
       <SettingsCard>
         {state && !state.on && state.reason !== "mcp" ? (
           <SettingsAction
             label={label}
             hint={hint ?? undefined}
-            actionLabel={busy ? "Turning on..." : "Turn on"}
+            actionLabel={busy ? t("access.tools.turningOn") : t("access.tools.turnOn")}
             disabled={busy}
             onPress={() => {
               setBusy(true);
@@ -159,7 +165,7 @@ function PaseoToolsSection({ colors, bot, localHost }: Pick<PanelProps, "colors"
           />
         ) : (
           <SettingsRow label={label} hint={hint ?? undefined}>
-            {state?.on ? <StatusBadge colors={colors} label="On" variant="success" /> : null}
+            {state?.on ? <StatusBadge colors={colors} label={t("common.on")} variant="success" /> : null}
           </SettingsRow>
         )}
       </SettingsCard>
@@ -179,16 +185,17 @@ export function ModelSection({ colors, bot, localHost, onPatch }: PanelProps) {
   const model = models.find((entry) => entry.id === bot.model);
   const thinking = model?.thinkingOptions ?? models.find((entry) => entry.isDefault)?.thinkingOptions ?? [];
   const profile = (profiles.data ?? []).find((entry) => entry.provider === bot.provider && (entry.model ?? null) === bot.model);
-  const providerPlaceholder = providers.isLoading ? "Loading..." : "Choose a provider";
+  const t = useStrings(panelStrings);
+  const providerPlaceholder = providers.isLoading ? t("model.loading") : t("model.chooseProvider");
   // Another host counts as in use, so it shows.
   const [advanced, setAdvanced] = useState(bot.hostId !== null);
 
   return (
     <>
-      <SettingsSection title="Agent" info="The provider and model each new chat and routine run starts with.">
+      <SettingsSection title={t("model.agentTitle")} info={t("model.agentInfo")}>
         <SettingsCard>
           <SettingsSelect
-            label="Provider"
+            label={t("model.provider")}
             value={bot.provider || providerPlaceholder}
             disabled={providers.isLoading}
             options={(providers.data ?? []).map((entry) => ({ label: (entry.label ?? entry.provider) + (entry.status === "ready" ? "" : ` (${entry.status})`), value: entry.provider }))}
@@ -198,17 +205,17 @@ export function ModelSection({ colors, bot, localHost, onPatch }: PanelProps) {
             }}
           />
           <SettingsSelect
-            label="Model"
-            value={provider ? (bot.model ?? "") : "Choose a provider first"}
+            label={t("model.model")}
+            value={provider ? (bot.model ?? "") : t("common.chooseProviderFirst")}
             disabled={!provider}
-            options={provider ? [{ label: "Default", value: "" }, ...models.map((entry) => ({ label: entry.label, value: entry.id }))] : []}
+            options={provider ? [{ label: t("common.default"), value: "" }, ...models.map((entry) => ({ label: entry.label, value: entry.id }))] : []}
             onValueChange={(value) => onPatch({ model: value || null, thinkingOptionId: null })}
           />
           {thinking.length > 0 ? (
             <SettingsSelect
-              label="Thinking"
+              label={t("model.thinking")}
               value={bot.thinkingOptionId ?? ""}
-              options={[{ label: "Default", value: "" }, ...thinking.map((option) => ({ label: option.label, value: option.id }))]}
+              options={[{ label: t("common.default"), value: "" }, ...thinking.map((option) => ({ label: option.label, value: option.id }))]}
               onValueChange={(value) => onPatch({ thinkingOptionId: value || null })}
             />
           ) : null}
@@ -217,12 +224,12 @@ export function ModelSection({ colors, bot, localHost, onPatch }: PanelProps) {
   
       <AdvancedToggle colors={colors} open={advanced} onToggle={() => setAdvanced(!advanced)} />
       {advanced ? (
-        <SettingsSection title="Where it runs" info="The Paseo host the bot's chats start on, and an agent profile that fills in the settings above.">
+        <SettingsSection title={t("model.whereTitle")} info={t("model.whereInfo")}>
           <SettingsCard>
             <SettingsSelect
-              label="Host"
-              hint={host.isLocal ? "This host" : undefined}
-              error={host.online ? null : `${host.label} is offline, so its providers can't be listed`}
+              label={t("model.host")}
+              hint={host.isLocal ? t("model.thisHost") : undefined}
+              error={host.online ? null : t("model.hostOffline", { host: host.label })}
               value={bot.hostId ?? ""}
               options={[
                 { label: localHost.label, value: "" },
@@ -234,9 +241,9 @@ export function ModelSection({ colors, bot, localHost, onPatch }: PanelProps) {
             />
             {(profiles.data ?? []).length > 0 ? (
               <SettingsSelect
-                label="Agent profile"
-                hint="Fills in provider, model, mode and thinking"
-                value={profile?.id ?? CUSTOM}
+                label={t("model.profile")}
+                hint={t("model.profileHint")}
+                value={profile?.id ?? t("model.custom")}
                 options={profiles.data!.map((entry) => ({ label: entry.name, value: entry.id }))}
                 onValueChange={(id) => {
                   const chosen = profiles.data?.find((entry) => entry.id === id);
@@ -259,31 +266,32 @@ export function PermissionsSection({ colors, bot, localHost, onPatch }: PanelPro
   const provider = providers.data?.find((entry) => entry.provider === bot.provider);
   const modes = provider?.modes ?? [];
   const current = modes.find((mode) => mode.id === (bot.modeId ?? provider?.defaultModeId));
+  const t = useStrings(panelStrings);
   return (
     <>
-      <SettingsSection title="Approval" info="How much the bot may do before asking you. Also applies to its routines.">
+      <SettingsSection title={t("permissions.approvalTitle")} info={t("permissions.approvalInfo")}>
         <SettingsCard>
           <SettingsSelect
-            label="Mode"
-            hint={provider ? (current?.description ? `${current.label}: ${current.description}` : undefined) : "Pick a provider under Model to see its modes"}
-            value={provider ? (bot.modeId ?? "") : "Choose a provider first"}
+            label={t("permissions.mode")}
+            hint={provider ? (current?.description ? `${current.label}: ${current.description}` : undefined) : t("permissions.pickProvider")}
+            value={provider ? (bot.modeId ?? "") : t("common.chooseProviderFirst")}
             disabled={!provider}
-            options={provider ? [{ label: "Default", value: "" }, ...modes.map((mode) => ({ label: mode.label, value: mode.id }))] : []}
+            options={provider ? [{ label: t("common.default"), value: "" }, ...modes.map((mode) => ({ label: mode.label, value: mode.id }))] : []}
             onValueChange={(value) => onPatch({ modeId: value || null })}
           />
         </SettingsCard>
       </SettingsSection>
       {host.isLocal ? (
-        <SettingsSection title="Other bots" info="Whether this bot may ask other bots on this host for help. Each request starts a chat under the other bot, which works with its own settings.">
+        <SettingsSection title={t("permissions.otherBotsTitle")} info={t("permissions.otherBotsInfo")}>
           <SettingsCard>
             <SettingsSelect
-              label="Contact other bots"
-              hint={bot.contactBots === "ask" ? "You approve each request, when the mode asks before using tools" : bot.contactBots === "allow" ? "Without asking you first" : "Never"}
+              label={t("permissions.contactBots")}
+              hint={bot.contactBots === "ask" ? t("permissions.contactAskHint") : bot.contactBots === "allow" ? t("permissions.contactAllowHint") : t("permissions.contactOffHint")}
               value={bot.contactBots}
               options={[
-                { label: "Ask first", value: "ask" },
-                { label: "Allowed", value: "allow" },
-                { label: "Off", value: "off" },
+                { label: t("permissions.askFirst"), value: "ask" },
+                { label: t("permissions.allowed"), value: "allow" },
+                { label: t("common.off"), value: "off" },
               ]}
               onValueChange={(contactBots) => onPatch({ contactBots })}
             />
@@ -305,23 +313,23 @@ function AllowedCommands({ colors, bot }: Pick<PanelProps, "colors" | "bot">) {
   const key = ["paseo-bots", "commands", bot.id];
   const rules = useQuery({ queryKey: key, queryFn: () => list({ botId: bot.id }) });
   const items = rules.data?.rules ?? [];
-  const info = "Commands this bot runs without asking you: the exact command, in the exact folder. Add one with Always allow on the command's approval card.";
+  const t = useStrings(panelStrings);
   return (
-    <SettingsSection title="Commands" info={info}>
+    <SettingsSection title={t("permissions.commandsTitle")} info={t("permissions.commandsInfo")}>
       <SettingsCard>
-        <DrillRow colors={colors} label="Allowed commands" hint={rules.isLoading ? "Loading..." : items.length ? `${items.length} ${items.length === 1 ? "command" : "commands"}` : "None yet"} onPress={() => setOpen(true)} />
+        <DrillRow colors={colors} label={t("permissions.allowedCommands")} hint={rules.isLoading ? t("common.loading") : items.length ? t("permissions.commandCount", { count: items.length }) : t("common.noneYet")} onPress={() => setOpen(true)} />
       </SettingsCard>
       {open ? (
-        <Modal title="Allowed commands" open onOpenChange={(next) => !next && setOpen(false)}>
+        <Modal title={t("permissions.allowedCommands")} open onOpenChange={(next) => !next && setOpen(false)}>
           <Modal.Content>
             <SettingsCard>
-              {items.length === 0 ? <CardNote colors={colors} text="None yet. Add one with Always allow on a command's approval card." /> : null}
+              {items.length === 0 ? <CardNote colors={colors} text={t("permissions.commandsEmpty")} /> : null}
               {items.map((rule) => (
                 <SettingsAction
                   key={rule.id}
                   label={rule.command}
                   hint={rule.cwd}
-                  actionLabel="Remove"
+                  actionLabel={t("common.remove")}
                   onPress={() =>
                     void remove({ botId: bot.id, id: rule.id })
                       .then(() => queryClient.invalidateQueries({ queryKey: key }))
