@@ -43,6 +43,37 @@ export async function fullTimeline(api: PaseoApi, agentId: string): Promise<Chat
   return entries;
 }
 
+/** What a chat showed when it was last open, so switching back paints at once. */
+interface CachedChat {
+  entries: ChatEntry[];
+  agent: PaseoAgent | null;
+  hasOlder: boolean;
+  startCursor: Cursor | null;
+  endCursor: Cursor | null;
+}
+
+/** Chats kept per host connection; the oldest goes first. */
+const CACHE_LIMIT = 24;
+const chatCache = new WeakMap<object, Map<string, CachedChat>>();
+
+function cacheFor(api: PaseoApi): Map<string, CachedChat> {
+  let cache = chatCache.get(api);
+  if (!cache) chatCache.set(api, (cache = new Map()));
+  return cache;
+}
+
+function remember(api: PaseoApi, agentId: string, chat: CachedChat): void {
+  const cache = cacheFor(api);
+  cache.delete(agentId);
+  cache.set(agentId, chat);
+  while (cache.size > CACHE_LIMIT) cache.delete(cache.keys().next().value!);
+}
+
+/** The cached chat, if any; exported for tests. */
+export function cachedChat(api: PaseoApi, agentId: string): CachedChat | null {
+  return chatCache.get(api)?.get(agentId) ?? null;
+}
+
 const noop = () => {};
 const EMPTY: ChatState = { entries: [], agent: null, loading: false, error: null, hasOlder: false, loadingOlder: false, retrying: false, loadOlder: noop, retry: noop };
 
@@ -68,16 +99,21 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
       actions.current = { loadOlder: noop, retry: noop };
       return;
     }
-    setState({ ...EMPTY, loading: true });
+    // A chat seen before shows what it showed then while the tail sync refreshes it.
+    const cached = cachedChat(api, agentId);
+    setState(cached ? { ...EMPTY, entries: cached.entries, agent: cached.agent, hasOlder: cached.hasOlder } : { ...EMPTY, loading: true });
     const handle = api.agents.ref(agentId);
     let disposed = false;
-    let endCursor: Cursor | null = null;
-    let startCursor: Cursor | null = null;
+    let endCursor: Cursor | null = cached?.endCursor ?? null;
+    let startCursor: Cursor | null = cached?.startCursor ?? null;
     let busy = false;
     let queued: "tail" | "after" | null = null;
     let olderBusy = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
-    let entries: ChatEntry[] = [];
+    let entries: ChatEntry[] = cached?.entries ?? [];
+    let hasOlder = cached?.hasOlder ?? false;
+    let agent: PaseoAgent | null = cached?.agent ?? null;
+    const save = () => remember(api, agentId, { entries, agent, hasOlder, startCursor, endCursor });
 
     const agentFrom = (page: TimelinePage, current: PaseoAgent | null) => (page.agent as PaseoAgent | null) ?? handle.current() ?? current;
 
@@ -145,6 +181,9 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
             endCursor = page.endCursor;
           } else if (page.endCursor) endCursor = page.endCursor;
           entries = reset ? page.entries : mergeEntries(entries, page.entries);
+          if (reset) hasOlder = page.hasOlder;
+          agent = agentFrom(page, agent);
+          save();
           setState((current) => ({
             ...current,
             entries,
@@ -198,6 +237,8 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
           }
           if (page.startCursor) startCursor = page.startCursor;
           entries = mergeEntries(entries, page.entries);
+          hasOlder = page.hasOlder && page.entries.length > 0;
+          save();
           setState((current) => ({
             ...current,
             entries,
@@ -232,12 +273,18 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
     void sync("tail");
     const unsubscribeAgent = handle.subscribe(() => {
       const snapshot = handle.current();
-      if (snapshot && !disposed) setState((current) => ({ ...current, agent: snapshot }));
+      if (!snapshot || disposed) return;
+      agent = snapshot;
+      save();
+      setState((current) => ({ ...current, agent: snapshot }));
     });
     void handle
       .refresh()
       .then((result) => {
-        if (result && !disposed) setState((current) => ({ ...current, agent: result.agent }));
+        if (!result || disposed) return;
+        agent = result.agent;
+        save();
+        setState((current) => ({ ...current, agent: result.agent }));
       })
       .catch(() => {});
 

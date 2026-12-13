@@ -162,3 +162,36 @@ describe("chat history synchronization", () => {
     expect(chat.requests.mock.calls.at(-1)?.[0]).toMatchObject({ direction: "tail" });
   });
 });
+
+describe("switching back to a chat", () => {
+  it("shows the history it had at once, then refreshes it (#27)", async () => {
+    let release!: () => void;
+    let paused = false;
+    const entries = [entry(1, "user_message", "hello"), entry(2, "assistant_message", "hi there")];
+    const handle = {
+      current: () => null,
+      subscribe: () => () => {},
+      refresh: async () => null,
+      timeline: {
+        subscribe: () => () => {},
+        refetch: vi.fn(async () => {
+          if (paused) await new Promise<void>((resolve) => { release = resolve; });
+          return { entries, epoch: "e", startCursor: { epoch: "e", seq: 1 }, endCursor: { epoch: "e", seq: 2 }, hasOlder: false, hasNewer: false, reset: false, staleCursor: false, gap: false, error: null, agent: null };
+        }),
+      },
+    };
+    const api = { agents: { ref: () => handle } } as unknown as PaseoApi;
+    let state!: ChatState;
+    function Harness({ id }: { id: string | null }) { state = useChat(api, id); return null; }
+    await act(async () => { root = create(<Harness id="chat" />); });
+    expect(state.entries).toHaveLength(2);
+    await act(async () => root!.update(<Harness id={null} />));
+    expect(state.entries).toHaveLength(0);
+    // The daemon is slow this time; the cached history shows meanwhile, not a blank chat.
+    paused = true;
+    await act(async () => root!.update(<Harness id="chat" />));
+    expect(state.loading).toBe(false);
+    expect(state.entries.map((e) => e.item)).toMatchObject([{ text: "hello" }, { text: "hi there" }]);
+    await act(async () => release());
+  });
+});
