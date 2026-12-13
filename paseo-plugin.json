@@ -12,5 +12,11 @@
   ],
   "requirements": {
     "paseo": ">=0.18.0"
+  },
+  "translations": {
+    "zh-CN": {
+      "name": "机器人",
+      "description": "拥有各自指令、智能体、记忆、例行任务、技能、工具和已连接应用的个人机器人。"
+    }
   }
 }

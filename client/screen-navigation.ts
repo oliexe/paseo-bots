@@ -4,14 +4,14 @@ import { newUuid } from "../shared/uuid";
 
 export type BotScreen = "bots" | "bot-chat" | "bot-settings" | "bot-section" | "bot-library" | "bot-library-item" | "bot-teams";
 
-export const BOT_SCREENS: { id: BotScreen; title: string }[] = [
-  { id: "bots", title: "Bots" },
-  { id: "bot-chat", title: "Chat" },
-  { id: "bot-settings", title: "Bot settings" },
-  { id: "bot-section", title: "Bot settings" },
-  { id: "bot-library", title: "Skills & Tools" },
-  { id: "bot-library-item", title: "Skills & Tools" },
-  { id: "bot-teams", title: "Team map" },
+export const BOT_SCREENS: { id: BotScreen; title: "bots" | "screens.chat" | "screens.botSettings" | "screens.library" | "screens.teams" }[] = [
+  { id: "bots", title: "bots" },
+  { id: "bot-chat", title: "screens.chat" },
+  { id: "bot-settings", title: "screens.botSettings" },
+  { id: "bot-section", title: "screens.botSettings" },
+  { id: "bot-library", title: "screens.library" },
+  { id: "bot-library-item", title: "screens.library" },
+  { id: "bot-teams", title: "screens.teams" },
 ];
 
 /** Layout changes rebuild selection objects but must not invalidate the same in-flight draft. */

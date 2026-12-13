@@ -19,6 +19,8 @@ import { BackBar } from "./client/library/parts";
 import { useTypeScale } from "./client/typography";
 import { installTooltips } from "./client/ui/Tooltip";
 import { setPluginClient } from "./client/plugin-client";
+import { setPluginI18n, tr, useStrings } from "./client/i18n";
+import { navStrings } from "./client/i18n/nav";
 import { appSignIns } from "./shared/apps";
 import { BOT_LABEL } from "./shared/bot";
 import { proposalIdOf } from "./shared/proposals";
@@ -30,7 +32,8 @@ const BOTS_SCREEN = "bots";
 
 function BotsPage({ props, title, onBack, children }: { props: PluginScreenProps; title: string; onBack(): void; children: ReactNode }) {
   useTypeScale();
-  return <View style={{ flex: 1, backgroundColor: props.theme.colors.surface0 }}><BackBar colors={props.theme.colors} title={title} backLabel="Back to Bots" onBack={onBack} />{children}</View>;
+  const t = useStrings(navStrings);
+  return <View style={{ flex: 1, backgroundColor: props.theme.colors.surface0 }}><BackBar colors={props.theme.colors} title={title} backLabel={t("backToBots")} onBack={onBack} />{children}</View>;
 }
 
 function registerBotScreen(client: PluginClientContext, definition: typeof BOT_SCREENS[number]) {
@@ -41,7 +44,7 @@ function registerBotScreen(client: PluginClientContext, definition: typeof BOT_S
   }
   client.addScreen({
     id,
-    title: (params) => resolveBotScreen(id, params) === "bots" ? "Bots" : params.title || title,
+    title: (params) => resolveBotScreen(id, params) === "bots" ? navStrings.message("bots") : params.title || navStrings.message(title),
     Component: BotScreenPage,
   });
 }
@@ -49,24 +52,26 @@ function registerBotScreen(client: PluginClientContext, definition: typeof BOT_S
 export default function contribute(client: PluginClientContext) {
   // Chat cards play audio through the client context, which only exists here.
   setPluginClient(client);
+  // UI text follows Paseo's app language (client/i18n.ts).
+  setPluginI18n(client.i18n);
   // Hands the daemon side its Paseo API so bot routines can run.
   void client.rpc(helloRpc, {}).catch(() => {});
   const removeTooltips = installTooltips();
   for (const screen of BOT_SCREENS) {
     registerBotScreen(client, screen);
   }
-  client.addSidebarHeaderItem({ id: "bots", title: "Bots", Component: PaseoBotsSidebar });
+  client.addSidebarHeaderItem({ id: "bots", title: navStrings.message("bots"), Component: PaseoBotsSidebar });
   const backToBots = () => client.openScreen({ screenId: BOTS_SCREEN });
   // Existing open tabs/bookmarks from the removed settings page return to Bots.
   function PreviousSettingsRoute() {
     useEffect(() => { void backToBots(); }, []);
     return null;
   }
-  client.addScreen({ id: "bot-preferences", title: "Bots", Component: PreviousSettingsRoute });
-  client.addScreen({ id: "bot-routines", title: "Bots", Component: (props) => <BotsPage props={props} title="Routines" onBack={backToBots}><RoutinesScreen {...props} openScreen={(input) => client.openScreen(input)} /></BotsPage> });
+  client.addScreen({ id: "bot-preferences", title: navStrings.message("bots"), Component: PreviousSettingsRoute });
+  client.addScreen({ id: "bot-routines", title: navStrings.message("bots"), Component: (props) => <BotsPage props={props} title={tr(navStrings, "routines")} onBack={backToBots}><RoutinesScreen {...props} openScreen={(input) => client.openScreen(input)} /></BotsPage> });
   client.addCommandCenterItem({
     id: "open-bots",
-    title: "Open Bots",
+    title: navStrings.message("commands.openBots"),
     icon: "Bot",
     keywords: ["bot", "assistant", "persona"],
     context: "global",
@@ -76,7 +81,7 @@ export default function contribute(client: PluginClientContext) {
   });
   client.addCommandCenterItem({
     id: "new-bot",
-    title: "New bot",
+    title: navStrings.message("commands.newBot"),
     icon: "Plus",
     keywords: ["bot", "create", "assistant"],
     context: "global",
@@ -88,9 +93,11 @@ export default function contribute(client: PluginClientContext) {
   // Bot chats opened in Paseo's own agent view get the same /learn and skill cards.
   client.addSlashCommand({
     ...LEARN_COMMAND,
+    description: navStrings.message("learn.description"),
+    argumentHint: navStrings.message("learn.argumentHint"),
     context: "agent",
     async onSubmit({ agent, args, paseo }) {
-      if (!agent.labels[BOT_LABEL]) throw new Error("/learn works in bot chats.");
+      if (!agent.labels[BOT_LABEL]) throw new Error(tr(navStrings, "learn.onlyBotChats"));
       await paseo.agents.ref(agent.id).send(learnPrompt(args));
     },
   });

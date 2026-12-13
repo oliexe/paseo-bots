@@ -10,6 +10,8 @@ import { useBotChats, useBotHost, useChatInvalidation, type LocalHost } from "./
 import { nativeTokens } from "./native";
 import { pinnedBotScreen } from "./screen-navigation";
 import { useBotSettings } from "./useBotSettings";
+import { useStrings } from "./i18n";
+import { navStrings } from "./i18n/nav";
 
 const BOTS_SCREEN = "bots";
 
@@ -36,9 +38,10 @@ export function PaseoBotsSidebar(props: PluginSidebarItemProps) {
   const openBot = botOf(currentScreen);
   const onBots = !!currentScreen && (currentScreen.screenId === BOTS_SCREEN || currentScreen.screenId.startsWith("bot-"));
   const pinnedOpen = !!openBot && pinned.some((bot) => bot.id === openBot);
+  const t = useStrings(navStrings);
   return (
     <>
-      <SidebarRow id="bots" icon="Bot" label="Bots" active={onBots && !pinnedOpen} onPress={() => openScreen({ screenId: BOTS_SCREEN })} />
+      <SidebarRow id="bots" icon="Bot" label={t("bots")} active={onBots && !pinnedOpen} onPress={() => openScreen({ screenId: BOTS_SCREEN })} />
       {pinned.length ? <LiveChats /> : null}
       {pinned.map((bot) => (
         <PinnedBotRow key={bot.id} {...props} bot={bot} active={openBot === bot.id} />
