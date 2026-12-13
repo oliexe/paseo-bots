@@ -10,7 +10,8 @@
       "license": "MIT",
       "dependencies": {
         "@getpaseo/client": "0.21.2",
-        "@modelcontextprotocol/sdk": "1.32.2"
+        "@modelcontextprotocol/sdk": "1.32.2",
+        "paseo-plugin-genui": "0.3.3"
       },
       "devDependencies": {
         "@getpaseo/plugin": "0.21.2",
@@ -4786,6 +4787,12 @@
       "engines": {
         "node": ">= 0.8"
       }
+    },
+    "node_modules/paseo-plugin-genui": {
+      "version": "0.3.3",
+      "resolved": "https://registry.npmjs.org/paseo-plugin-genui/-/paseo-plugin-genui-0.3.3.tgz",
+      "integrity": "sha512-PC6RjjVfViph+F/Cnn4oVpmRdOl3wG6p43Nt+6uLVTJYn1p0iIs1FgYj2g9WMerYnghTzfGuz/xslodvork8Jg==",
+      "license": "Apache-2.0"
     },
     "node_modules/path-exists": {
       "version": "4.0.0",

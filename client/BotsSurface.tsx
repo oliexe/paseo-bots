@@ -19,6 +19,7 @@ import { AvatarTheme } from "./Avatar";
 import { botMenuEntries, chatMenuEntries, ExportDialog, NewBotDialog, RenameDialog } from "./BotDialogs";
 import { BotSidebar, type ChatMenuContext, type MenuSource, type Selection } from "./BotSidebar";
 import { ChatPane, type OutgoingMessage } from "./ChatPane";
+import { playAudioDataUrl } from "./plugin-client";
 import { useBotHost, useChatInvalidation, useHostResolver, useProviders, type LocalHost } from "./data";
 import { takeIntent } from "./intent";
 import { LibraryView } from "./library/LibraryView";
@@ -606,6 +607,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
     <SelectedChat
       key={`${selectedBot.hostId ?? host.id}:${selectedBot.id}:${selection.chatId ?? "new"}`}
       colors={colors}
+      theme={theme}
       bot={selectedBot}
       library={library}
       selection={selection}
@@ -882,6 +884,8 @@ interface SelectedChatProps {
   /** The Bots surface is on screen and the app is in front. */
   visible: boolean;
   colors: Colors;
+  /** The full theme, threaded to the stream for genui cards. */
+  theme: PluginTheme;
   bot: Bot;
   library: Library;
   selection: Selection;
@@ -900,7 +904,7 @@ interface SelectedChatProps {
   onOpenBotChat?(botId: string, chatId: string): void;
 }
 
-function SelectedChat({ visible, colors, bot, library, selection, selectionIdentity, localHost, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onOpenChat, onOpenBotChat }: SelectedChatProps) {
+function SelectedChat({ visible, colors, theme, bot, library, selection, selectionIdentity, localHost, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onOpenChat, onOpenBotChat }: SelectedChatProps) {
   const host = useBotHost(bot.hostId, localHost);
   const chat = useChat(host.api, selection.chatId, host.isLocal);
   useChatSeen(selection.chatId, host.isLocal, visible, chat.agent?.requiresAttention === true, !chat.loading && !!chat.agent);
@@ -970,6 +974,8 @@ function SelectedChat({ visible, colors, bot, library, selection, selectionIdent
   return (
     <ChatPane
       colors={colors}
+      theme={theme}
+      playAudio={playAudioDataUrl}
       bot={bot}
       host={host}
       chat={chat}

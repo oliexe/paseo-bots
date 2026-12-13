@@ -24,10 +24,14 @@ import { InteractionCard } from "./InteractionCard";
 import { HandoffCard } from "./HandoffCard";
 import { extractToolSources } from "../../../shared/tool-results";
 import { SourceCards } from "./SourceCards";
+import { GenuiBlock } from "./GenuiBlock";
 import { CopyButton, ExpandableBadge, isWeb, MessageAction, SpeakButton, Spinner } from "./ui";
 
 type Colors = PluginTheme["colors"];
 type ImageAttachment = Extract<ComposerAttachment, { kind: "image" }>;
+
+/** A card button with nowhere to post to (no agent, no send) resolves instead of crashing. */
+const noopSend = async (_text: string): Promise<void> => {};
 
 /** Paseo's STREAM_METADATA_FONT_SIZE: timestamps, durations and the live timer are a fixed 13. */
 const METADATA_SIZE = 13;
@@ -35,6 +39,9 @@ const TIMESTAMP_REVEAL_MS = 3000;
 
 export interface RowContext {
   colors: Colors;
+  /** The full theme, for renderers that need more than colors (genui cards). */
+  theme: PluginTheme;
+  platform: "ios" | "android" | "web";
   /** Phone-sized layout: details open in a sheet, controls stay visible. */
   compact: boolean;
   cwd?: string;
@@ -47,6 +54,10 @@ export interface RowContext {
   botId: string | null;
   /** The bot's device voice for reading turns aloud; undefined hides the button. */
   voice?: string | null;
+  /** Posts card buttons as the user to this chat's agent; a no-op when absent. */
+  sendToAgent?(text: string): Promise<void>;
+  /** Plays a card's audio through the client; null when unavailable. */
+  playAudio?: ((dataUrl: string) => Promise<void>) | null;
   /** The row of the current find match. */
   highlightKey?: string | null;
   useDraft?(text: string): void;
@@ -100,6 +111,8 @@ export function RowContent({ row, context, compactBottom }: { row: StreamRow; co
       return <InteractionCard colors={colors} compact={context.compact} initial={row.card} onUseDraft={context.useDraft} />;
     case "handoff":
       return <HandoffCard colors={colors} compact={context.compact} card={row.card} onOpenChat={context.openBotChat} />;
+    case "genui":
+      return <GenuiBlock row={row} theme={context.theme} compact={context.compact} platform={context.platform} agentId={context.agentId} send={context.sendToAgent ?? noopSend} playAudio={context.playAudio ?? null} />;
   }
 }
 
