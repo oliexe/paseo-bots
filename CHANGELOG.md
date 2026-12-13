@@ -2,6 +2,25 @@
 
 Release Please writes this file from conventional commit messages (`feat:`, `fix:`, `perf:`, `docs:`).
 
+## [0.5.0](https://github.com/oliexe/paseo-bots/compare/v0.4.1...v0.5.0) (2026-12-13)
+
+
+### Features
+
+* bigger, more vivid blobs, and listing images that star them ([8d27d39](https://github.com/oliexe/paseo-bots/commit/8d27d3955993622309ec2a2c0849698df2bf955f))
+* blob avatars, the default picture for new bots ([5cd79fb](https://github.com/oliexe/paseo-bots/commit/5cd79fbec862b227d8ec3449abe09a43bb643a8c))
+* five more avatar styles in the blob family ([663c71e](https://github.com/oliexe/paseo-bots/commit/663c71e4b170696a76b6f0d331ad1cc49819c72d))
+* phone, foldable and tablet layouts follow Paseo's own structure ([80f2765](https://github.com/oliexe/paseo-bots/commit/80f27659f5167aaeecc65c30a42e08c2e322e776))
+
+
+### Documentation
+
+* hero listing image with a floating swarm of bots ([ed8b455](https://github.com/oliexe/paseo-bots/commit/ed8b4555b1655386a9a55f4f3bcafaa54510fc64))
+* listing images carry Paseo's butterfly mark with "Bots" ([db58790](https://github.com/oliexe/paseo-bots/commit/db587908e94784da4ce9bec7661e8fb73ce116b2))
+* Paseo mark with "Bots" above the hero headline ([321cbf8](https://github.com/oliexe/paseo-bots/commit/321cbf8e6c302f9f18f700867b4472d32b536ad3))
+* shorter README usage, one short section per feature ([c448e01](https://github.com/oliexe/paseo-bots/commit/c448e012bf5211b747e4511e7d45d6446e9ed2f5))
+* zh-CN overview, overview wording, npm description matches manifest ([7121764](https://github.com/oliexe/paseo-bots/commit/712176454789e5f4c027ea658fa0e914f377f897))
+
 ## [0.4.1](https://github.com/oliexe/paseo-bots/compare/v0.4.0...v0.4.1) (2026-12-13)
 
 ### Features
