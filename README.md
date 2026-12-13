@@ -30,10 +30,12 @@ Personal bots for [Paseo](https://paseo.sh). Give each bot instructions, a model
 
 | | |
 | --- | --- |
-| ![Pin bots to the sidebar](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/02-sidebar.png) | ![Ask once, get the whole picture](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/03-brief.png) |
-| ![Answers with sources](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/04-research.png) | ![Live cards](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/05-cards.png) |
-| ![Teams with a Chief of Staff](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/06-team.png) | ![Bots propose, you approve](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/07-approve.png) |
-| ![Routines](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/08-routines.png) | ![Every chat at a glance](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/09-chats.png) |
+| ![Everything a bot needs](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/02-features.png) | ![Pin bots to the sidebar](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/03-sidebar.png) |
+| ![Bot settings](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/04-settings.png) | ![Ask once, get the whole picture](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/05-brief.png) |
+| ![Answers with sources](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/06-research.png) | ![Live cards](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/07-cards.png) |
+| ![Skills and tools](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/08-skills.png) | ![Teams with a Chief of Staff](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/09-team.png) |
+| ![Bots propose, you approve](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/10-approve.png) | ![Routines](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/11-routines.png) |
+| ![Every chat at a glance](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/12-chats.png) | |
 
 ## Install
 

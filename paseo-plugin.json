@@ -5,14 +5,17 @@
   "icon": "assets/icon.png",
   "media": [
     "assets/promo/01-crew.png",
-    "assets/promo/02-sidebar.png",
-    "assets/promo/03-brief.png",
-    "assets/promo/04-research.png",
-    "assets/promo/05-cards.png",
-    "assets/promo/06-team.png",
-    "assets/promo/07-approve.png",
-    "assets/promo/08-routines.png",
-    "assets/promo/09-chats.png"
+    "assets/promo/02-features.png",
+    "assets/promo/03-sidebar.png",
+    "assets/promo/04-settings.png",
+    "assets/promo/05-brief.png",
+    "assets/promo/06-research.png",
+    "assets/promo/07-cards.png",
+    "assets/promo/08-skills.png",
+    "assets/promo/09-team.png",
+    "assets/promo/10-approve.png",
+    "assets/promo/11-routines.png",
+    "assets/promo/12-chats.png"
   ],
   "requirements": {
     "paseo": ">=0.18.0"

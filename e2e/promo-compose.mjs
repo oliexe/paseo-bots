@@ -64,66 +64,75 @@ const CSS = `
   html, body { width: 1920px; height: 1080px; overflow: hidden; background: ${BG}; }
   body { font-family: Geist, -apple-system, "PingFang SC", sans-serif; color: ${TEXT}; position: relative; -webkit-font-smoothing: antialiased; }
   .glow { position: absolute; border-radius: 50%; filter: blur(140px); pointer-events: none; }
-  .rule { position: absolute; left: 160px; right: 160px; height: 1px; background: ${LINE}; }
+  .rule { position: absolute; left: 120px; right: 120px; height: 1px; background: ${LINE}; }
   .rule::before { content: ""; position: absolute; left: 0; top: -1px; width: 28px; height: 3px; background: ${TEXT}; }
   .rail { position: absolute; top: 0; bottom: 0; width: 1px; background: rgba(255,255,255,0.05); }
   .cross { position: absolute; width: 17px; height: 17px; margin: -8px 0 0 -8px; }
   .cross::before, .cross::after { content: ""; position: absolute; background: rgba(255,255,255,0.3); }
   .cross::before { left: 8px; top: 0; width: 1px; height: 17px; } .cross::after { top: 8px; left: 0; height: 1px; width: 17px; }
-  .brand { position: absolute; left: 160px; top: 46px; display: flex; align-items: center; gap: 14px; font: 600 26px/1 "Plus Jakarta Sans", sans-serif; letter-spacing: -0.4px; }
+  .brand { position: absolute; left: 120px; top: 46px; display: flex; align-items: center; gap: 16px; font: 600 32px/1 "Plus Jakarta Sans", sans-serif; letter-spacing: -0.4px; }
   .tile { display: inline-flex; align-items: center; justify-content: center; background: ${SURFACE}; border: 1px solid rgba(255,255,255,0.14); flex: none; }
   .tile svg { margin-top: 6%; }
-  .label { display: flex; align-items: center; gap: 16px; font: 500 18px/1 "Geist Mono", "PingFang SC", monospace; letter-spacing: 0.14em; text-transform: uppercase; }
-  .label span { width: 1px; height: 20px; background: rgba(255,255,255,0.2); }
-  .label em { font: 400 20px/1 Geist, "PingFang SC", sans-serif; letter-spacing: 0; text-transform: none; font-style: normal; color: ${MUTED}; }
-  h1 { font: 500 84px/1.02 "Plus Jakarta Sans", "PingFang SC", sans-serif; letter-spacing: -0.045em; color: ${TEXT}; }
-  .lede { font: 400 27px/1.5 Geist, "PingFang SC", sans-serif; color: ${MUTED}; }
+  .label { display: flex; align-items: center; gap: 18px; font: 500 26px/1 "Geist Mono", "PingFang SC", monospace; letter-spacing: 0.14em; text-transform: uppercase; }
+  .label span { width: 2px; height: 28px; background: rgba(255,255,255,0.2); }
+  .label em { font: 400 28px/1 Geist, "PingFang SC", sans-serif; letter-spacing: 0; text-transform: none; font-style: normal; color: ${MUTED}; }
+  h1 { font: 600 112px/1.0 "Plus Jakarta Sans", "PingFang SC", sans-serif; letter-spacing: -0.045em; color: ${TEXT}; }
+  .lede { font: 400 38px/1.4 Geist, "PingFang SC", sans-serif; color: ${MUTED}; }
   .lede b { color: ${TEXT}; font-weight: 500; }
   .window { position: absolute; border-radius: 20px; overflow: hidden; border: 1px solid rgba(255,255,255,0.13); box-shadow: 0 60px 160px rgba(0,0,0,0.65); }
-  .bar { height: 50px; display: flex; align-items: center; gap: 9px; padding: 0 20px; background: ${SURFACE}; border-bottom: 1px solid rgba(255,255,255,0.07); position: relative; }
+  .bar { height: 60px; display: flex; align-items: center; gap: 9px; padding: 0 20px; background: ${SURFACE}; border-bottom: 1px solid rgba(255,255,255,0.07); position: relative; }
   .bar i { width: 13px; height: 13px; border-radius: 50%; display: block; }
-  .bar .chip { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 10px; padding: 7px 16px 7px 8px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.03); font: 500 17px/1 Geist, "PingFang SC", sans-serif; white-space: nowrap; }
+  .bar .chip { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 8px 20px 8px 8px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.03); font: 500 24px/1 Geist, "PingFang SC", sans-serif; white-space: nowrap; }
   .bar .chip em { font-style: normal; color: ${MUTED}; font-weight: 400; }
   .window .body img { display: block; width: 100%; }
   .face { display: inline-block; overflow: hidden; flex: none; line-height: 0; }
   .face svg { display: block; }
   .floater { position: absolute; filter: drop-shadow(0 24px 40px rgba(0,0,0,0.55)); }
-  .callout { position: absolute; display: flex; align-items: center; gap: 10px; padding: 11px 20px; border-radius: 999px; background: ${TEXT}; color: ${BG}; font: 500 19px/1 Geist, "PingFang SC", sans-serif; white-space: nowrap; box-shadow: 0 14px 40px rgba(0,0,0,0.45); }
-  .callout b { width: 8px; height: 8px; border-radius: 50%; display: block; }
+  .callout { position: absolute; display: flex; align-items: center; gap: 14px; padding: 16px 28px; border-radius: 999px; background: ${TEXT}; color: ${BG}; font: 600 30px/1 Geist, "PingFang SC", sans-serif; white-space: nowrap; box-shadow: 0 14px 40px rgba(0,0,0,0.45); }
+  .callout b { width: 12px; height: 12px; border-radius: 50%; display: block; }
 `;
 
 function shell(accent, body) {
   return `<!doctype html><html><head><meta charset="utf-8"><link rel="stylesheet" href="${FONTS}"><style>${CSS}</style></head><body>
-    <div class="glow" style="left:360px;top:560px;width:1200px;height:700px;background:rgba(${accent},0.13)"></div>
-    <div class="rail" style="left:160px"></div><div class="rail" style="left:1760px"></div>
+    <div class="glow" style="left:900px;top:200px;width:1100px;height:900px;background:rgba(${accent},0.16)"></div>
+    <div class="rail" style="left:120px"></div><div class="rail" style="left:1800px"></div>
     <div class="rule" style="top:130px"></div>
-    <div class="cross" style="left:160px;top:130px"></div><div class="cross" style="left:1760px;top:130px"></div>
-    <div class="brand" style="top:42px">${iconTile(44)}<span>Paseo Bots</span></div>
+    <div class="cross" style="left:120px;top:130px"></div><div class="cross" style="left:1800px;top:130px"></div>
+    <div class="brand">${iconTile(52)}<span>Paseo Bots</span></div>
     ${body}</body></html>`;
 }
 
-/** Label, headline on the left and the lede on the right, under the top rule. */
-function header({ label, note, title, lede, top = 180 }) {
-  return `<div style="position:absolute;left:160px;top:${top}px;width:1000px">
-      <div class="label">${label}<span></span><em>${note}</em></div>
-      <h1 style="margin-top:30px">${title}</h1></div>
-    <div class="lede" style="position:absolute;left:1240px;top:${top + 58}px;width:520px">${lede}</div>`;
+/** Label, headline and lede stacked in the left column. */
+function header({ label, note, title, lede, top = 200, width = 730 }) {
+  return `<div style="position:absolute;left:120px;top:${top}px;width:${width}px">
+      <div class="label" style="color:${TEXT}">${label}</div>
+      <h1 style="margin-top:34px;font-size:100px">${title}</h1>
+      <div class="lede" style="margin-top:40px;font-size:36px">${lede}</div>
+      ${note ? `<div class="label" style="margin-top:44px"><em>${note}</em></div>` : ""}</div>`;
+}
+
+/** Headline on the left, lede on the right, for frames that fill the width below. */
+function wideHeader({ label, title, lede, top = 180 }) {
+  return `<div style="position:absolute;left:120px;top:${top}px;width:1000px">
+      <div class="label">${label}</div>
+      <h1 style="margin-top:30px;font-size:100px">${title}</h1></div>
+    <div class="lede" style="position:absolute;left:1150px;top:${top + 64}px;width:650px">${lede}</div>`;
 }
 
 /** Size and corner colour of each cutout, measured before the frames are built. */
 const META = {};
 const PAD = 28;
-const BAR = 50;
+const BAR = 60;
 
 /** An app window holding a cutout, fitted to maxW × maxH around cx; it may run off the bottom edge. */
-function windowBox(file, { cx = 960, top, maxW, maxH, chip = "", cropTop = 0 }) {
+function windowBox(file, { cx = 960, left: anchor, top, maxW, maxH, chip = "", cropTop = 0 }) {
   const { width, height: full, color } = META[file];
   const skip = Math.round(full * cropTop);
   const height = full - skip;
   const scale = Math.min((maxW - PAD * 2) / width, (maxH - BAR - PAD * 2) / height);
   const w = Math.round(width * scale) + PAD * 2;
   const h = Math.round(height * scale) + PAD * 2 + BAR;
-  const left = Math.round(cx - w / 2);
+  const left = anchor ?? Math.round(cx - w / 2);
   const html = `<div class="window" style="left:${left}px;top:${top}px;width:${w}px;background:${color}">
     <div class="bar"><i style="background:#ff5f57"></i><i style="background:#febc2e"></i><i style="background:#28c840"></i>${chip ? `<span class="chip">${chip}</span>` : ""}</div>
     <div class="body" style="padding:${PAD}px ${PAD}px ${PAD + 40}px"><div style="height:${Math.round(height * scale)}px;overflow:hidden"><img src="${img(file)}" style="margin-top:${-Math.round(skip * scale)}px"></div></div></div>`;
@@ -134,47 +143,90 @@ const callout = (text, accent, x, y) => `<div class="callout" style="left:${x}px
 
 /** The common feature frame: header, then a window rising from the bottom, with faces peeking in. */
 function feature({ accent, label, note, title, lede, shot, window: options, extras = () => "" }) {
-  const box = windowBox(shot, { top: 440, maxW: 1400, maxH: 600, ...options });
+  // The text owns the left column; the window always starts at the same x and may run off the edges.
+  const { chip, cropTop, maxH = 880 } = options ?? {};
+  const fit = windowBox(shot, { left: 890, top: 0, maxW: 960, maxH, chip, cropTop });
+  const box = windowBox(shot, { left: 890, top: Math.max(170, Math.round((1080 - fit.height) / 2 + 50)), maxW: 960, maxH, chip, cropTop });
   return shell(accent, `${header({ label, note, title, lede })}${box.html}${extras(box)}`);
 }
 
 // ---------------------------------------------------------------- frames
 
 const CREW = [
-  ["mira", "Mira", "Chief of Staff", 176, -6, 0],
-  ["atlas", "Atlas", "Research", 140, 5, 36],
-  ["juno", "Juno", "Inbox", 160, -3, 12],
-  ["forge", "Forge", "Releases", 150, 6, 30],
-  ["pixel", "Pixel", "Community", 168, -5, 6],
+  ["mira", "Mira", "Chief of Staff", 200, -6, 0],
+  ["atlas", "Atlas", "Research", 170, 5, 30],
+  ["juno", "Juno", "Inbox", 186, -3, 10],
+  ["forge", "Forge", "Releases", 176, 6, 24],
+  ["pixel", "Pixel", "Community", 194, -5, 4],
 ];
 
 function crewFrame({ label, note, title, lede, names = (name) => name, roles = (role) => role }) {
   const cast = CREW.map(([bot, name, role, size, rotate, drop]) => `
     <div style="display:flex;flex-direction:column;align-items:center;gap:18px;margin-top:${drop}px">
       <div style="transform:rotate(${rotate}deg);filter:drop-shadow(0 28px 44px rgba(0,0,0,0.6))">${face(bot, size, "30%")}</div>
-      <div style="text-align:center"><div style="font:600 28px/1.1 'Plus Jakarta Sans',sans-serif;letter-spacing:-0.5px">${names(name)}</div>
-      <div style="font:400 19px/1.3 Geist,'PingFang SC',sans-serif;color:${MUTED};margin-top:6px">${roles(role)}</div></div>
+      <div style="text-align:center"><div style="font:600 42px/1.1 'Plus Jakarta Sans',sans-serif;letter-spacing:-0.8px">${names(name)}</div>
+      <div style="font:400 28px/1.3 Geist,'PingFang SC',sans-serif;color:${MUTED};margin-top:8px">${roles(role)}</div></div>
     </div>`).join("");
-  return shell(ACCENT.green, `${header({ label, note, title, lede, top: 190 })}
-    <div style="position:absolute;left:160px;right:160px;top:640px;display:flex;justify-content:space-between;align-items:flex-start;padding:0 70px">${cast}</div>`);
+  return shell(ACCENT.green, `${wideHeader({ label, title, lede, top: 180 })}
+    <div style="position:absolute;left:120px;right:120px;top:600px;display:flex;justify-content:space-between;align-items:flex-start;padding:0 40px">${cast}</div>`);
+}
+
+const FEATURES = [
+  ["green", "Bots", "Instructions, model and a face"],
+  ["blue", "Memory", "Remembers what matters"],
+  ["amber", "Routines", "Schedules, intervals, webhooks"],
+  ["coral", "Teams", "A lead hands out the work"],
+  ["purple", "Skills & tools", "One library, on per bot"],
+  ["teal", "/learn", "Turns a task into a skill"],
+  ["blue", "Connected apps", "Gmail, Slack, Notion and more"],
+  ["green", "Paseo tools", "Agents, workspaces, browser"],
+  ["purple", "Live cards", "Metrics, tables and buttons"],
+  ["amber", "Interactive chat", "Drafts, forms and choices"],
+  ["teal", "Sidebar pins", "Live status next to your work"],
+  ["coral", "Notifications", "Know when a reply lands"],
+];
+
+function featuresFrame({ label, title, lede, items = FEATURES }) {
+  const tiles = items.map(([accent, name, line]) => `
+    <div style="padding:24px 30px;border-radius:22px;background:${SURFACE};border:1px solid rgba(255,255,255,0.09);position:relative;overflow:hidden">
+      <div style="position:absolute;left:0;top:0;bottom:0;width:6px;background:rgb(${ACCENT[accent]})"></div>
+      <div style="font:600 42px/1.05 'Plus Jakarta Sans','PingFang SC',sans-serif;letter-spacing:-1px">${name}</div>
+      <div style="font:400 27px/1.3 Geist,'PingFang SC',sans-serif;color:${MUTED};margin-top:14px">${line}</div></div>`).join("");
+  return shell(ACCENT.purple, `${wideHeader({ label, title, lede, top: 160 })}
+    <div style="position:absolute;left:120px;right:120px;top:490px;display:grid;grid-template-columns:repeat(4,1fr);gap:20px">${tiles}</div>`);
 }
 
 const FRAMES = {
   "01-crew": () => crewFrame({
     label: "Paseo Bots", note: "A plugin for Paseo",
-    title: "Your own crew of bots,<br>inside Paseo.",
+    title: "Your own crew<br>of bots, in Paseo.",
     lede: "<b>Each bot has its own job,</b> memory, routines, skills and tools. Chat with them, pin them, and let them work on a schedule.",
   }),
 
-  "02-sidebar": () => feature({
+  "02-features": () => featuresFrame({
+    label: "Everything included",
+    title: "Everything a bot<br>needs to work.",
+    lede: "<b>One plugin, no extra services.</b> Set bots up once, then chat, schedule and hand work around.",
+  }),
+
+  "03-sidebar": () => feature({
     accent: ACCENT.green, label: "Sidebar", note: "Always one click away",
     title: "Pin bots to<br>Paseo's sidebar.",
     lede: "<b>Your favourite bots sit next to your workspaces,</b> with their face and live status.",
-    shot: "cut-pins.png", window: { maxW: 760, maxH: 520, top: 480, cx: 700 },
-    extras: (box) => `${floater("mira", 150, box.left + box.width + 110, box.top + 40, 8)}${floater("atlas", 110, box.left + box.width + 330, box.top + 210, -6)}${floater("juno", 96, box.left + box.width + 150, box.top + 300, 4)}`,
+    shot: "cut-pins.png", window: {},
+    extras: (box) => `${floater("mira", 150, 130, 800, -6)}${floater("atlas", 124, 330, 830, 6)}${floater("juno", 136, 510, 805, -3)}`,
   }),
 
-  "03-brief": () => feature({
+  "04-settings": () => feature({
+    accent: ACCENT.blue, label: "Bot settings", note: "Atlas, research with sources",
+    title: "Set up each<br>bot your<br>own way.",
+    lede: "<b>A face, a job and its own soul.</b> Pick the agent and model, what it may touch, and how it asks first.",
+    shot: "cut-botsettings.png", window: { chip: chip("atlas", "Atlas", "") },
+    extras: (box) => [["Face, name and blurb", 363, ACCENT.green], ["Skills and memory", 756, ACCENT.purple], ["Its own routines", 1149, ACCENT.amber], ["Any agent and model", 1452, ACCENT.blue]]
+      .map(([label, y, accent]) => callout(label, accent, box.left + box.width + 36, box.at(0, y)[1] - 30)).join("") + floater("atlas", 200, box.left + box.width + 380, box.top - 20, 7),
+  }),
+
+  "05-brief": () => feature({
     accent: ACCENT.amber, label: "Chat", note: "Mira, Chief of Staff",
     title: "Ask once, get<br>the whole picture.",
     lede: "<b>A Chief of Staff pulls the crew's work together</b> into one short brief, and follows up when someone is late.",
@@ -182,15 +234,15 @@ const FRAMES = {
     extras: (box) => `${floater("mira", 128, box.left + box.width - 84, box.top - 74, 8)}`,
   }),
 
-  "04-research": () => feature({
+  "06-research": () => feature({
     accent: ACCENT.blue, label: "Memory", note: "Atlas, research with sources",
     title: "Answers with sources,<br>remembered.",
     lede: "<b>Bots compare the options and cite what they found.</b> What matters goes into their memory for next time.",
     shot: "cut-research.png", window: { maxW: 1400, chip: chip("atlas", "Atlas", "Research with sources") },
-    extras: (box) => `${floater("atlas", 124, box.left + box.width - 84, box.top - 74, 7)}${callout("Saved to memory", ACCENT.blue, box.at(1640, 0)[0], box.at(0, META["cut-research.png"].height - 92)[1])}`,
+    extras: (box) => `${floater("atlas", 124, box.left + box.width - 84, box.top - 74, 7)}${callout("Saved to memory", ACCENT.blue, box.left + box.width - 360, box.at(0, META["cut-research.png"].height - 92)[1])}`,
   }),
 
-  "05-cards": () => feature({
+  "07-cards": () => feature({
     accent: ACCENT.purple, label: "Generative UI", note: "Forge, releases and on-call",
     title: "Live cards,<br>not walls of text.",
     lede: "<b>Replies can carry metrics, tables and progress,</b> with buttons that answer back for you.",
@@ -198,7 +250,15 @@ const FRAMES = {
     extras: (box) => `${floater("forge", 124, box.left + box.width - 84, box.top - 74, 7)}${callout("Buttons reply for you", ACCENT.purple, box.at(980, 0)[0], box.at(0, META["cut-release.png"].height - 150)[1])}`,
   }),
 
-  "06-team": () => feature({
+  "08-skills": () => feature({
+    accent: ACCENT.purple, label: "Skills & tools", note: "One library for every bot",
+    title: "One library of<br>skills and tools.",
+    lede: "<b>Add skills and MCP servers once,</b> then switch them on per bot. Import from GitHub, Claude Code or Cursor.",
+    shot: "cut-library.png", window: { chip: chip("forge", "Skills & Tools", "") },
+    extras: (box) => `${floater("forge", 124, box.left + box.width - 84, box.top - 74, 7)}${callout("On for Forge →", ACCENT.green, box.left - 300, box.at(0, 1926)[1] - 32)}`,
+  }),
+
+  "09-team": () => feature({
     accent: ACCENT.coral, label: "Teams", note: "Studio, five bots",
     title: "Teams with a<br>Chief of Staff.",
     lede: "<b>Group bots into teams.</b> The lead hands each task to the right teammate and keeps you in the loop.",
@@ -206,7 +266,7 @@ const FRAMES = {
     extras: (box) => `${floater("pixel", 118, box.left + box.width - 84, box.top - 74, 8)}${floater("juno", 96, box.left + box.width - 190, box.top - 56, -6)}`,
   }),
 
-  "07-approve": () => feature({
+  "10-approve": () => feature({
     accent: ACCENT.teal, label: "Proposals", note: "Nothing changes without you",
     title: "Bots propose,<br>you approve.",
     lede: "<b>Ask a bot to change your setup.</b> New bots, teams and routines arrive as one card to confirm.",
@@ -214,7 +274,7 @@ const FRAMES = {
     extras: (box) => `${floater("mira", 124, box.left + box.width - 84, box.top - 74, 8)}`,
   }),
 
-  "08-routines": () => feature({
+  "11-routines": () => feature({
     accent: ACCENT.amber, label: "Routines", note: "Forge, two routines",
     title: "Work that runs<br>on its own.",
     lede: "<b>Routines run on a schedule, an interval, or a webhook,</b> and the bot reports back in a chat.",
@@ -222,12 +282,12 @@ const FRAMES = {
     extras: (box) => `${floater("forge", 124, box.left + box.width - 84, box.top - 74, 7)}${callout("Starts on a webhook", ACCENT.amber, box.at(900, 0)[0], box.at(0, META["cut-routines.png"].height - 92)[1])}`,
   }),
 
-  "09-chats": () => feature({
+  "12-chats": () => feature({
     accent: ACCENT.green, label: "Chats", note: "Live status for every bot",
     title: "Every chat,<br>at a glance.",
     lede: "<b>Each bot keeps its own chats.</b> A dot shows who is working and who has news for you.",
-    shot: "cut-list.png", window: { maxW: 640, maxH: 600, cx: 760, cropTop: 0.43 },
-    extras: (box) => `${callout("Working", ACCENT.green, box.left + box.width + 24, box.at(0, META["cut-list.png"].height - 222)[1] - 20)}${floater("pixel", 150, box.left + box.width + 260, box.top + 40, 8)}${floater("forge", 110, box.left + box.width + 470, box.top + 230, -6)}`,
+    shot: "cut-list.png", window: { cropTop: 0.43 },
+    extras: (box) => `${callout("New reply", ACCENT.green, box.left - 250, box.at(0, META["cut-list.png"].height - 222)[1] - 30)}${floater("pixel", 150, 130, 820, -6)}${floater("forge", 124, 330, 850, 6)}`,
   }),
 
   // Simplified Chinese, for translations.zh-CN.media.
@@ -241,8 +301,8 @@ const FRAMES = {
     accent: ACCENT.green, label: "侧边栏", note: "一键即达",
     title: "把机器人固定到<br>Paseo 侧边栏。",
     lede: "<b>常用的机器人就在工作区旁边，</b>头像和实时状态一目了然。",
-    shot: "cut-pins-zh.png", window: { maxW: 760, maxH: 520, top: 480, cx: 700 },
-    extras: (box) => `${floater("mira", 150, box.left + box.width + 110, box.top + 40, 8)}${floater("atlas", 110, box.left + box.width + 330, box.top + 210, -6)}${floater("juno", 96, box.left + box.width + 150, box.top + 300, 4)}`,
+    shot: "cut-pins-zh.png", window: {},
+    extras: (box) => `${floater("mira", 150, 130, 800, -6)}${floater("atlas", 124, 330, 830, 6)}${floater("juno", 136, 510, 805, -3)}`,
   }),
   "zh-03-team": () => feature({
     accent: ACCENT.coral, label: "团队", note: "Studio，五个机器人",
@@ -255,8 +315,8 @@ const FRAMES = {
     accent: ACCENT.green, label: "聊天", note: "每个机器人的实时状态",
     title: "所有聊天，<br>一目了然。",
     lede: "<b>每个机器人都有自己的聊天。</b>圆点显示谁在工作、谁有新消息。",
-    shot: "cut-list-zh.png", window: { maxW: 640, maxH: 600, cx: 760, cropTop: 0.43 },
-    extras: (box) => `${floater("pixel", 150, box.left + box.width + 260, box.top + 40, 8)}${floater("forge", 110, box.left + box.width + 470, box.top + 230, -6)}`,
+    shot: "cut-list-zh.png", window: { cropTop: 0.43 },
+    extras: (box) => `${floater("pixel", 150, 130, 820, -6)}${floater("forge", 124, 330, 850, 6)}`,
   }),
 };
 

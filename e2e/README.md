@@ -33,10 +33,13 @@ can be refreshed whenever the UI changes:
 
 ```bash
 node promo-stage.mjs     # throwaway daemon with five sample bots, a team, routines and chats
+node promo-dress.mjs     # real agent names and a library of skills and MCP servers
 node promo-shoot.mjs     # cut the relevant parts of the UI into out-promo/cut-*.png
 node promo-compose.mjs   # lay the cutouts into 3840×2160 frames and the icon
 ```
 
 `promo-shoot.mjs` takes scene names (`pins`, `list`, `brief`, `research`, `release`,
-`launch`, `team`, `proposal`, `routines`, `zh`, `avatars`) to redo only some cutouts.
+`launch`, `team`, `proposal`, `routines`, `botsettings`, `library`, `zh`, `avatars`) to redo
+only some cutouts. New chats need the scripted provider, so run `node promo-dress.mjs --undress`
+before restaging the `proposal` chat, and dress again afterwards.
 Stop the daemon from `out-promo/env.json` when you are done.

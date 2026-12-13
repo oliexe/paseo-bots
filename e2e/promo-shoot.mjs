@@ -80,7 +80,7 @@ async function closePanel() {
   const close = page.getByRole("button", { name: /close/i }).filter({ visible: true });
   for (const handle of await close.all()) {
     const box = await handle.boundingBox();
-    if (box && box.x > 1400 && box.y > 40 && box.y < 120) await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
+    if (box && box.x > page.viewportSize().width - 100 && box.y > 40 && box.y < 120) await page.mouse.click(box.x + box.width / 2, box.y + box.height / 2);
   }
   await page.waitForTimeout(800);
 }
@@ -97,6 +97,8 @@ async function cut(name, from, to, { pad = 16, padTop = pad, padBottom = pad, x0
   await shot(name, { x: left, y: top, width: right - left, height: bottom - top });
 }
 async function openChat(title) {
+  // A narrower window wraps the chat tighter, so its text comes out larger in the frames.
+  await page.setViewportSize({ width: 1250, height: 940 });
   await openBots();
   await press(chat(title), { wait: 2500 });
   await closePanel();
@@ -104,7 +106,7 @@ async function openChat(title) {
   await page.waitForTimeout(400);
 }
 /** The chat column, from the bot list's right edge to the window's. */
-const CHAT = { x0: 650, x1: 1490 };
+const CHAT = { x0: 650, x1: 1240 };
 
 const scenes = {
   async pins() {
@@ -188,7 +190,7 @@ const scenes = {
       await press(visible(page.getByText(current, { exact: true })), { wait: 1000 });
       await press(visible(page.getByText(option)), { wait: 2000 });
     };
-    await language("English", "简体中文 - Simplified Chinese");
+    await language(/^(English|System)$/, "简体中文 - Simplified Chinese");
     try {
       await page.goto(`http://${host}/`);
       await page.waitForTimeout(2500);
@@ -222,6 +224,26 @@ const scenes = {
     await shot("raw-settings");
     console.log((await page.locator("body").innerText()).slice(0, 600));
   },
+  /** Full-window shots of bot settings and the library, to find cutout bounds. */
+  /** Atlas's settings sections beside its chat. */
+  async botsettings() {
+    await openBots();
+    await press(visible(page.locator('[data-testid^="bot-group-"]').getByRole("button", { name: "Atlas", exact: true })), { button: "right" });
+    await press(text("Open bot settings"), { wait: 2500 });
+    await page.mouse.click(1201, 90);
+    await page.waitForTimeout(1500);
+    await page.mouse.move(5, 900);
+    await shot("cut-botsettings", { x: 1180, y: 108, width: 320, height: 660 });
+  },
+  /** The skills and MCP servers library with one server open. */
+  async library() {
+    await page.setViewportSize({ width: 1150, height: 940 });
+    await openBots();
+    await press(button("Skills & Tools"), { wait: 2500 });
+    await press(text("github"), { wait: 2000 });
+    await page.mouse.move(5, 900);
+    await shot("cut-library", { x: 322, y: 125, width: 828, height: 736 });
+  },
   async labels() {
     await openBots();
     const names = await page.getByRole("button").filter({ visible: true }).evaluateAll((nodes) => nodes.map((node) => `${node.getAttribute("aria-label") ?? node.textContent?.slice(0, 40)} @${Math.round(node.getBoundingClientRect().x)},${Math.round(node.getBoundingClientRect().y)}`));
@@ -243,6 +265,7 @@ const wanted = process.argv.slice(2);
 try {
   for (const name of wanted.length ? wanted : Object.keys(scenes).filter((name) => name !== "labels")) {
     process.stdout.write(`- ${name} … `);
+    await page.setViewportSize({ width: 1500, height: 940 });
     await scenes[name]();
     console.log("ok");
   }
