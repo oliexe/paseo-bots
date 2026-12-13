@@ -78,7 +78,9 @@ export class ChatControls {
       error: event.outcome.kind === "failed" ? event.outcome.error.message : null,
       turnId: event.turnId,
     });
-    if (notification) await this.notifier.send(notification);
+    if (!notification) return;
+    const result = await this.notifier.send(notification).catch((error: unknown) => ({ status: `failed: ${error instanceof Error ? error.message : String(error)}` }));
+    console.log(`[paseo-bots] Reply notification for ${bot.name}: ${result.status}`);
   }
 
   /** Paseo notifies for agents in visible workspaces itself; only background ones need us. */
