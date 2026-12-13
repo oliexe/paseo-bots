@@ -91,6 +91,16 @@ describe("setup changes", () => {
     expect(apply([{ type: "delete_team", team: "t1" }]).groups).toEqual([]);
   });
 
+  it("deletes a bot and recreates it under the same name as plain JSON (#28)", () => {
+    const next = apply([{ type: "delete_bot", bot: "Chief" }, { type: "create_bot", name: "Chief", instructions: "Fresh start." }]);
+    expect(next.bots.map((bot) => bot.name)).toEqual(["Scout", "Solo", "Chief"]);
+    expect(next.bots[2]!.id).not.toBe("chief");
+    // Paseo saves settings as JSON and refuses a document holding undefined.
+    const undefinedKeys = (value: unknown, path = "values"): string[] =>
+      value === undefined ? [path] : value && typeof value === "object" ? Object.entries(value).flatMap(([key, entry]) => undefinedKeys(entry, `${path}.${key}`)) : [];
+    expect(undefinedKeys(next)).toEqual([]);
+  });
+
   it("sets defaults and presets", () => {
     const next = apply([{ type: "set_defaults", provider: "codex", contact_bots: "off" }, { type: "save_preset", bot: "Scout" }]);
     expect(next.defaults).toEqual({ provider: "codex", model: null, modeId: null, thinkingOptionId: null, contactBots: "off" });

@@ -3,6 +3,14 @@ import { useToast } from "@getpaseo/plugin/client/ui";
 import { useRef } from "react";
 import { botSettings, type BotSettingsValues } from "../shared/bot";
 
+/**
+ * Settings are saved as JSON, and Paseo refuses a document holding `undefined`, which
+ * an optional field set to `undefined` leaves behind; the save then fails on every retry.
+ */
+function plainJson(values: BotSettingsValues): BotSettingsValues {
+  return JSON.parse(JSON.stringify(values)) as BotSettingsValues;
+}
+
 export type BotSettingsState = ReturnType<typeof useBotSettingsState>;
 
 function useBotSettingsState() {
@@ -26,7 +34,7 @@ export function useBotSettings() {
       for (let attempt = 0; attempt < 3; attempt++) {
         const current = latest.current;
         if (current.status !== "ready") return false;
-        if (await current.save(mutate(current.values), current.revision)) {
+        if (await current.save(plainJson(mutate(current.values)), current.revision)) {
           // Let the hook render the new revision before the next queued write reads it.
           await new Promise((resolve) => setTimeout(resolve, 0));
           return true;
