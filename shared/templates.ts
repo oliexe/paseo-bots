@@ -66,7 +66,7 @@ export function newBot(provider: string, template?: BotTemplate): Bot {
     name: template?.name ?? "New bot",
     title: template?.title ?? "",
     description: template?.description ?? "",
-    avatar: { seed: template?.avatarSeed ?? randomSeed(), palette: null, shape: "circle", imageUrl: null },
+    avatar: { seed: template?.avatarSeed ?? randomSeed(), style: "blob", palette: null, shape: "circle", imageUrl: null },
     hostId: null,
     provider,
     model: null,

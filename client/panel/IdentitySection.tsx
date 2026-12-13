@@ -112,7 +112,7 @@ function AvatarEditor({ colors, bot, setAvatar, onClose }: { colors: PanelProps[
             <ColourRow colors={colors} value={bot.avatar.palette} onChange={(palette) => setAvatar({ palette })} />
             <AvatarSeed seed={bot.avatar.seed} onChange={(seed) => setAvatar({ seed })} />
           </> : null}
-          <SettingsSelect
+          {bot.avatar.imageUrl || avatarStyle(bot.avatar.style) !== "blob" ? <SettingsSelect
             label={t("identity.shape")}
             value={bot.avatar.shape}
             options={[
@@ -121,7 +121,7 @@ function AvatarEditor({ colors, bot, setAvatar, onClose }: { colors: PanelProps[
               { label: t("identity.square"), value: "square" },
             ]}
             onValueChange={(shape) => setAvatar({ shape })}
-          />
+          /> : null}
           <PictureSource colors={colors} imageUrl={bot.avatar.imageUrl} hint={t("identity.imageHint")} placeholder="https://example.com/avatar.png" onChange={(imageUrl) => setAvatar({ imageUrl })} />
         </SettingsCard>
         <SheetActions>

@@ -1,7 +1,8 @@
 import { createContext, useContext, useMemo, useState, type ReactNode } from "react";
 import { Image, Platform, View } from "react-native";
 import { pixelAvatar, SPRITE_SIZE } from "../shared/avatar";
-import { avatarStyle, smoothAvatar, type AvatarStyle } from "../shared/avatar-options";
+import { avatarStyle, smoothAvatar, type AvatarLayer, type AvatarStyle } from "../shared/avatar-options";
+import { blobAvatar } from "../shared/blob-avatar";
 import type { BotAvatar, BotGroup } from "../shared/bot";
 import { teamLogoOf } from "../shared/groups";
 import type { PixelRun } from "../shared/pixel";
@@ -40,14 +41,21 @@ export function Avatar({ avatar, size, dark: darkProp }: AvatarProps) {
 
 function GeneratedAvatar({ seed, palette, style, dark, size, radius }: { seed: string; palette: number | null; style: AvatarStyle; dark: boolean; size: number; radius: number }) {
   const sprite = useMemo(() => style === "pixel" ? pixelAvatar(seed, palette, { dark }) : null, [seed, palette, dark, style]);
-  const smooth = useMemo(() => style !== "pixel" ? smoothAvatar(seed, style, palette, dark) : null, [seed, palette, dark, style]);
-  if (smooth) return (
-    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: size, height: size, borderRadius: radius, backgroundColor: smooth.background, overflow: "hidden" }}>
-      {smooth.layers.map((layer, index) => <View key={index} style={{ position: "absolute", left: layer.x * size / 100, top: layer.y * size / 100, width: layer.width * size / 100, height: layer.height * size / 100, borderRadius: layer.radius * size / 100, backgroundColor: layer.color, opacity: layer.opacity ?? 1, transform: [{ rotate: `${layer.rotation ?? 0}deg` }] }} />)}
-    </View>
-  );
+  const smooth = useMemo(() => style === "modern" || style === "orbital" ? smoothAvatar(seed, style, palette, dark) : null, [seed, palette, dark, style]);
+  const blob = useMemo(() => style === "blob" ? blobAvatar(seed, palette) : null, [seed, palette, style]);
+  // A blob is its own silhouette: no backdrop, and nothing clipped to the frame.
+  if (blob) return <LayerDrawing layers={blob.layers} size={size} />;
+  if (smooth) return <LayerDrawing layers={smooth.layers} size={size} frame={{ radius, background: smooth.background }} />;
   if (!sprite) return null;
   return <PixelSprite sprite={sprite} size={size} radius={radius} />;
+}
+
+function LayerDrawing({ layers, size, frame }: { layers: readonly AvatarLayer[]; size: number; frame?: { radius: number; background: string } }) {
+  return (
+    <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ width: size, height: size, ...(frame ? { borderRadius: frame.radius, backgroundColor: frame.background, overflow: "hidden" as const } : null) }}>
+      {layers.map((layer, index) => <View key={index} style={{ position: "absolute", left: layer.x * size / 100, top: layer.y * size / 100, width: layer.width * size / 100, height: layer.height * size / 100, borderRadius: layer.radius * size / 100, backgroundColor: layer.color, opacity: layer.opacity ?? 1, transform: [{ rotate: `${layer.rotation ?? 0}deg` }] }} />)}
+    </View>
+  );
 }
 
 /** A team's logo: its picture, or the generated pixel-art motif on a rounded tile. */

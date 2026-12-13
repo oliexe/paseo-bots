@@ -3,6 +3,8 @@ import { AVATAR_STYLE_OPTIONS, avatarStyle, smoothAvatar } from "../shared/avata
 import { botSettings } from "../shared/bot";
 import { PALETTE_COUNT, luminance } from "../shared/pixel";
 import { makeBot } from "./helpers";
+import { blobAvatar, BLOB_PALETTE_COUNT } from "../shared/blob-avatar";
+import { newBot } from "../shared/templates";
 
 describe("avatar styles", () => {
   it("preserves legacy pixel avatars and persists a chosen style", () => {
@@ -49,5 +51,45 @@ describe("avatar styles", () => {
     expect(smoothAvatar("bot", "modern", -1)).toEqual(smoothAvatar("bot", "modern", PALETTE_COUNT - 1));
     expect(smoothAvatar("bot", "orbital", PALETTE_COUNT + 2)).toEqual(smoothAvatar("bot", "orbital", 2));
     expect(smoothAvatar("bot", "modern", NaN)).toEqual(smoothAvatar("bot", "modern"));
+  });
+});
+
+describe("blob avatars", () => {
+  it("is the style new bots start with, while older bots keep their pixel face", () => {
+    expect(newBot("claude").avatar.style).toBe("blob");
+    expect(avatarStyle(makeBot().avatar.style)).toBe("pixel");
+    expect(AVATAR_STYLE_OPTIONS[0]!.value).toBe("blob");
+  });
+
+  it("has one vivid colour for each shared palette, and wraps pinned indexes", () => {
+    expect(BLOB_PALETTE_COUNT).toBe(PALETTE_COUNT);
+    expect(blobAvatar("bot", -1)).toEqual(blobAvatar("bot", PALETTE_COUNT - 1));
+    expect(blobAvatar("bot", PALETTE_COUNT + 2)).toEqual(blobAvatar("bot", 2));
+    expect(blobAvatar("bot", NaN)).toEqual(blobAvatar("bot"));
+    expect(blobAvatar("bot", 3)).not.toEqual(blobAvatar("bot", 4));
+  });
+
+  it("draws stable, varied blobs that stay inside the frame", () => {
+    expect(blobAvatar("inbox")).toEqual(blobAvatar("inbox"));
+    const identities = new Set(Array.from({ length: 60 }, (_, index) => JSON.stringify(blobAvatar(String(index)))));
+    expect(identities.size).toBeGreaterThan(50);
+    for (let seed = 0; seed < 200; seed++) {
+      for (const layer of blobAvatar(String(seed)).layers) {
+        const cx = layer.x + layer.width / 2;
+        const cy = layer.y + layer.height / 2;
+        // The exact half-extents of a rotated rounded rectangle.
+        const angle = ((layer.rotation ?? 0) * Math.PI) / 180;
+        const radius = Math.min(layer.radius, layer.width / 2, layer.height / 2);
+        const [hw, hh] = [layer.width / 2 - radius, layer.height / 2 - radius];
+        const [cos, sin] = [Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))];
+        const reachX = hw * cos + hh * sin + radius;
+        const reachY = hw * sin + hh * cos + radius;
+        expect(cx - reachX).toBeGreaterThanOrEqual(0);
+        expect(cy - reachY).toBeGreaterThanOrEqual(0);
+        expect(cx + reachX).toBeLessThanOrEqual(100);
+        expect(cy + reachY).toBeLessThanOrEqual(100);
+        expect(layer.color).toMatch(/^#[\da-f]{6}$/i);
+      }
+    }
   });
 });

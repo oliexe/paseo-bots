@@ -1,16 +1,17 @@
 import { darkBackground, PALETTES, rng } from "./pixel";
 
-export const AVATAR_STYLES = ["pixel", "modern", "orbital"] as const;
+export const AVATAR_STYLES = ["blob", "pixel", "modern", "orbital"] as const;
 export type AvatarStyle = typeof AVATAR_STYLES[number];
 export const AVATAR_STYLE_OPTIONS: readonly { value: AvatarStyle; label: string; description: string }[] = [
+  { value: "blob", label: "Blob", description: "A soft, colourful character" },
   { value: "pixel", label: "Pixel", description: "A little pixel-art character" },
   { value: "modern", label: "Modern", description: "A smooth, expressive companion" },
   { value: "orbital", label: "Orbital", description: "A geometric mark in your colours" },
 ];
 
-/** Keep legacy avatars pixel-based until their owner chooses another style. */
+/** Keep legacy avatars pixel-based until their owner chooses another style. New bots start as blobs. */
 export function avatarStyle(value?: string): AvatarStyle {
-  return value === "modern" || value === "orbital" ? value : "pixel";
+  return value === "blob" || value === "modern" || value === "orbital" ? value : "pixel";
 }
 
 export interface AvatarLayer {
@@ -25,7 +26,7 @@ export interface AvatarLayer {
 }
 
 /** A 100-unit drawing made of rounded shapes, shared by every client and size. */
-export function smoothAvatar(seed: string, style: Exclude<AvatarStyle, "pixel">, paletteIndex: number | null = null, dark = false): { background: string; layers: AvatarLayer[] } {
+export function smoothAvatar(seed: string, style: "modern" | "orbital", paletteIndex: number | null = null, dark = false): { background: string; layers: AvatarLayer[] } {
   const next = rng(seed);
   const automatic = Math.floor(next() * PALETTES.length);
   const index = paletteIndex !== null && Number.isSafeInteger(paletteIndex) ? ((paletteIndex % PALETTES.length) + PALETTES.length) % PALETTES.length : automatic;
