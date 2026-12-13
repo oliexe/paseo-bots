@@ -6,7 +6,21 @@
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { registerHooks } from "node:module";
 import { chromium } from "playwright";
+
+// The plugin's TypeScript imports drop the extension; resolve them to .ts so the avatar
+// generators can be imported straight from ../shared (Node strips the types).
+registerHooks({
+  resolve(specifier, context, next) {
+    try { return next(specifier, context); } catch (error) {
+      if (specifier.startsWith(".") && !path.extname(specifier)) return next(`${specifier}.ts`, context);
+      throw error;
+    }
+  },
+});
+const { FRAMELESS } = await import("../shared/blob-avatar.ts");
+const { rng } = await import("../shared/pixel.ts");
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const raw = path.join(here, "out-promo");
@@ -142,23 +156,60 @@ function feature({ accent, label, note, title, lede, shot, window: options, extr
 
 // ---------------------------------------------------------------- frames
 
-const CREW = [
-  ["mira", "Mira", "Chief of Staff", 290, -6, 0],
-  ["atlas", "Atlas", "Research", 250, 5, 34],
-  ["juno", "Juno", "Inbox", 270, -3, 12],
-  ["forge", "Forge", "Releases", 258, 6, 26],
-  ["pixel", "Pixel", "Community", 280, -5, 4],
-];
+/** One avatar from the plugin's generators as an inline SVG. */
+function drawing(style, seed, palette, size) {
+  const rects = FRAMELESS[style](seed, palette).layers.map((l) => {
+    const r = Math.min(l.radius, l.width / 2, l.height / 2);
+    return `<rect x="${l.x}" y="${l.y}" width="${l.width}" height="${l.height}" rx="${r}" fill="${l.color}" opacity="${l.opacity ?? 1}" transform="rotate(${l.rotation ?? 0} ${l.x + l.width / 2} ${l.y + l.height / 2})"/>`;
+  });
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100" width="${size}" height="${size}">${rects.join("")}</svg>`;
+}
 
-function crewFrame({ label, note, title, lede, names = (name) => name, roles = (role) => role }) {
-  const cast = CREW.map(([bot, name, role, size, rotate, drop]) => `
-    <div style="display:flex;flex-direction:column;align-items:center;gap:18px;margin-top:${drop}px">
-      <div style="transform:rotate(${rotate}deg);filter:drop-shadow(0 28px 44px rgba(0,0,0,0.6))">${face(bot, size)}</div>
-      <div style="text-align:center"><div style="font:600 42px/1.1 'Plus Jakarta Sans',sans-serif;letter-spacing:-0.8px">${names(name)}</div>
-      <div style="font:400 28px/1.3 Geist,'PingFang SC',sans-serif;color:${MUTED};margin-top:8px">${roles(role)}</div></div>
-    </div>`).join("");
-  return shell(ACCENT.green, `${wideHeader({ label, title, lede, accent: ACCENT.green, top: 165 })}
-    <div style="position:absolute;left:120px;right:120px;top:540px;display:flex;justify-content:space-between;align-items:flex-start;padding:0 40px">${cast}</div>`);
+/**
+ * A swarm of bots in every blob style floating around a clearing for the headline: small, soft
+ * ones far back, big ones up front with shadows. Seeded, so every run lays out the same swarm.
+ */
+function swarm() {
+  const next = rng("paseo-bots-swarm-3");
+  const styles = ["blob", "blob", "blob", "sprout", "gem", "jelly", "visor", "patch"];
+  const palettes = [0, 1, 2, 3, 4, 5, 6, 8, 9, 10, 11];
+  const clear = { x: 960, y: 560, rx: 700, ry: 270 };
+  const placed = [];
+  const tiers = [
+    { count: 9, min: 150, max: 205, depth: "front" },
+    { count: 26, min: 92, max: 140, depth: "mid" },
+    { count: 46, min: 48, max: 80, depth: "back" },
+  ];
+  for (const tier of tiers) {
+    for (let made = 0, tries = 0; made < tier.count && tries < 6000; tries++) {
+      const size = tier.min + next() * (tier.max - tier.min);
+      const x = -size * 0.3 + next() * (1920 + size * 0.6);
+      const y = 150 + next() * (1080 - 150 + size * 0.3) - size / 2;
+      const cx = x + size / 2, cy = y + size / 2;
+      const inClearing = ((cx - clear.x) / (clear.rx + size * 0.35)) ** 2 + ((cy - clear.y) / (clear.ry + size * 0.35)) ** 2 < 1;
+      if (inClearing) continue;
+      if (placed.some((p) => Math.hypot(p.cx - cx, p.cy - cy) < (p.size + size) * (p.depth === tier.depth ? 0.52 : 0.36))) continue;
+      placed.push({ x, y, cx, cy, size, depth: tier.depth, rotate: Math.round((next() - 0.5) * 30), style: styles[Math.floor(next() * styles.length)], palette: palettes[Math.floor(next() * palettes.length)], seed: `swarm-${tier.depth}-${made}` });
+      made++;
+    }
+  }
+  const look = {
+    back: "opacity:0.42;filter:blur(1.6px)",
+    mid: "opacity:0.8;filter:drop-shadow(0 14px 22px rgba(0,0,0,0.45))",
+    front: "filter:drop-shadow(0 26px 40px rgba(0,0,0,0.6))",
+  };
+  return ["back", "mid", "front"].flatMap((depth) => placed.filter((p) => p.depth === depth)).map((p) =>
+    `<div style="position:absolute;left:${p.x.toFixed(1)}px;top:${p.y.toFixed(1)}px;transform:rotate(${p.rotate}deg);${look[p.depth]}">${drawing(p.style, p.seed, p.palette, Math.round(p.size))}</div>`).join("");
+}
+
+function crewFrame({ label, title, lede }) {
+  return shell(ACCENT.green, `${swarm()}
+    <div style="position:absolute;left:260px;top:330px;width:1400px;height:460px;border-radius:50%;background:radial-gradient(closest-side, ${BG} 55%, rgba(16,22,21,0.85) 75%, rgba(16,22,21,0))"></div>
+    <div style="position:absolute;left:0;right:0;top:400px;text-align:center">
+      <div class="label" style="justify-content:center">${label}</div>
+      <h1 style="margin:28px auto 0;font-size:92px;line-height:1.04;max-width:1300px">${title}</h1>
+      <div class="tagline" style="margin-top:26px;color:rgb(${ACCENT.green})">${lede}</div>
+    </div>`);
 }
 
 const FEATURES = [
