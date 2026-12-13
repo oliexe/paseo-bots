@@ -6,6 +6,7 @@ import { botProblems, type Bot, type BotGroup, type HistoryEntry, type Library }
 import { useBotHost, type LocalHost } from "../data";
 import { nativeTokens, useHover } from "../native";
 import { ui } from "../typography";
+import { GROUPED_PAGE, GroupedRow, GroupedSection } from "../ui/NativeList";
 import { AccessSection, ModelSection, PermissionsSection } from "./AgentSections";
 import { ChatsSection } from "./ChatsSection";
 import { Alert, SearchField, useCompact } from "./controls";
@@ -154,31 +155,60 @@ export function BotPanel(props: BotPanelProps) {
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface0 }}>
       {props.hostHeader ? null : <PanelHeader colors={colors} compact={compact} title={bot.name || t("panel.untitledBot")} onClose={onClose} />}
-      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 24 + bottomInset }}>
-        <View style={{ paddingHorizontal: 8, paddingTop: 8, gap: 8 }}>
-          <SearchField colors={colors} value={query} onChangeText={setQuery} placeholder={t("panel.searchSettings")} />
-          {problems.length > 0 ? <Alert colors={colors} variant="warning" title={t("panel.needsAttention")} description={problems} /> : null}
-        </View>
-        {needle ? (
-          <View style={{ paddingVertical: 8, paddingHorizontal: 8, gap: 2 }}>
-            {matches.map(({ entry, rows }) => (
-              <SectionRow key={entry.id} colors={colors} compact={compact} entry={entry} label={title(entry)} hint={rows.join(t("history.separator"))} onPress={() => choose(entry)} />
-            ))}
-            {matches.length === 0 ? (
-              <Text style={{ fontSize: ui(14), color: colors.foregroundMuted, textAlign: "center", paddingVertical: 32 }}>{t("panel.noMatch", { query: query.trim() })}</Text>
-            ) : null}
+      {compact ? (
+        // Phones list the sections like Paseo's settings: grouped cards of 52pt rows.
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ ...GROUPED_PAGE, paddingBottom: 24 + bottomInset }}>
+          <View style={{ gap: 8 }}>
+            <SearchField colors={colors} value={query} onChangeText={setQuery} placeholder={t("panel.searchSettings")} />
+            {problems.length > 0 ? <Alert colors={colors} variant="warning" title={t("panel.needsAttention")} description={problems} /> : null}
           </View>
-        ) : (
-          GROUPS.map((group) => (
-            <View key={group.id} style={{ paddingVertical: 8, paddingHorizontal: 8, gap: 2 }}>
-              <Text style={{ fontSize: ui(14), color: nativeTokens(colors).foregroundExtraMuted, paddingHorizontal: 8, paddingVertical: 4 }}>{t(`panel.groups.${group.id}`)}</Text>
-              {group.sections.map((entry) => (
-                <SectionRow key={entry.id} colors={colors} compact={compact} entry={entry} label={title(entry)} onPress={() => choose(entry)} />
+          {needle ? (
+            matches.length ? (
+              <GroupedSection colors={colors}>
+                {matches.map(({ entry, rows }) => (
+                  <GroupedRow key={entry.id} colors={colors} icon={entry.icon} label={title(entry)} hint={rows.join(t("history.separator")) || undefined} chevron={!entry.modal} onPress={() => choose(entry)} />
+                ))}
+              </GroupedSection>
+            ) : (
+              <Text style={{ fontSize: ui(15), color: colors.foregroundMuted, textAlign: "center", paddingVertical: 32 }}>{t("panel.noMatch", { query: query.trim() })}</Text>
+            )
+          ) : (
+            GROUPS.map((group) => (
+              <GroupedSection key={group.id} colors={colors} label={t(`panel.groups.${group.id}`)}>
+                {group.sections.map((entry) => (
+                  <GroupedRow key={entry.id} colors={colors} icon={entry.icon} label={title(entry)} chevron={!entry.modal} onPress={() => choose(entry)} />
+                ))}
+              </GroupedSection>
+            ))
+          )}
+        </ScrollView>
+      ) : (
+        <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ paddingBottom: 24 + bottomInset }}>
+          <View style={{ paddingHorizontal: 8, paddingTop: 8, gap: 8 }}>
+            <SearchField colors={colors} value={query} onChangeText={setQuery} placeholder={t("panel.searchSettings")} />
+            {problems.length > 0 ? <Alert colors={colors} variant="warning" title={t("panel.needsAttention")} description={problems} /> : null}
+          </View>
+          {needle ? (
+            <View style={{ paddingVertical: 8, paddingHorizontal: 8, gap: 2 }}>
+              {matches.map(({ entry, rows }) => (
+                <SectionRow key={entry.id} colors={colors} compact={compact} entry={entry} label={title(entry)} hint={rows.join(t("history.separator"))} onPress={() => choose(entry)} />
               ))}
+              {matches.length === 0 ? (
+                <Text style={{ fontSize: ui(14), color: colors.foregroundMuted, textAlign: "center", paddingVertical: 32 }}>{t("panel.noMatch", { query: query.trim() })}</Text>
+              ) : null}
             </View>
-          ))
-        )}
-      </ScrollView>
+          ) : (
+            GROUPS.map((group) => (
+              <View key={group.id} style={{ paddingVertical: 8, paddingHorizontal: 8, gap: 2 }}>
+                <Text style={{ fontSize: ui(14), color: nativeTokens(colors).foregroundExtraMuted, paddingHorizontal: 8, paddingVertical: 4 }}>{t(`panel.groups.${group.id}`)}</Text>
+                {group.sections.map((entry) => (
+                  <SectionRow key={entry.id} colors={colors} compact={compact} entry={entry} label={title(entry)} onPress={() => choose(entry)} />
+                ))}
+              </View>
+            ))
+          )}
+        </ScrollView>
+      )}
       {sheet ? (
         <Modal title={title(sheet)} open onOpenChange={(next) => !next && setSheet(null)}>
           <Modal.Content>{renderSection(sheet.id, props)}</Modal.Content>

@@ -107,3 +107,13 @@ describe("mobile screen navigation", () => {
     expect(startedChat("host-a", undefined)).toBeNull();
   });
 });
+
+describe("Back history", () => {
+  it("starts without plugin navigation, so a restored page keeps its own way up, and remembers the first one", async () => {
+    vi.resetModules();
+    const navigation = await import("../client/screen-navigation");
+    expect(navigation.hasNavigated()).toBe(false);
+    navigation.noteNavigation();
+    expect(navigation.hasNavigated()).toBe(true);
+  });
+});

@@ -107,7 +107,7 @@ export function BotSidebar(props: BotSidebarProps) {
     return (
       <View style={{ flex: 1, paddingBottom: bottomInset, backgroundColor: tokens.surfaceSidebar }}>
         <Splash colors={colors} background={tokens.surfaceSidebar} />
-        <Footer colors={colors} onNewBot={onNewBot} onTeamMap={onTeamMap} />
+        <Footer colors={colors} touch={props.touch} onNewBot={onNewBot} onTeamMap={onTeamMap} />
       </View>
     );
   }
@@ -142,7 +142,7 @@ export function BotSidebar(props: BotSidebarProps) {
           )
         ) : null}
       </ScrollView>
-      <Footer colors={colors} onNewBot={onNewBot} onTeamMap={onTeamMap} />
+      <Footer colors={colors} touch={props.touch} onNewBot={onNewBot} onTeamMap={onTeamMap} />
     </View>
   );
 }
@@ -162,6 +162,7 @@ function SectionHeader({ colors, onDisplayMenu }: { colors: Colors; onDisplayMen
         accessibilityLabel={t("sidebar.listOptions")}
         {...tooltip(t("sidebar.listOptions"), "bottom")}
         onPress={() => void measureAnchor(ref).then((anchor) => anchor && onDisplayMenu(anchor))}
+        hitSlop={8}
         {...hoverProps}
         style={{ width: 28, height: 28, alignItems: "center", justifyContent: "center", borderRadius: 6, backgroundColor: hovered ? colors.surface1 : "transparent" }}
       >
@@ -171,7 +172,7 @@ function SectionHeader({ colors, onDisplayMenu }: { colors: Colors; onDisplayMen
   );
 }
 
-function Footer({ colors, onNewBot, onTeamMap }: { colors: Colors; onNewBot(): void; onTeamMap(): void }) {
+function Footer({ colors, touch, onNewBot, onTeamMap }: { colors: Colors; touch: boolean; onNewBot(): void; onTeamMap(): void }) {
   const t = useStrings(surfaceStrings);
   const openLibrary = useOpenLibrary();
   const { hovered, hoverProps } = useHover();
@@ -185,7 +186,7 @@ function Footer({ colors, onNewBot, onTeamMap }: { colors: Colors; onNewBot(): v
         style={({ pressed }) => [
           {
             minWidth: 0,
-            minHeight: 32,
+            minHeight: touch ? 44 : 32,
             flex: 1,
             flexDirection: "row",
             alignItems: "center",
@@ -203,14 +204,14 @@ function Footer({ colors, onNewBot, onTeamMap }: { colors: Colors; onNewBot(): v
           {t("sidebar.newBot")}
         </Text>
       </Pressable>
-      <FooterIconButton colors={colors} icon="Network" label={t("sidebar.teamMap")} onPress={onTeamMap} />
-      <FooterIconButton colors={colors} icon="Blocks" label={t("sidebar.library")} onPress={() => openLibrary()} />
+      <FooterIconButton colors={colors} touch={touch} icon="Network" label={t("sidebar.teamMap")} onPress={onTeamMap} />
+      <FooterIconButton colors={colors} touch={touch} icon="Blocks" label={t("sidebar.library")} onPress={() => openLibrary()} />
     </View>
   );
 }
 
 /** The sidebar footer's trailing icon buttons (Paseo's host, import and settings buttons): 32 box, 16pt icon. */
-function FooterIconButton({ colors, icon, label, onPress }: { colors: Colors; icon: string; label: string; onPress(): void }) {
+function FooterIconButton({ colors, touch, icon, label, onPress }: { colors: Colors; touch: boolean; icon: string; label: string; onPress(): void }) {
   const { hovered, hoverProps } = useHover();
   return (
     <Pressable
@@ -220,11 +221,11 @@ function FooterIconButton({ colors, icon, label, onPress }: { colors: Colors; ic
       onPress={onPress}
       {...hoverProps}
       style={({ pressed }) => [
-        { width: 32, height: 32, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? colors.surface2 : hovered ? colors.surface1 : "transparent" },
+        { width: touch ? 44 : 32, height: touch ? 44 : 32, borderRadius: 8, alignItems: "center", justifyContent: "center", backgroundColor: pressed ? colors.surface2 : hovered ? colors.surface1 : "transparent" },
         noSelect,
       ]}
     >
-      <Icon name={icon} size={16} color={hovered ? colors.foreground : colors.foregroundMuted} />
+      <Icon name={icon} size={touch ? 18 : 16} color={hovered ? colors.foreground : colors.foregroundMuted} />
     </Pressable>
   );
 }
@@ -444,7 +445,7 @@ function BotRow({ colors, tokens, bot, lead, touch, isOpen, aggregate, hostLabel
             accessibilityRole="button"
             accessibilityLabel={t("sidebar.newChatWith", { name: bot.name })}
             {...tooltip(t("sidebar.newChat"), "bottom")}
-            hitSlop={8}
+            hitSlop={touch ? 10 : 8}
             onPress={() => onSelect({ botId: bot.id, chatId: null })}
             {...plus.hoverProps}
             style={({ pressed: down }) => ({
@@ -465,6 +466,7 @@ function BotRow({ colors, tokens, bot, lead, touch, isOpen, aggregate, hostLabel
             buttonRef={kebabRef}
             label={t("sidebar.botActions")}
             box
+            touch={touch}
             onPress={() => void measureAnchor(kebabRef).then((anchor) => anchor && onBotMenu(bot, anchor, "kebab"))}
           />
         </View>
@@ -558,7 +560,7 @@ const ChatRow = memo(function ChatRow({ colors, tokens, chat, bot, selected, tou
           {/* A short scrim in the row's colour hides the title's tail under the kebab, as native does. */}
           {touch ? null : <View pointerEvents="none" style={{ width: 16, backgroundColor: background }} />}
           <View style={{ backgroundColor: background === "transparent" ? tokens.surfaceSidebar : background }}>
-            <KebabButton colors={colors} buttonRef={kebabRef} label={t("sidebar.chatActions")} onPress={() => void measureAnchor(kebabRef).then((anchor) => anchor && onMenu(anchor, "kebab"))} />
+            <KebabButton colors={colors} buttonRef={kebabRef} label={t("sidebar.chatActions")} touch={touch} onPress={() => void measureAnchor(kebabRef).then((anchor) => anchor && onMenu(anchor, "kebab"))} />
           </View>
         </View>
       ) : null}
@@ -653,7 +655,8 @@ function ShowMoreRow({ colors, expanded, onPress }: { colors: Colors; expanded: 
  * Kebab triggers. Chat rows use Paseo's workspace trigger (padding 2, radius 4, pulled
  * onto the rail with marginRight -7); bot rows use the 24pt project kebab (`box`).
  */
-function KebabButton({ colors, buttonRef, label, box, onPress }: { colors: Colors; buttonRef: RefObject<View | null>; label: string; box?: boolean; onPress(): void }) {
+/** On touch screens the hit area grows to Paseo's 44pt without moving the glyph. */
+function KebabButton({ colors, buttonRef, label, box, touch, onPress }: { colors: Colors; buttonRef: RefObject<View | null>; label: string; box?: boolean; touch?: boolean; onPress(): void }) {
   const { hovered, hoverProps } = useHover();
   return (
     <Pressable
@@ -661,7 +664,7 @@ function KebabButton({ colors, buttonRef, label, box, onPress }: { colors: Color
       accessibilityRole="button"
       accessibilityLabel={label}
       {...tooltip(label, "bottom")}
-      hitSlop={8}
+      hitSlop={touch ? (box ? 10 : 13) : 8}
       onPress={onPress}
       {...hoverProps}
       style={

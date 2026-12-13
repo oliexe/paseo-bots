@@ -6,6 +6,18 @@ const PANEL_WIDTH = { default: 320, min: 240 };
 export const CENTER_MIN_WIDTH = 400;
 
 /**
+ * Below this width the Bots screen stacks its levels (list, chat, settings) one per page,
+ * like Paseo's own screens on phones. A foldable or a portrait tablet keeps Paseo's
+ * sidebar beside the screen and leaves the plugin 500-560pt, too narrow for columns.
+ */
+export const STACKED_BELOW = 600;
+
+/** One level per page: Paseo's compact layout, or a surface too narrow for the columns. */
+export function isStacked(compact: boolean, width: number): boolean {
+  return compact || (width > 0 && width < STACKED_BELOW);
+}
+
+/**
  * Whether the list should treat the device as touch: rows keep their actions visible
  * because there is no hover to reveal them. An iPad in the browser runs the wide web
  * layout but has a touch screen, so the screen's capability decides, not the layout.

@@ -172,7 +172,7 @@ function Entries({ colors, entries, compact, onClose }: { colors: Colors; entrie
     <>
       {entries.map((entry, index) =>
         entry.kind === "separator" ? (
-          <View key={`sep-${index}`} style={{ height: 1, marginVertical: 4, backgroundColor: tokens.borderAccent }} />
+          <View key={`sep-${index}`} style={{ height: 1, marginVertical: compact ? 8 : 4, marginHorizontal: compact ? 12 : 0, backgroundColor: compact ? colors.border : tokens.borderAccent }} />
         ) : (
           <MenuRow key={`${entry.label}-${index}`} colors={colors} entry={entry} compact={compact} onClose={onClose} />
         ),
@@ -206,10 +206,10 @@ function MenuRow({ colors, entry, compact, onClose }: { colors: Colors; entry: E
       style={({ pressed }) => ({
         flexDirection: "row",
         alignItems: "center",
-        gap: 8,
-        minHeight: compact ? 40 : 28,
+        gap: compact ? 12 : 8,
+        minHeight: compact ? 48 : 28,
         marginHorizontal: 4,
-        paddingHorizontal: 8,
+        paddingHorizontal: compact ? 12 : 8,
         paddingVertical: 4,
         borderWidth: 1,
         borderColor: "transparent",
@@ -219,14 +219,14 @@ function MenuRow({ colors, entry, compact, onClose }: { colors: Colors; entry: E
       })}
     >
       {entry.icon || entry.leading || pending ? (
-        <View style={{ width: 16, alignItems: "center", justifyContent: "center" }}>
-          {pending ? <ActivityIndicator size="small" color={colors.foregroundMuted} /> : (entry.leading ?? <Icon name={entry.icon!} size={14} color={entry.destructive ? colors.statusDanger : colors.foregroundMuted} />)}
+        <View style={{ width: compact ? 20 : 16, alignItems: "center", justifyContent: "center" }}>
+          {pending ? <ActivityIndicator size="small" color={colors.foregroundMuted} /> : (entry.leading ?? <Icon name={entry.icon!} size={compact ? 18 : 14} color={entry.destructive ? colors.statusDanger : colors.foregroundMuted} />)}
         </View>
       ) : null}
-      <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: ui(14), lineHeight: 18, color: tint }}>
+      <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: ui(compact ? 16 : 14), lineHeight: compact ? 22 : 18, color: tint }}>
         {pending && entry.pendingLabel ? entry.pendingLabel : entry.label}
       </Text>
-      {entry.trailing ? <Text style={{ marginLeft: "auto", fontSize: ui(12), color: colors.foregroundMuted }}>{entry.trailing}</Text> : null}
+      {entry.trailing ? <Text style={{ marginLeft: "auto", fontSize: ui(compact ? 14 : 12), color: colors.foregroundMuted }}>{entry.trailing}</Text> : null}
       {entry.selected ? (
         <View style={{ marginLeft: "auto", width: 16, alignItems: "center", justifyContent: "center" }}>
           <Icon name="Check" size={16} color={colors.foregroundMuted} />

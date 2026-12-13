@@ -3,7 +3,7 @@ import { useEffect, type ReactNode } from "react";
 import { View } from "react-native";
 import { z } from "zod";
 import { BotsSurface } from "./client/BotsSurface";
-import { BOT_SCREENS, resolveBotScreen } from "./client/screen-navigation";
+import { BOT_SCREENS, hasNavigated, noteNavigation, resolveBotScreen } from "./client/screen-navigation";
 import { NativeConnectCard } from "./client/chat/stream/ConnectCard";
 import { ProposalCard } from "./client/chat/stream/ProposalCard";
 import { RoutineRunCard } from "./client/chat/stream/RoutineRunCard";
@@ -30,17 +30,27 @@ import { LEARN_COMMAND, learnPrompt } from "./shared/skills";
 /** The plugin's screen, under the id of the sidebar item it replaced so saved links still open it. */
 const BOTS_SCREEN = "bots";
 
+/** A page under Bots. Paseo's header carries the title and, on phones, Back; the page adds its own only where Paseo's can't lead up. */
 function BotsPage({ props, title, onBack, children }: { props: PluginScreenProps; title: string; onBack(): void; children: ReactNode }) {
   useTypeScale();
   const t = useStrings(navStrings);
-  return <View style={{ flex: 1, backgroundColor: props.theme.colors.surface0 }}><BackBar colors={props.theme.colors} title={title} backLabel={t("backToBots")} onBack={onBack} />{children}</View>;
+  const ownBack = !props.layout.compact || !hasNavigated();
+  return <View style={{ flex: 1, backgroundColor: props.theme.colors.surface0 }}>{ownBack ? <BackBar colors={props.theme.colors} title={props.layout.compact ? t("bots") : title} backLabel={t("backToBots")} onBack={onBack} /> : null}{children}</View>;
+}
+
+/** Every plugin navigation goes through here so pages know Paseo's Back has somewhere to go. */
+function opener(client: PluginClientContext) {
+  return (input: Parameters<PluginClientContext["openScreen"]>[0]) => {
+    noteNavigation();
+    return client.openScreen(input);
+  };
 }
 
 function registerBotScreen(client: PluginClientContext, definition: typeof BOT_SCREENS[number]) {
   const { id, title } = definition;
   function BotScreenPage(props: PluginScreenProps) {
     const screen = resolveBotScreen(id, props.params);
-    return <BotsSurface key={`${props.host.id}:${screen}`} {...props} screen={screen} openScreen={(input) => client.openScreen(input)} />;
+    return <BotsSurface key={`${props.host.id}:${screen}`} {...props} screen={screen} openScreen={opener(client)} />;
   }
   client.addScreen({
     id,
@@ -61,14 +71,14 @@ export default function contribute(client: PluginClientContext) {
     registerBotScreen(client, screen);
   }
   client.addSidebarHeaderItem({ id: "bots", title: navStrings.message("bots"), Component: PaseoBotsSidebar });
-  const backToBots = () => client.openScreen({ screenId: BOTS_SCREEN });
+  const backToBots = () => opener(client)({ screenId: BOTS_SCREEN });
   // Existing open tabs/bookmarks from the removed settings page return to Bots.
   function PreviousSettingsRoute() {
     useEffect(() => { void backToBots(); }, []);
     return null;
   }
   client.addScreen({ id: "bot-preferences", title: navStrings.message("bots"), Component: PreviousSettingsRoute });
-  client.addScreen({ id: "bot-routines", title: navStrings.message("bots"), Component: (props) => <BotsPage props={props} title={tr(navStrings, "routines")} onBack={backToBots}><RoutinesScreen {...props} openScreen={(input) => client.openScreen(input)} /></BotsPage> });
+  client.addScreen({ id: "bot-routines", title: navStrings.message("routines"), Component: (props) => <BotsPage props={props} title={tr(navStrings, "routines")} onBack={backToBots}><RoutinesScreen {...props} openScreen={opener(client)} /></BotsPage> });
   client.addCommandCenterItem({
     id: "open-bots",
     title: navStrings.message("commands.openBots"),
@@ -76,6 +86,7 @@ export default function contribute(client: PluginClientContext) {
     keywords: ["bot", "assistant", "persona"],
     context: "global",
     onSelect({ openScreen }) {
+      noteNavigation();
       openScreen({ screenId: BOTS_SCREEN });
     },
   });
@@ -87,6 +98,7 @@ export default function contribute(client: PluginClientContext) {
     context: "global",
     onSelect({ openScreen }) {
       requestIntent({ kind: "new-bot" });
+      noteNavigation();
       openScreen({ screenId: BOTS_SCREEN });
     },
   });

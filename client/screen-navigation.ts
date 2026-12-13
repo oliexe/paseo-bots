@@ -51,6 +51,16 @@ export function resolveBotScreen(screen: BotScreen, params: PluginScreenParams):
   return screen === "bot-teams" && params.navigationSession !== navigationSession ? "bots" : screen;
 }
 
+// Paseo's Back goes back in its history, and to Paseo's home without any. A screen the
+// app restored at launch has none, so it keeps its own way up until the plugin navigates.
+let navigated = false;
+export function noteNavigation(): void {
+  navigated = true;
+}
+export function hasNavigated(): boolean {
+  return navigated;
+}
+
 export function parentScreen(screen: BotScreen, params: PluginScreenParams): { label: string; target: PluginOpenScreenInput } | null {
   if (screen === "bots") return null;
   if (screen === "bot-section" && params.botId) {

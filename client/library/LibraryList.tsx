@@ -10,6 +10,7 @@ import { SearchField } from "../panel/controls";
 import { connectedApps, useAppsAccounts, useAppsCatalog, useAppsStatus } from "./apps";
 import { AppLogo } from "./parts";
 import { ui } from "../typography";
+import { GROUPED_PAGE, GroupedNote, GroupedRow, GroupedSection } from "../ui/NativeList";
 import { measureAnchor } from "../ui/Menu";
 import { tooltip } from "../ui/Tooltip";
 import { useStrings } from "../i18n";
@@ -29,6 +30,8 @@ interface LibraryListProps {
   onAddServer(anchor: LayoutRectangle): void;
   /** Taller rows for touch. */
   touch: boolean;
+  /** Phones: the list is its own page, in Paseo's grouped settings style. */
+  grouped?: boolean;
   /** Desktop: a "Back to bots" row heads the column, like settings' "Back to workspace". */
   onBack?(): void;
   /** The home indicator on phones. */
@@ -39,7 +42,7 @@ interface LibraryListProps {
  * The page's list column, in the settings sidebar's geometry (settings-screen.tsx):
  * a group per kind with its items and an add button.
  */
-export function LibraryList({ colors, library, query, onQuery, selected, onSelect, onAddSkill, onAddServer, touch, onBack, bottomInset }: LibraryListProps) {
+export function LibraryList({ colors, library, query, onQuery, selected, onSelect, onAddSkill, onAddServer, touch, grouped, onBack, bottomInset }: LibraryListProps) {
   const t = useStrings(libraryStrings);
   const skills = library.skills
     .filter((skill) => matchesQuery(query, skill.id, skill.description, skill.source))
@@ -54,6 +57,40 @@ export function LibraryList({ colors, library, query, onQuery, selected, onSelec
   const accounts = useAppsAccounts(configured);
   const catalog = useAppsCatalog(configured);
   const apps = connectedApps(accounts.data?.accounts ?? [], catalog.data?.apps ?? []).filter((app) => matchesQuery(query, app.name, app.slug));
+
+  if (grouped) {
+    const empty = (text: string) => <GroupedNote key="empty" colors={colors} text={text} />;
+    return (
+      <ScrollView keyboardShouldPersistTaps="handled" contentContainerStyle={{ ...GROUPED_PAGE, paddingBottom: 24 + bottomInset }}>
+        <SearchField colors={colors} value={query} onChangeText={onQuery} placeholder={t("list.search")} />
+        <GroupedSection colors={colors} label={t("list.skills")} action={{ icon: "Plus", label: t("list.addSkill"), onPress: onAddSkill }}>
+          {skills.map((skill) => (
+            <GroupedRow key={skill.id} colors={colors} icon="Puzzle" label={skill.id} note={skill.reviewedSha === null ? t("common.review") : skill.enabled ? undefined : t("list.off")} onPress={() => onSelect({ kind: "skill", id: skill.id })} />
+          ))}
+          {skills.length === 0 ? empty(searching ? t("list.noMatchingSkills") : t("list.noSkills")) : null}
+        </GroupedSection>
+        <GroupedSection colors={colors} label={t("list.mcpServers")} action={{ icon: "Plus", label: t("list.addServer"), onPress: onAddServer }}>
+          {servers.map((server) => (
+            <GroupedRow key={server.id} colors={colors} icon="Plug" label={server.name} note={server.enabled ? undefined : t("list.off")} onPress={() => onSelect({ kind: "mcp", id: server.id })} />
+          ))}
+          {servers.length === 0 ? empty(searching ? t("list.noMatchingServers") : t("list.noServers")) : null}
+        </GroupedSection>
+        <GroupedSection colors={colors} label={t("list.connectedApps")} action={{ icon: "Plus", label: configured ? t("list.connectApp") : t("list.setUpApps"), onPress: () => onSelect({ kind: "apps" }) }}>
+          {apps.map((app) => (
+            <GroupedRow
+              key={app.slug}
+              colors={colors}
+              leading={<AppLogo colors={colors} app={app} size={20} />}
+              label={app.name}
+              note={app.status === "connected" ? undefined : app.status === "pending" ? t("list.pending") : t("list.failed")}
+              onPress={() => onSelect({ kind: "app", id: app.slug })}
+            />
+          ))}
+          {apps.length === 0 ? (configured || searching ? empty(searching ? t("list.noMatchingApps") : t("list.noApps")) : <GroupedRow key="setup" colors={colors} icon="AppWindow" label={t("list.setUpApps")} onPress={() => onSelect({ kind: "apps" })} />) : null}
+        </GroupedSection>
+      </ScrollView>
+    );
+  }
 
   return (
     <ScrollView keyboardShouldPersistTaps="handled" showsVerticalScrollIndicator={false} contentContainerStyle={{ paddingBottom: 16 + bottomInset }}>

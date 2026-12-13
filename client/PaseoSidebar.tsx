@@ -8,7 +8,7 @@ import { Avatar } from "./Avatar";
 import { ChatStatusSlot } from "./BotSidebar";
 import { useBotChats, useBotHost, useChatInvalidation, type LocalHost } from "./data";
 import { nativeTokens } from "./native";
-import { pinnedBotScreen } from "./screen-navigation";
+import { noteNavigation, pinnedBotScreen } from "./screen-navigation";
 import { useBotSettings } from "./useBotSettings";
 import { useStrings } from "./i18n";
 import { navStrings } from "./i18n/nav";
@@ -41,7 +41,7 @@ export function PaseoBotsSidebar(props: PluginSidebarItemProps) {
   const t = useStrings(navStrings);
   return (
     <>
-      <SidebarRow id="bots" icon="Bot" label={t("bots")} active={onBots && !pinnedOpen} onPress={() => openScreen({ screenId: BOTS_SCREEN })} />
+      <SidebarRow id="bots" icon="Bot" label={t("bots")} active={onBots && !pinnedOpen} onPress={() => { noteNavigation(); openScreen({ screenId: BOTS_SCREEN }); }} />
       {pinned.length ? <LiveChats /> : null}
       {pinned.map((bot) => (
         <PinnedBotRow key={bot.id} {...props} bot={bot} active={openBot === bot.id} />
@@ -81,7 +81,7 @@ function PinnedBotRow({ theme, host: pluginHost, currentScreen, openScreen, bot,
       trailing={trailing}
       onPress={() => {
         const target = pinnedBotScreen(bot, currentScreen, chats.data ?? []);
-        if (target) openScreen(target);
+        if (target) { noteNavigation(); openScreen(target); }
       }}
     />
   );

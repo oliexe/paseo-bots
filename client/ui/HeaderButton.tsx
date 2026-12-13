@@ -7,10 +7,11 @@ import { tooltip } from "./Tooltip";
 type Colors = PluginTheme["colors"];
 
 /** The existing chat toolbar button, shared by Bots screens. */
-export function HeaderButton({ colors, compact, icon, label, expanded, onPress }: { colors: Colors; compact: boolean; icon: string; label: string; expanded?: boolean; onPress(): void }) {
+/** `touch` gives Paseo's 44pt touch target and an 18pt glyph, for toolbars on phones. */
+export function HeaderButton({ colors, compact, touch, icon, label, expanded, onPress }: { colors: Colors; compact: boolean; touch?: boolean; icon: string; label: string; expanded?: boolean; onPress(): void }) {
   const tokens = nativeTokens(colors);
   const { hovered, hoverProps } = useHover();
-  const size = compact ? 32 : 26;
+  const size = touch ? 44 : compact ? 32 : 26;
   return (
     <Pressable
       accessibilityRole="button"
@@ -28,7 +29,7 @@ export function HeaderButton({ colors, compact, icon, label, expanded, onPress }
         backgroundColor: hovered || pressed ? tokens.interactionHighlight : "transparent",
       })}
     >
-      <Icon name={icon} size={16} color={compact ? colors.foregroundMuted : tokens.foregroundExtraMuted} />
+      <Icon name={icon} size={touch ? 18 : 16} color={compact ? colors.foregroundMuted : tokens.foregroundExtraMuted} />
     </Pressable>
   );
 }

@@ -4,7 +4,7 @@ import type { PluginScreenProps, PluginOpenScreenInput } from "@getpaseo/plugin/
 import { useRpc } from "@getpaseo/plugin/client";
 import { copyText, Icon, SettingsAction, SettingsCard, useToast } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, BackHandler, type LayoutRectangle, Platform, Pressable, Text, View } from "react-native";
 import { randomSeed } from "../shared/avatar";
 import { applyDefaults, DEFAULT_BOT_DEFAULTS, DEFAULT_BOT_LIST_UI, EMPTY_LIBRARY, newBotId, newGroupId, presetFromBot, pushHistory, type Bot, type BotGroup, type BotListUi, type Library } from "../shared/bot";
@@ -24,7 +24,7 @@ import { useBotHost, useChatInvalidation, useHostResolver, useProviders, type Lo
 import { takeIntent } from "./intent";
 import { LibraryView } from "./library/LibraryView";
 import { LibraryNavigation, type LibraryTarget } from "./navigation";
-import { chatScreen, chatSelectionKey, libraryScreen as libraryRoute, libraryTarget, startedChat, rememberStartedChat, claimAutomaticChat, retryAutomaticChat, parentScreen, teamMapScreen, type BotScreen } from "./screen-navigation";
+import { chatScreen, chatSelectionKey, libraryScreen as libraryRoute, libraryTarget, startedChat, rememberStartedChat, claimAutomaticChat, retryAutomaticChat, parentScreen, teamMapScreen, hasNavigated, type BotScreen } from "./screen-navigation";
 import { Splash } from "./Splash";
 import { useStrings } from "./i18n";
 import { surfaceStrings } from "./i18n/surface";
@@ -34,7 +34,7 @@ import { TeamFileDialog } from "./teams/TeamFileDialog";
 import { TeamTabsRow, TeamTabSwitcher } from "./teams/TeamTabs";
 import { ResizeHandle, SlideOver } from "./ui/Columns";
 import { hasTouchScreen } from "./web";
-import { fitColumns, isTouchLayout } from "../shared/layout";
+import { fitColumns, isStacked, isTouchLayout } from "../shared/layout";
 import { confirmDialog, errorText, nativeTokens } from "./native";
 import { measureAnchor, MenuProvider, useMenu } from "./ui/Menu";
 import { useTooltipTheme } from "./ui/Tooltip";
@@ -69,17 +69,26 @@ interface BotsSurfaceProps extends Omit<PluginScreenProps, "openScreen"> {
 export function BotsSurface(props: BotsSurfaceProps) {
   const { colors } = props.theme;
   useTooltipTheme(colors);
+  // Narrow surfaces stack like phones; the width decides, so the first frame waits for it.
+  const [width, setWidth] = useState(0);
+  const stacked = isStacked(props.layout.compact, width);
+  const layout = useMemo(() => ({ ...props.layout, compact: stacked }), [props.layout, stacked]);
+  const ready = props.layout.compact || width > 0;
   return (
-    <MenuProvider colors={colors} compact={props.layout.compact}>
-      <AvatarTheme dark={nativeTokens(colors).dark}>
-        <BotsSurfaceContent {...props} />
-      </AvatarTheme>
-    </MenuProvider>
+    <View style={{ flex: 1, backgroundColor: colors.surface0 }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+      {ready ? (
+        <MenuProvider colors={colors} compact={stacked}>
+          <AvatarTheme dark={nativeTokens(colors).dark}>
+            <BotsSurfaceContent {...props} layout={layout} hostCompact={props.layout.compact} />
+          </AvatarTheme>
+        </MenuProvider>
+      ) : null}
+    </View>
   );
 }
 
 
-function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = "bots", openScreen }: BotsSurfaceProps) {
+function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = "bots", openScreen, hostCompact }: BotsSurfaceProps & { hostCompact: boolean }) {
   const { colors } = theme;
   const { settings, latest, commit } = useBotSettings();
   const toast = useToast();
@@ -95,6 +104,8 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   const importTeam = useRpc(importTeamRpc);
 
   const routed = layout.compact && !!openScreen;
+  /** Paseo's header can't lead up from here: it shows Close on wider surfaces, and a restored page has no Back history. */
+  const ownBack = routed && screen !== "bots" && (!hostCompact || !hasNavigated());
   const initialSelection = (): Selection | null => params.botId ? { botId: params.botId, chatId: params.chatId || startedChat(host.id, params.draftId), ...(params.prompt ? { prompt: params.prompt, title: params.chatTitle } : {}) } : null;
   const initialPanel = () => ({ open: screen === "bot-settings" || screen === "bot-section" || (!layout.compact && params.panel === "open"), section: botSectionTitle(params.section) ? params.section as SectionId : null });
   const [selection, setSelection] = useState<Selection | null>(initialSelection);
@@ -303,6 +314,15 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
 
   // ------------------------------------------------------------ actions
 
+  /** Paseo's header names the chat on phones; the pane's toolbar names the bot. */
+  const chatHeaderTitle = (next: Selection): string => {
+    const bot = allBots.find((entry) => entry.id === next.botId);
+    if (!next.chatId) return next.title || t("chat.newChat");
+    const chats = bot ? queryClient.getQueryData<PaseoAgent[]>(["paseo-bots", "chats", resolveHost(bot.hostId).key, bot.id]) ?? [] : [];
+    const chat = chats.find((entry) => entry.id === next.chatId);
+    return chat ? displayTitle(chat.title) : bot?.name || t("common.chat");
+  };
+
   /** Opens a chat, showing its bot in the list: expanded, and its team's tab open. */
   const select = (next: Selection, nextPanel = panel) => {
     const bot = allBots.find((entry) => entry.id === next.botId);
@@ -312,7 +332,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
     }
     if (openScreen) {
       void flush();
-      openScreen(chatScreen(next, bot?.name || t("common.chat"), layout.compact ? undefined : nextPanel));
+      openScreen(chatScreen(next, layout.compact ? chatHeaderTitle(next) : bot?.name || t("common.chat"), layout.compact ? undefined : nextPanel));
       return;
     }
     setSelection(next);
@@ -438,7 +458,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       entries: botMenuEntries({
         bot,
         onOpenInPaseo: openWorkspace && workspaceId && botHost.online ? () => openWorkspace({ workspaceId, serverId: botHost.key }) : undefined,
-        onOpenSettings: () => openPanel(bot, "identity"),
+        onOpenSettings: () => openPanel(bot, layout.compact ? null : "identity"),
         onTogglePin: () => void updateBot(bot.id, { pinned: !bot.pinned }),
         inSidebar: listUi.sidebarBots.includes(bot.id),
         onToggleSidebar: () => toggleSidebar(bot.id),
@@ -622,7 +642,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       layout={layout}
       keyboardOpen={keyboardHeight > 0}
       typeVersion={typeVersion}
-      onBack={layout.compact && !routed ? () => setSelection(null) : undefined}
+      onBack={ownBack ? () => openScreen!({ screenId: "bots" }) : layout.compact && !routed ? () => setSelection(null) : undefined}
       onBotMenu={(anchor) => (anchor ? openBotMenu(selectedBot, anchor, "kebab") : openBotMenuFromPane(selectedBot))}
       onTogglePanel={() => routed ? openPanel(selectedBot, null) : setPanel({ open: !panel.open, section: panel.section })}
       onStarted={(chatId) => {
@@ -727,7 +747,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
     >
       {routed ? (
         <View ref={paneRef} collapsable={false} style={{ flex: 1 }}>
-          {screen !== "bots" ? <MobileNavigation colors={colors} screen={screen} params={params} openScreen={openScreen!} /> : null}
+          {ownBack && !(selection && screen === "bot-chat") ? <MobileNavigation colors={colors} screen={screen} params={params} openScreen={openScreen!} /> : null}
           {libraryScreen ?? settingsPanel ?? (selection || teamMap ? pane : (
             <>
               {tabProps ? <TeamTabSwitcher {...tabProps} /> : null}
@@ -856,7 +876,10 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   );
 }
 
-/** Always available, including when a phone restores a detail page with no Back history. */
+/**
+ * The way up when Paseo's header has none: its close button on wider surfaces, or a
+ * page the app restored at launch without Back history. One level, like Paseo's Back.
+ */
 function MobileNavigation({ colors, screen, params, openScreen }: {
   colors: Colors;
   screen: BotScreen;
@@ -864,22 +887,19 @@ function MobileNavigation({ colors, screen, params, openScreen }: {
   openScreen(input: PluginOpenScreenInput): void;
 }) {
   const t = useStrings(surfaceStrings);
-  const parent = parentScreen(screen, params);
-  const link = (label: string, target: PluginOpenScreenInput) => (
-    <Pressable
-      accessibilityRole="button"
-      accessibilityLabel={t("surface.backTo", { label: label.toLowerCase() })}
-      onPress={() => openScreen(target)}
-      style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 6, borderRadius: 8, backgroundColor: pressed ? colors.surface1 : "transparent" })}
-    >
-      <Icon name="ChevronLeft" size={16} color={colors.foregroundMuted} />
-      <Text style={{ color: colors.foregroundMuted, fontSize: ui(14) }}>{label}</Text>
-    </Pressable>
-  );
+  const parent = parentScreen(screen, params) ?? { label: t("common.bots"), target: { screenId: "bots" } };
+  const label = parent.target.screenId === "bots" ? t("common.bots") : parent.label;
   return (
-    <View style={{ flexDirection: "row", alignItems: "center", paddingHorizontal: 4, backgroundColor: colors.surface0 }}>
-      {link(t("common.bots"), { screenId: "bots" })}
-      {parent && parent.target.screenId !== "bots" ? link(parent.label, parent.target) : null}
+    <View style={{ height: 44, flexDirection: "row", alignItems: "center", paddingHorizontal: 4, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.surface0 }}>
+      <Pressable
+        accessibilityRole="button"
+        accessibilityLabel={t("surface.backTo", { label: label.toLowerCase() })}
+        onPress={() => openScreen(parent.target)}
+        style={({ pressed }) => ({ minHeight: 44, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", gap: 8, borderRadius: 8, backgroundColor: pressed ? colors.surface1 : "transparent" })}
+      >
+        <Icon name="ArrowLeft" size={20} color={colors.foregroundMuted} />
+        <Text numberOfLines={1} style={{ color: colors.foreground, fontSize: ui(14) }}>{label}</Text>
+      </Pressable>
     </View>
   );
 }

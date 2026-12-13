@@ -93,6 +93,7 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
         hostHeader={hostHeader}
         title={title}
         subtitle={bot.name}
+        avatar={bot.avatar}
         hostBadge={host.isLocal ? null : host.label}
         compact={layout.compact}
         panelOpen={panelOpen}
@@ -135,6 +136,8 @@ interface HeaderProps {
   compact: boolean;
   panelOpen: boolean;
   hostHeader?: boolean;
+  /** The bot's picture for the phone toolbar, where Paseo's header already names the chat. */
+  avatar?: Bot["avatar"];
   onBack?(): void;
   onMenu(anchor: LayoutRectangle | null): void;
   onTogglePanel(): void;
@@ -147,12 +150,40 @@ interface HeaderProps {
 // 36 high on desktop with the title (weight 300) and project name inline; 56 on phones
 // with the title (weight 400) over a 12pt subtitle row. Icon buttons are 26 (desktop) or
 // 32 (phones) with 16pt glyphs; the back arrow is Paseo's BackHeader (ArrowLeft 20, 44pt box).
-function Header({ colors, title, subtitle, hostBadge, compact, panelOpen, onBack, onMenu, onTogglePanel, onFind, onBookmarks, hostHeader }: HeaderProps) {
+function Header({ colors, title, subtitle, hostBadge, compact, panelOpen, onBack, onMenu, onTogglePanel, onFind, onBookmarks, hostHeader, avatar }: HeaderProps) {
   const t = useStrings(surfaceStrings);
   const tokens = nativeTokens(colors);
   const menuButton = useRef<View>(null);
   const openMenu = () => void measureAnchor(menuButton).then(onMenu);
   const separator = <Text style={{ fontSize: ui(12), color: tokens.foregroundExtraMuted }}> · </Text>;
+  if (compact && hostHeader) {
+    // Paseo's header above names the chat and leads back; this toolbar is the bot and its actions,
+    // with Paseo's 44pt touch targets. The bot opens its settings, like a contact in a messenger.
+    return (
+      <View style={{ height: 48, flexDirection: "row", alignItems: "center", gap: 2, paddingLeft: onBack ? 4 : 8, paddingRight: 4, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.surface0 }}>
+        {onBack ? <HeaderButton colors={colors} compact touch icon="ArrowLeft" label={t("chat.backToBots")} onPress={onBack} /> : null}
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel={t("chat.showSettings")}
+          onPress={onTogglePanel}
+          style={({ pressed }) => ({ flexShrink: 1, minHeight: 44, flexDirection: "row", alignItems: "center", gap: 10, paddingHorizontal: 8, borderRadius: 8, backgroundColor: pressed ? tokens.interactionHighlight : "transparent" })}
+        >
+          {avatar ? <Avatar avatar={avatar} size={26} /> : null}
+          <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: ui(15), fontWeight: "500", color: colors.foreground }}>
+            {subtitle}
+            {hostBadge ? <Text style={{ fontWeight: "400", color: colors.foregroundMuted }}>{` · ${hostBadge}`}</Text> : null}
+          </Text>
+          <Icon name="ChevronRight" size={16} color={colors.foregroundMuted} />
+        </Pressable>
+        <View style={{ flex: 1 }} />
+        {onFind ? <HeaderButton colors={colors} compact touch icon="Search" label={t("chat.find")} onPress={onFind} /> : null}
+        <HeaderButton colors={colors} compact touch icon="Bookmark" label={t("chat.saved")} onPress={onBookmarks} />
+        <View ref={menuButton} collapsable={false}>
+          <HeaderButton colors={colors} compact touch icon="Ellipsis" label={t("chat.botActions")} onPress={openMenu} />
+        </View>
+      </View>
+    );
+  }
   return (
     <View style={{ height: compact ? (hostHeader ? 44 : 56) : 36, flexDirection: "row", alignItems: "center", gap: compact ? 4 : 8, paddingHorizontal: compact ? (hostHeader ? 12 : 4) : 12, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.surface0 }}>
       {onBack && !hostHeader ? (

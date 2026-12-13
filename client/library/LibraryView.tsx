@@ -270,6 +270,7 @@ export function LibraryView({ colors, layout, values, commit, target, onTarget: 
       onAddSkill={openSkillMenu}
       onAddServer={openServerMenu}
       touch={compact || layout.platform !== "web"}
+      grouped={compact}
       onBack={compact ? undefined : onBack}
       bottomInset={bottomInset}
     />
