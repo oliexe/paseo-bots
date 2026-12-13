@@ -30,30 +30,18 @@ const floater = (bot, size, x, y, rotate) => `<div class="floater" style="left:$
 
 // ---------------------------------------------------------------- icon
 
-const ROBOT = [
-  "       AA       ",
-  "       AA       ",
-  "        W       ",
-  "   WWWWWWWWWW   ",
-  "  WWWWWWWWWWWW  ",
-  " SWWWWWWWWWWWWS ",
-  " SWWEEWWWWEEWWS ",
-  " SWWEEWWWWEEWWS ",
-  " SWWWWWWWWWWWWS ",
-  "  WCWWMWWMWWCW  ",
-  "  WWWWWMMWWWWW  ",
-  "  WWWWWWWWWWWW  ",
-  "   WWWWWWWWWW   ",
-];
-function robot(cell) {
-  const palette = { W: TEXT, E: BG, M: BG, C: `rgb(${ACCENT.coral})`, A: `rgb(${ACCENT.green})`, S: "#5a605e" };
-  const rects = [];
-  ROBOT.forEach((row, y) => [...row].forEach((key, x) => {
-    if (palette[key]) rects.push(`<rect x="${x}" y="${y}" width="1.02" height="1.02" fill="${palette[key]}"/>`);
-  }));
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 16 13" width="${16 * cell}" height="${13 * cell}" shape-rendering="crispEdges">${rects.join("")}</svg>`;
+/** A chat bubble with a face on a slate squircle; ids are per size so several can share a page. */
+function iconSvg(size) {
+  const id = `i${size}`;
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="${size}" height="${size}">
+    <defs><linearGradient id="${id}s" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#55657a"/><stop offset="1" stop-color="#2a333f"/></linearGradient>
+    <linearGradient id="${id}h" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".18"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
+    <rect width="512" height="512" rx="116" fill="url(#${id}s)"/><rect width="512" height="512" rx="116" fill="url(#${id}h)"/>
+    <rect x="1.5" y="1.5" width="509" height="509" rx="115" fill="none" stroke="#fff" stroke-opacity=".14" stroke-width="3"/>
+    <path d="M136 150h240a56 56 0 0 1 56 56v104a56 56 0 0 1-56 56H236l-72 56v-56h-28a56 56 0 0 1-56-56V206a56 56 0 0 1 56-56z" fill="#f4f6f5"/>
+    <rect x="186" y="214" width="34" height="70" rx="17" fill="rgb(${ACCENT.green})"/><rect x="292" y="214" width="34" height="70" rx="17" fill="rgb(${ACCENT.green})"/></svg>`;
 }
-const iconTile = (size) => `<span class="tile" style="width:${size}px;height:${size}px;border-radius:${Math.round(size * 0.24)}px">${robot(Math.round(size / 22))}</span>`;
+const iconTile = (size) => `<span class="tile" style="width:${size}px;height:${size}px">${iconSvg(size)}</span>`;
 
 // ---------------------------------------------------------------- shell
 
@@ -71,8 +59,7 @@ const CSS = `
   .cross::before, .cross::after { content: ""; position: absolute; background: rgba(255,255,255,0.3); }
   .cross::before { left: 8px; top: 0; width: 1px; height: 17px; } .cross::after { top: 8px; left: 0; height: 1px; width: 17px; }
   .brand { position: absolute; left: 120px; top: 46px; display: flex; align-items: center; gap: 16px; font: 600 32px/1 "Plus Jakarta Sans", sans-serif; letter-spacing: -0.4px; }
-  .tile { display: inline-flex; align-items: center; justify-content: center; background: ${SURFACE}; border: 1px solid rgba(255,255,255,0.14); flex: none; }
-  .tile svg { margin-top: 6%; }
+  .tile { display: inline-flex; flex: none; }
   .label { display: flex; align-items: center; gap: 18px; font: 500 26px/1 "Geist Mono", "PingFang SC", monospace; letter-spacing: 0.14em; text-transform: uppercase; }
   .label span { width: 2px; height: 28px; background: rgba(255,255,255,0.2); }
   .label em { font: 400 28px/1 Geist, "PingFang SC", sans-serif; letter-spacing: 0; text-transform: none; font-style: normal; color: ${MUTED}; }
@@ -330,7 +317,7 @@ const FRAMES = {
 
 const ICON = () => `<!doctype html><html><head><meta charset="utf-8"><style>${CSS}
   html, body { width: 512px; height: 512px; background: transparent; }
-  .tile { position: absolute; left: 16px; top: 16px; border-color: rgba(255,255,255,0.16); }</style></head>
+  .tile { position: absolute; left: 16px; top: 16px; }</style></head>
   <body>${iconTile(480)}</body></html>`;
 
 // ---------------------------------------------------------------- render
