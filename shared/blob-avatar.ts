@@ -121,30 +121,136 @@ function tilt(layers: AvatarLayer[], degrees: number): AvatarLayer[] {
 
 const EYE_WHITE = "#fff9f0";
 
-/** A blob for `seed`; `paletteIndex` pins its colour (out-of-range values wrap). */
-export function blobAvatar(seed: string, paletteIndex: number | null = null): { layers: AvatarLayer[] } {
-  const next = rng(`${seed}:blob`);
-  const automatic = Math.floor(next() * VIVID.length);
-  const index = paletteIndex !== null && Number.isSafeInteger(paletteIndex) ? ((paletteIndex % VIVID.length) + VIVID.length) % VIVID.length : automatic;
-  const tone = tones(index);
-  const shape = BLOB_SHAPES[Math.floor(next() * BLOB_SHAPES.length)]!;
-  const eyes = (["ovals", "ovals", "dashes", "dots"] as const)[Math.floor(next() * 4)]!;
-  const { parts, face, span } = silhouette(shape, 7, 6, 86, 86);
+/** Volume: a darker base under the body, the body nudged up and in, then a soft sheen. */
+function volume(parts: readonly Part[], tone: Tones): AvatarLayer[] {
   const layers: AvatarLayer[] = [];
-  // Volume: a darker base under the body, the body nudged up and in, then a soft sheen.
   for (const part of parts) layers.push(fromPart(part, tone.deep, 0, 2.5));
   for (const part of parts) layers.push(fromPart(part, tone.shade));
   for (const part of parts) layers.push(fromPart(part, tone.body, -0.5, -2.5, 2.5));
   for (const part of parts) layers.push(fromPart(part, tone.light, -2, -5, 8, 0.4));
-  const [fx, fy] = face;
+  return layers;
+}
+
+/** The little glint near the top left of a body. */
+function glint(fx: number, fy: number, span: number, tone: Tones): AvatarLayer[] {
   const sx = fx - span * 0.3;
   const sy = fy - span * 0.3;
-  layers.push(layer(sx, sy, 10, 5.4, 2.7, tone.shine, -30, 0.9), layer(sx + 11.8, sy - 1.8, 3.6, 3.6, 1.8, tone.shine, 0, 0.85));
-  for (const side of [-1, 1]) {
-    const ex = fx + side * span * 0.15;
-    if (eyes === "ovals") layers.push(layer(ex - 4, fy - 8, 8, 12.5, 4, EYE_WHITE));
-    else if (eyes === "dashes") layers.push(layer(ex - 5, fy - 2, 10, 3.8, 1.9, EYE_WHITE));
-    else layers.push(layer(ex - 3.4, fy - 4.4, 6.8, 6.8, 3.4, tone.ink));
-  }
+  return [layer(sx, sy, 10, 5.4, 2.7, tone.shine, -30, 0.9), layer(sx + 11.8, sy - 1.8, 3.6, 3.6, 1.8, tone.shine, 0, 0.85)];
+}
+
+type Eyes = "ovals" | "dashes" | "dots";
+function eyePair(fx: number, fy: number, gap: number, eyes: Eyes, tone: Tones): AvatarLayer[] {
+  return [-1, 1].map((side) => {
+    const ex = fx + side * gap;
+    if (eyes === "ovals") return layer(ex - 4, fy - 8, 8, 12.5, 4, EYE_WHITE);
+    if (eyes === "dashes") return layer(ex - 5, fy - 2, 10, 3.8, 1.9, EYE_WHITE);
+    return layer(ex - 3.4, fy - 4.4, 6.8, 6.8, 3.4, tone.ink);
+  });
+}
+
+/** A seeded random source and the colour for one style of avatar. */
+function start(seed: string, salt: string, paletteIndex: number | null): { next: () => number; tone: Tones } {
+  const next = rng(`${seed}:${salt}`);
+  const automatic = Math.floor(next() * VIVID.length);
+  const index = paletteIndex !== null && Number.isSafeInteger(paletteIndex) ? ((paletteIndex % VIVID.length) + VIVID.length) % VIVID.length : automatic;
+  return { next, tone: tones(index) };
+}
+const choose = <T,>(next: () => number, items: readonly T[]): T => items[Math.floor(next() * items.length)]!;
+
+/** A blob for `seed`; `paletteIndex` pins its colour (out-of-range values wrap). */
+export function blobAvatar(seed: string, paletteIndex: number | null = null): { layers: AvatarLayer[] } {
+  const { next, tone } = start(seed, "blob", paletteIndex);
+  const shape = BLOB_SHAPES[Math.floor(next() * BLOB_SHAPES.length)]!;
+  const eyes = (["ovals", "ovals", "dashes", "dots"] as const)[Math.floor(next() * 4)]!;
+  const { parts, face, span } = silhouette(shape, 7, 6, 86, 86);
+  const [fx, fy] = face;
+  const layers = [...volume(parts, tone), ...glint(fx, fy, span, tone), ...eyePair(fx, fy, span * 0.15, eyes, tone)];
   return { layers: tilt(layers, Math.floor(next() * 13) - 6) };
 }
+
+const LEAF = "#4cc95f";
+const STEM = "#2f8a3e";
+
+/** A blob with a leaf sprout or a little antenna on top. */
+export function sproutAvatar(seed: string, paletteIndex: number | null = null): { layers: AvatarLayer[] } {
+  const { next, tone } = start(seed, "sprout", paletteIndex);
+  const shape = choose(next, ["circle", "squircle", "pebble", "cloud", "capsule"] as const);
+  const eyes = choose(next, ["ovals", "ovals", "dots"] as const);
+  const { parts, face, span } = silhouette(shape, 11, 22, 78, 74);
+  const top = shape === "cloud" ? 25 : shape === "pebble" ? 31 : 23;
+  const [fx, fy] = face;
+  const extra: AvatarLayer[] = choose(next, ["leaf", "antenna"] as const) === "leaf"
+    ? [layer(fx - 1.4, top - 14, 2.8, 16, 1.4, STEM), layer(fx - 15, top - 18, 15, 8, 4, LEAF, -28), layer(fx, top - 21, 15, 8, 4, LEAF, 28)]
+    : [layer(fx - 1.4, top - 15, 2.8, 17, 1.4, tone.deep), layer(fx - 6, top - 22, 12, 12, 6, tone.light), layer(fx - 3, top - 20, 4, 4, 2, EYE_WHITE, 0, 0.8)];
+  const layers = [...extra, ...volume(parts, tone), ...glint(fx, fy, span, tone), ...eyePair(fx, fy, span * 0.15, eyes, tone)];
+  return { layers: tilt(layers, Math.floor(next() * 9) - 4) };
+}
+
+/** A bevelled blob, like a cut stone. */
+export function gemAvatar(seed: string, paletteIndex: number | null = null): { layers: AvatarLayer[] } {
+  const { next, tone } = start(seed, "gem", paletteIndex);
+  const shape = choose(next, ["diamond", "squircle", "circle", "pebble"] as const);
+  const eyes = choose(next, ["dots", "ovals"] as const);
+  const { parts, face, span } = silhouette(shape, 8, 8, 84, 84);
+  const layers: AvatarLayer[] = [...volume(parts, tone)];
+  // Two bevels: a light ring, then a flat table of body colour.
+  for (const part of parts) layers.push(fromPart(part, tone.light, 0, -1.5, 9, 0.75));
+  for (const part of parts) layers.push(fromPart(part, tone.body, 0, -0.5, 15));
+  const [fx, fy] = face;
+  layers.push(...glint(fx, fy, span, tone), ...eyePair(fx, fy, span * 0.14, eyes, tone));
+  return { layers: tilt(layers, Math.floor(next() * 9) - 4) };
+}
+
+/** A glossy slime on a little puddle. */
+export function jellyAvatar(seed: string, paletteIndex: number | null = null): { layers: AvatarLayer[] } {
+  const { next, tone } = start(seed, "jelly", paletteIndex);
+  const wide = next() < 0.5;
+  const [x, w] = wide ? [12, 76] : [18, 64];
+  const layers: AvatarLayer[] = [layer(6, 78, 88, 14, 7, tone.deep, 0, 0.9), layer(8, 76, 84, 12, 6, tone.shade)];
+  const top = choose(next, [10, 16, 22] as const);
+  const parts: Part[] = [[x, top, w, 86 - top, w / 2], [x - 6, 50, w + 12, 36, 18]];
+  layers.push(...volume(parts, tone));
+  for (const dx of wide ? [-26, 22] : [-20, 18]) layers.push(layer(50 + dx - 4.5, 80, 9, 9, 4.5, tone.body));
+  layers.push(layer(x + 8, top + 10, 7, 22, 3.5, tone.shine, 18, 0.75), layer(x + 7, top + 36, 4, 4, 2, tone.shine, 0, 0.7));
+  layers.push(...eyePair(50, 52, wide ? 12 : 10, choose(next, ["ovals", "ovals", "dashes"] as const), tone));
+  return { layers: tilt(layers, Math.floor(next() * 7) - 3) };
+}
+
+const GLOWS = ["#7cf5d6", "#9fe8ff", "#ffe27a", "#ffffff"] as const;
+
+/** A blob with a dark robot visor and glowing eyes. */
+export function visorAvatar(seed: string, paletteIndex: number | null = null): { layers: AvatarLayer[] } {
+  const { next, tone } = start(seed, "visor", paletteIndex);
+  const shape = choose(next, ["squircle", "circle", "pebble", "capsule", "ghost"] as const);
+  const glow = choose(next, GLOWS);
+  const eyes = choose(next, ["dots", "bars", "line"] as const);
+  const { parts, face, span } = silhouette(shape, 7, 6, 86, 86);
+  const [fx, fy] = face;
+  const width = Math.min(span * 0.72, 56);
+  const layers: AvatarLayer[] = [...volume(parts, tone), ...glint(fx, fy - 6, span, tone)];
+  layers.push(layer(fx - width / 2, fy - 10, width, 20, 10, tone.ink, 0, 0.92), layer(fx - width / 2 + 5, fy - 8, width * 0.4, 3.5, 1.75, EYE_WHITE, 0, 0.16));
+  if (eyes === "line") layers.push(layer(fx - width * 0.32, fy - 1.8, width * 0.64, 3.6, 1.8, glow));
+  else for (const side of [-1, 1]) {
+    const ex = fx + side * width * 0.22;
+    layers.push(eyes === "dots" ? layer(ex - 3.5, fy - 3.5, 7, 7, 3.5, glow) : layer(ex - 2.5, fy - 5, 5, 10, 2.5, glow));
+  }
+  return { layers: tilt(layers, Math.floor(next() * 9) - 4) };
+}
+
+/** A blob with a lighter face patch and small dark eyes. */
+export function patchAvatar(seed: string, paletteIndex: number | null = null): { layers: AvatarLayer[] } {
+  const { next, tone } = start(seed, "patch", paletteIndex);
+  const shape = choose(next, ["circle", "squircle", "pebble", "capsule", "ghost", "cloud"] as const);
+  const { parts, face, span } = silhouette(shape, 7, 6, 86, 86);
+  const [fx, fy] = face;
+  const pw = Math.min(span * 0.6, 48);
+  const ph = pw * 0.78;
+  const layers: AvatarLayer[] = [...volume(parts, tone), layer(fx - pw / 2, fy - ph * 0.42, pw, ph, ph / 2, tone.shine, 0, 0.95), ...glint(fx, fy - 4, span, tone)];
+  layers.push(...eyePair(fx, fy, pw * 0.2, "dots", tone));
+  if (next() < 0.5) layers.push(layer(fx - 2.5, fy + 7, 5, 3, 1.5, tone.ink));
+  return { layers: tilt(layers, Math.floor(next() * 11) - 5) };
+}
+
+/** The frameless styles, each drawn by its function. */
+export const FRAMELESS = { blob: blobAvatar, sprout: sproutAvatar, gem: gemAvatar, jelly: jellyAvatar, visor: visorAvatar, patch: patchAvatar } as const;
+export type FramelessStyle = keyof typeof FRAMELESS;

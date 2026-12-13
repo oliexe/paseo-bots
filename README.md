@@ -20,7 +20,7 @@ Personal bots for [Paseo](https://paseo.sh). Give each bot instructions, a model
 | **Paseo tools** | Bots can start other agents, open workspaces, set up schedules and use the browser. |
 | **Interactive chat** | Review editable drafts, answer forms, select options and confirm actions in the conversation. Completed tool steps collapse together; search results have source cards. |
 | **Conversations** | Threads beneath each bot, pinned chats, saved messages, search and device-local reply drafts. Handoff cards link to another bot's conversation. |
-| **Avatars** | Built-in blob, pixel, modern and orbital generators with a seed and palette, plus custom image uploads. New bots start as blobs. No image service or API key is needed. |
+| **Avatars** | Built-in Blob, Sprout, Gem, Jelly, Visor, Patch, Pixel, Modern and Orbital generators with a seed and palette, plus custom image uploads. New bots start as blobs. No image service or API key is needed. |
 | **Quick access** | A Bots entry in Paseo's sidebar, plus a row with avatar and status for each bot you pin there. Search and pin bots inside Bots, and manage routines from Bot list options. |
 | **Notifications** | A Paseo notification when a reply finishes in a chat you aren't reading, per bot: for chats, for chats and routines, or off. Opening a chat clears its dot. |
 | **Generative UI** | ```` ```ui ```` cards from the [genui](https://github.com/anh-chu/paseo-plugin-genui) plugin render in bot chats, and their buttons reply to the bot. |
@@ -135,7 +135,7 @@ For follow-up work, call `ask_bot` with the same target bot and the earlier `cha
 
 ### Avatars and defaults
 
-Open **Identity → Picture**, choose **Blob**, **Pixel**, **Modern** or **Orbital**, then adjust the palette and seed, and for every style but Blob the frame shape. New bots start as blobs; bots made before blobs keep their pixel face until you pick another style. These built-in generators work without an image service or API key. Desktop and web clients can upload a picture; every client can use an image URL.
+Open **Identity → Picture** and choose a style: **Blob**, **Sprout** (a sprout or antenna on top), **Gem** (bevelled), **Jelly** (a slime on a puddle), **Visor** (a robot visor), **Patch** (a light face patch), **Pixel**, **Modern** or **Orbital**. Then adjust the palette and seed; Pixel, Modern and Orbital also have a frame shape. New bots start as blobs; bots made before blobs keep their pixel face until you pick another style. These built-in generators work without an image service or API key. Desktop and web clients can upload a picture; every client can use an image URL.
 
 In **New bot**, press **Configure** beside **Defaults for new bots** to set the provider, model and permissions inline. **Manage** under **Your presets** lets you delete saved presets without changing bots created from them. Shared apps, skills and MCP servers remain under **Skills & Tools**. Controls use Paseo's UI and appearance settings.
 

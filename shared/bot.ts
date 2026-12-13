@@ -35,7 +35,7 @@ const BotAvatarSchema = z.object({
   /** Seed for the generated robot face. */
   seed: z.string(),
   /** Missing on older bots, which keep their original pixel-art face. */
-  style: z.enum(["blob", "pixel", "modern", "orbital"]).optional(),
+  style: z.enum(["blob", "sprout", "gem", "jelly", "visor", "patch", "pixel", "modern", "orbital"]).optional(),
   /** Palette override for the generated face; null lets the seed pick. */
   palette: z.number().int().nullable().default(null),
   shape: z.enum(["circle", "rounded", "square"]).default("circle"),

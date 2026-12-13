@@ -1,9 +1,14 @@
 import { darkBackground, PALETTES, rng } from "./pixel";
 
-export const AVATAR_STYLES = ["blob", "pixel", "modern", "orbital"] as const;
+export const AVATAR_STYLES = ["blob", "sprout", "gem", "jelly", "visor", "patch", "pixel", "modern", "orbital"] as const;
 export type AvatarStyle = typeof AVATAR_STYLES[number];
 export const AVATAR_STYLE_OPTIONS: readonly { value: AvatarStyle; label: string; description: string }[] = [
   { value: "blob", label: "Blob", description: "A soft, colourful character" },
+  { value: "sprout", label: "Sprout", description: "A blob with a sprout or antenna on top" },
+  { value: "gem", label: "Gem", description: "A bevelled blob, like a cut stone" },
+  { value: "jelly", label: "Jelly", description: "A glossy slime on a little puddle" },
+  { value: "visor", label: "Visor", description: "A blob with a robot visor and glowing eyes" },
+  { value: "patch", label: "Patch", description: "A blob with a light face patch" },
   { value: "pixel", label: "Pixel", description: "A little pixel-art character" },
   { value: "modern", label: "Modern", description: "A smooth, expressive companion" },
   { value: "orbital", label: "Orbital", description: "A geometric mark in your colours" },
@@ -11,7 +16,7 @@ export const AVATAR_STYLE_OPTIONS: readonly { value: AvatarStyle; label: string;
 
 /** Keep legacy avatars pixel-based until their owner chooses another style. New bots start as blobs. */
 export function avatarStyle(value?: string): AvatarStyle {
-  return value === "blob" || value === "modern" || value === "orbital" ? value : "pixel";
+  return (AVATAR_STYLES as readonly string[]).includes(value ?? "") ? value as AvatarStyle : "pixel";
 }
 
 export interface AvatarLayer {

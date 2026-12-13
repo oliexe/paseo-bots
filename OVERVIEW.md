@@ -10,7 +10,7 @@ Personal bots for Paseo. Each bot has its own standing instructions, provider an
 - Connected apps: Gmail, Slack, Notion and other apps from Composio's catalog, with several named accounts per app and per-bot limits on which tools a bot may use.
 - Paseo tools: bots can start other agents, open workspaces and terminals, set up schedules and use the browser.
 - Interactive chat: editable drafts, confirmation cards, choices and forms return answers to the original chat. Completed tool steps collapse together, search results show source cards, and handoff cards show another bot's progress with a link to its conversation. Quote messages into a reply or save them for later.
-- Avatars: new bots get a colourful blob; you can switch to the built-in pixel, modern or orbital generator and customize its seed, palette and shape, use an image URL, or upload a picture on web clients. No image service or API key is needed.
+- Avatars: new bots get a colourful blob; you can switch to the built-in Sprout, Gem, Jelly, Visor, Patch, Pixel, Modern or Orbital generator and customize its seed and palette, use an image URL, or upload a picture on web clients. No image service or API key is needed.
 - Chats: rename chats, pin them, and get a Paseo notification when a reply finishes in a chat you aren't reading (per bot: chats, chats and routines, or off). Chats live in a background workspace by default, or in a visible one Paseo lists too.
 - Generative UI: UI cards from the genui plugin render in bot chats.
 - Languages: the UI follows Paseo's app language, with Simplified Chinese included.

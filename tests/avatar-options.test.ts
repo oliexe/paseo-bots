@@ -3,7 +3,7 @@ import { AVATAR_STYLE_OPTIONS, avatarStyle, smoothAvatar } from "../shared/avata
 import { botSettings } from "../shared/bot";
 import { PALETTE_COUNT, luminance } from "../shared/pixel";
 import { makeBot } from "./helpers";
-import { blobAvatar, BLOB_PALETTE_COUNT } from "../shared/blob-avatar";
+import { blobAvatar, BLOB_PALETTE_COUNT, FRAMELESS } from "../shared/blob-avatar";
 import { newBot } from "../shared/templates";
 
 describe("avatar styles", () => {
@@ -69,12 +69,16 @@ describe("blob avatars", () => {
     expect(blobAvatar("bot", 3)).not.toEqual(blobAvatar("bot", 4));
   });
 
-  it("draws stable, varied blobs that stay inside the frame", () => {
-    expect(blobAvatar("inbox")).toEqual(blobAvatar("inbox"));
-    const identities = new Set(Array.from({ length: 60 }, (_, index) => JSON.stringify(blobAvatar(String(index)))));
+  it("draws stable, varied pictures in every blob style that stay inside the frame", () => {
+    for (const [style, draw] of Object.entries(FRAMELESS)) {
+    expect(AVATAR_STYLE_OPTIONS.some((option) => option.value === style)).toBe(true);
+    expect(draw("inbox")).toEqual(draw("inbox"));
+    expect(draw("inbox", 3)).not.toEqual(draw("inbox", 4));
+    expect(draw("bot", PALETTE_COUNT + 2)).toEqual(draw("bot", 2));
+    const identities = new Set(Array.from({ length: 60 }, (_, index) => JSON.stringify(draw(String(index)))));
     expect(identities.size).toBeGreaterThan(50);
     for (let seed = 0; seed < 200; seed++) {
-      for (const layer of blobAvatar(String(seed)).layers) {
+      for (const layer of draw(String(seed)).layers) {
         const cx = layer.x + layer.width / 2;
         const cy = layer.y + layer.height / 2;
         // The exact half-extents of a rotated rounded rectangle.
@@ -91,5 +95,11 @@ describe("blob avatars", () => {
         expect(layer.color).toMatch(/^#[\da-f]{6}$/i);
       }
     }
+    }
+  });
+
+  it("keeps each style's drawing distinct for the same seed", () => {
+    const drawings = Object.values(FRAMELESS).map((draw) => JSON.stringify(draw("same-seed")));
+    expect(new Set(drawings).size).toBe(drawings.length);
   });
 });

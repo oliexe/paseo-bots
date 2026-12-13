@@ -2,7 +2,7 @@ import { createContext, useContext, useMemo, useState, type ReactNode } from "re
 import { Image, Platform, View } from "react-native";
 import { pixelAvatar, SPRITE_SIZE } from "../shared/avatar";
 import { avatarStyle, smoothAvatar, type AvatarLayer, type AvatarStyle } from "../shared/avatar-options";
-import { blobAvatar } from "../shared/blob-avatar";
+import { FRAMELESS } from "../shared/blob-avatar";
 import type { BotAvatar, BotGroup } from "../shared/bot";
 import { teamLogoOf } from "../shared/groups";
 import type { PixelRun } from "../shared/pixel";
@@ -42,8 +42,8 @@ export function Avatar({ avatar, size, dark: darkProp }: AvatarProps) {
 function GeneratedAvatar({ seed, palette, style, dark, size, radius }: { seed: string; palette: number | null; style: AvatarStyle; dark: boolean; size: number; radius: number }) {
   const sprite = useMemo(() => style === "pixel" ? pixelAvatar(seed, palette, { dark }) : null, [seed, palette, dark, style]);
   const smooth = useMemo(() => style === "modern" || style === "orbital" ? smoothAvatar(seed, style, palette, dark) : null, [seed, palette, dark, style]);
-  const blob = useMemo(() => style === "blob" ? blobAvatar(seed, palette) : null, [seed, palette, style]);
-  // A blob is its own silhouette: no backdrop, and nothing clipped to the frame.
+  const blob = useMemo(() => style in FRAMELESS ? FRAMELESS[style as keyof typeof FRAMELESS](seed, palette) : null, [seed, palette, style]);
+  // Blob styles are their own silhouette: no backdrop, and nothing clipped to the frame.
   if (blob) return <LayerDrawing layers={blob.layers} size={size} />;
   if (smooth) return <LayerDrawing layers={smooth.layers} size={size} frame={{ radius, background: smooth.background }} />;
   if (!sprite) return null;

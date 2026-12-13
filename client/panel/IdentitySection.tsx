@@ -2,6 +2,7 @@ import { Modal, SettingsAction, SettingsCard, SettingsInput, SettingsRow, Settin
 import { useEffect, useRef, useState } from "react";
 import { randomSeed } from "../../shared/avatar";
 import { avatarStyle, AVATAR_STYLE_OPTIONS } from "../../shared/avatar-options";
+import { FRAMELESS } from "../../shared/blob-avatar";
 import type { Bot, BotAvatar, BotVoice } from "../../shared/bot";
 import { Avatar } from "../Avatar";
 import type { PanelProps } from "./BotPanel";
@@ -112,7 +113,7 @@ function AvatarEditor({ colors, bot, setAvatar, onClose }: { colors: PanelProps[
             <ColourRow colors={colors} value={bot.avatar.palette} onChange={(palette) => setAvatar({ palette })} />
             <AvatarSeed seed={bot.avatar.seed} onChange={(seed) => setAvatar({ seed })} />
           </> : null}
-          {bot.avatar.imageUrl || avatarStyle(bot.avatar.style) !== "blob" ? <SettingsSelect
+          {bot.avatar.imageUrl || !(avatarStyle(bot.avatar.style) in FRAMELESS) ? <SettingsSelect
             label={t("identity.shape")}
             value={bot.avatar.shape}
             options={[
