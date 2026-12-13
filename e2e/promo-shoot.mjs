@@ -244,6 +244,18 @@ const scenes = {
     await page.mouse.move(5, 900);
     await shot("cut-library", { x: 322, y: 125, width: 828, height: 736 });
   },
+  /** The Composio app catalog, from the Skills & Tools library. */
+  async apps() {
+    await page.setViewportSize({ width: 1250, height: 940 });
+    await openBots();
+    await press(button("Skills & Tools"), { wait: 2500 });
+    await press(text("Connected apps"), { wait: 3000 });
+    await page.mouse.click(614, 499);
+    await page.waitForTimeout(10000);
+    await page.mouse.move(5, 900);
+    // The catalog only: the Gmail page and the account label show the signed-in addresses.
+    await shot("cut-apps", { x: 655, y: 55, width: 585, height: 500 });
+  },
   async labels() {
     await openBots();
     const names = await page.getByRole("button").filter({ visible: true }).evaluateAll((nodes) => nodes.map((node) => `${node.getAttribute("aria-label") ?? node.textContent?.slice(0, 40)} @${Math.round(node.getBoundingClientRect().x)},${Math.round(node.getBoundingClientRect().y)}`));
@@ -263,7 +275,7 @@ const scenes = {
 
 const wanted = process.argv.slice(2);
 try {
-  for (const name of wanted.length ? wanted : Object.keys(scenes).filter((name) => name !== "labels")) {
+  for (const name of wanted.length ? wanted : Object.keys(scenes).filter((name) => !["labels", "apps"].includes(name))) {
     process.stdout.write(`- ${name} … `);
     await page.setViewportSize({ width: 1500, height: 940 });
     await scenes[name]();

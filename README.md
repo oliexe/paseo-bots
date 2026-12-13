@@ -35,7 +35,7 @@ Personal bots for [Paseo](https://paseo.sh). Give each bot instructions, a model
 | ![Answers with sources](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/06-research.png) | ![Live cards](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/07-cards.png) |
 | ![Skills and tools](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/08-skills.png) | ![Teams with a Chief of Staff](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/09-team.png) |
 | ![Bots propose, you approve](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/10-approve.png) | ![Routines](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/11-routines.png) |
-| ![Every chat at a glance](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/12-chats.png) | |
+| ![Every chat at a glance](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/12-chats.png) | ![Over 2,000 connected apps](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/13-apps.png) |
 
 ## Install
 

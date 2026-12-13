@@ -258,6 +258,14 @@ const FRAMES = {
     extras: (box) => `${floater("forge", 124, box.left + box.width - 84, box.top - 74, 7)}${callout("On for Forge →", ACCENT.green, box.left - 300, box.at(0, 1926)[1] - 32)}`,
   }),
 
+  "13-apps": () => feature({
+    accent: ACCENT.blue, label: "Connected apps", note: "Composio catalog",
+    title: "Over 2,000 apps your bots can use, one click to connect.",
+    lede: "Plug in your stack.",
+    shot: "cut-apps.png", window: { chip: chip("juno", "Connected apps", "") },
+    extras: (box) => `${floater("juno", 124, box.left + box.width - 84, box.top - 74, 7)}${callout("Powered by Composio", ACCENT.blue, 120, 830)}`,
+  }),
+
   "09-team": () => feature({
     accent: ACCENT.coral, label: "Teams", note: "Studio, five bots",
     title: "A Chief of Staff hands every task to the right bot.",

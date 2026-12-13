@@ -39,7 +39,8 @@ node promo-compose.mjs   # lay the cutouts into 3840×2160 frames and the icon
 ```
 
 `promo-shoot.mjs` takes scene names (`pins`, `list`, `brief`, `research`, `release`,
-`launch`, `team`, `proposal`, `routines`, `botsettings`, `library`, `zh`, `avatars`) to redo
-only some cutouts. New chats need the scripted provider, so run `node promo-dress.mjs --undress`
+`launch`, `team`, `proposal`, `routines`, `botsettings`, `library`, `apps`, `zh`, `avatars`) to redo
+only some cutouts. The `apps` scene needs a Composio key in the test home's
+`plugin-data/paseo-bots/composio.json`; it runs only when named and crops to the catalog so no account address shows. New chats need the scripted provider, so run `node promo-dress.mjs --undress`
 before restaging the `proposal` chat, and dress again afterwards.
 Stop the daemon from `out-promo/env.json` when you are done.
