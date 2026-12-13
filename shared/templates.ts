@@ -84,6 +84,8 @@ export function newBot(provider: string, template?: BotTemplate): Bot {
     routines: [],
     playbooks: [],
     cwd: null,
+    chatWorkspace: "background",
+    notify: "chats",
     pinned: false,
     archived: false,
     createdAt: now,

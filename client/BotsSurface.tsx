@@ -13,7 +13,7 @@ import { addImportedBots } from "../shared/library";
 import { displayTitle, startBotChat, syncBotWorkspaceTitle } from "../shared/chat";
 import { moveKey } from "../shared/sidebar";
 import { chatTranscript } from "../shared/transcript";
-import { ensureBotHomeRpc, mountRpc, exportBotRpc, importBotRpc, importTeamRpc, systemPromptRpc } from "../shared/rpc";
+import { chatRenameRpc, ensureBotHomeRpc, MAX_CHAT_TITLE_CHARS, mountRpc, exportBotRpc, importBotRpc, importTeamRpc, systemPromptRpc } from "../shared/rpc";
 import { botFromPreset, newBot } from "../shared/templates";
 import { AvatarTheme } from "./Avatar";
 import { botMenuEntries, chatMenuEntries, ExportDialog, NewBotDialog, RenameDialog } from "./BotDialogs";
@@ -40,6 +40,7 @@ import { newMessageId } from "./sent-attachments";
 import { BotPanel, botSectionTitle, type SectionId } from "./panel/BotPanel";
 import { useBotSettings } from "./useBotSettings";
 import { fullTimeline, useChat } from "./useChat";
+import { useChatSeen } from "./useChatSeen";
 import { newUuid } from "../shared/uuid";
 import { ui, useTypeScale } from "./typography";
 import { mergeBotEdit, type BotEdit } from "../shared/bot-edits";
@@ -116,6 +117,8 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
     setLibraryView(screen === "bot-library" || screen === "bot-library-item" ? { target: libraryTarget(params) } : null);
   }, [routeKey]);
   const [renaming, setRenaming] = useState<Bot | null>(null);
+  const [renamingChat, setRenamingChat] = useState<{ bot: Bot; chat: PaseoAgent } | null>(null);
+  const renameChat = useRpc(chatRenameRpc);
   const [exporting, setExporting] = useState<Bot | null>(null);
   const [drafts, setDrafts] = useState<Record<string, BotEdit>>({});
   // List state (collapsed groups, pins, order, display options) applies at once and saves behind.
@@ -372,6 +375,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
         ...current,
         collapsed: current.collapsed.filter((id) => id !== bot.id),
         pinnedChats: current.pinnedChats.filter((pin) => pin.botId !== bot.id),
+        sidebarBots: current.sidebarBots.filter((id) => id !== bot.id),
         chatOrder,
       };
     });
@@ -405,6 +409,13 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       });
   };
 
+  /** Adds the bot to Paseo's own sidebar, under Bots, or takes it off. */
+  const toggleSidebar = (botId: string) =>
+    updateUi((current) => ({
+      ...current,
+      sidebarBots: current.sidebarBots.includes(botId) ? current.sidebarBots.filter((id) => id !== botId) : [...current.sidebarBots, botId],
+    }));
+
   const copy = (text: string, done: string) =>
     void copyText(text)
       .then(() => toast.show(done, { variant: "success" }))
@@ -425,6 +436,8 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
         onOpenInPaseo: openWorkspace && workspaceId && botHost.online ? () => openWorkspace({ workspaceId, serverId: botHost.key }) : undefined,
         onOpenSettings: () => openPanel(bot, "identity"),
         onTogglePin: () => void updateBot(bot.id, { pinned: !bot.pinned }),
+        inSidebar: listUi.sidebarBots.includes(bot.id),
+        onToggleSidebar: () => toggleSidebar(bot.id),
         onMoveUp: moveBot(bot, -1),
         onMoveDown: moveBot(bot, 1),
         onRename: () => setRenaming(bot),
@@ -505,6 +518,8 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
           updateUi((current) =>
             context.pinned ? unpin(current) : { ...current, pinnedChats: [...current.pinnedChats, { botId: bot.id, chatId: chat.id }] },
           ),
+        // The plugin renames through its own daemon, so only chats on this host.
+        onRename: botHost.isLocal ? () => setRenamingChat({ bot, chat }) : undefined,
         move: context.pinned || listUi.chatSort !== "manual" ? null : { up: move(-1), down: move(1) },
         onOpenInPaseo: openAgent && botHost.online ? () => openAgent({ agentId: chat.id, serverId: botHost.key }) : undefined,
         onArchive: async () => {
@@ -595,6 +610,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       library={library}
       selection={selection}
       selectionIdentity={selectionKey}
+      visible={surfaceVisibility.visible}
       localHost={localHost}
       panelOpen={panel.open}
       hostHeader={routed}
@@ -659,6 +675,8 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
         onSection={(section) => routed ? openPanel(selectedBot, section) : setPanel({ open: true, section })}
         onClose={() => setPanel({ open: false, section: panel.section })}
         onPatch={(patch) => patchBot(selectedBot.id, patch)}
+        sidebarPinned={listUi.sidebarBots.includes(selectedBot.id)}
+        onToggleSidebar={() => toggleSidebar(selectedBot.id)}
         flush={flush}
         onRestore={(snapshot) => {
           patchBot(selectedBot.id, snapshot);
@@ -797,6 +815,21 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
 
       {teamFile ? <TeamFileDialog colors={colors} onClose={() => setTeamFile(false)} /> : null}
 
+      {renamingChat ? (
+        <RenameDialog
+          colors={colors}
+          title="Rename chat"
+          initialValue={displayTitle(renamingChat.chat.title)}
+          placeholder="Chat title"
+          maxLength={MAX_CHAT_TITLE_CHARS}
+          onClose={() => setRenamingChat(null)}
+          onSubmit={async (title) => {
+            await renameChat({ agentId: renamingChat.chat.id, title });
+            const botHost = resolveHost(renamingChat.bot.hostId);
+            await queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", botHost.key, renamingChat.bot.id] });
+          }}
+        />
+      ) : null}
       {renaming ? (
         <RenameDialog
           colors={colors}
@@ -846,6 +879,8 @@ function MobileNavigation({ colors, screen, params, openScreen }: {
 }
 
 interface SelectedChatProps {
+  /** The Bots surface is on screen and the app is in front. */
+  visible: boolean;
   colors: Colors;
   bot: Bot;
   library: Library;
@@ -865,9 +900,10 @@ interface SelectedChatProps {
   onOpenBotChat?(botId: string, chatId: string): void;
 }
 
-function SelectedChat({ colors, bot, library, selection, selectionIdentity, localHost, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onOpenChat, onOpenBotChat }: SelectedChatProps) {
+function SelectedChat({ visible, colors, bot, library, selection, selectionIdentity, localHost, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onOpenChat, onOpenBotChat }: SelectedChatProps) {
   const host = useBotHost(bot.hostId, localHost);
   const chat = useChat(host.api, selection.chatId, host.isLocal);
+  useChatSeen(selection.chatId, host.isLocal, visible, chat.agent?.requiresAttention === true, !chat.loading && !!chat.agent);
   const ensureHome = useRpc(ensureBotHomeRpc);
   const compose = useRpc(systemPromptRpc);
   const mountServers = useRpc(mountRpc);

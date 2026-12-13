@@ -19,6 +19,8 @@ import { BotsHost } from "./server/host";
 import { registerInteractions } from "./server/interactions";
 import { registerHandoffs } from "./server/handoffs";
 import { connectSchedulerHost } from "./server/connection";
+import { ChatControls } from "./server/chat-controls";
+import { DaemonControl } from "./server/daemon-control";
 import { Relay } from "./server/relay";
 import { acceptProposal, dismissProposal, getProposal, prepareProposal, registerProposalNotifications } from "./server/proposals";
 import { BOT_TOOLS } from "./server/tools";
@@ -92,6 +94,10 @@ export default function contribute(server: PluginServerContext) {
   const stopHandoffs = registerHandoffs(server, host);
   const stopProposalNotifications = registerProposalNotifications(server, host);
   const disconnectSchedulerHost = connectSchedulerHost(host);
+  const daemon = new DaemonControl();
+  // Paseo 0.18 added plugin notifications; older daemons just don't get them.
+  const chats = new ChatControls(host, daemon, server.notifications ?? null);
+  chats.register(server);
   // Bots' tools and connected apps go through this relay; it reads the saved settings on every call.
   const relay = new Relay(host, BOT_TOOLS);
   const oauth = new McpOAuth(host, () => relay.start());
@@ -206,7 +212,11 @@ export default function contribute(server: PluginServerContext) {
   });
   server.addHook("agent.turn.after", async (event, context) => {
     host.attach(context.paseo);
-    await turnEnded(host, journal, scheduler, event).catch((error: unknown) => console.error("paseo-bots: couldn't record a turn", error));
+    const ended = await turnEnded(host, journal, scheduler, event).catch((error: unknown) => {
+      console.error("paseo-bots: couldn't record a turn", error);
+      return null;
+    });
+    await chats.turnEnded(event, ended).catch((error: unknown) => console.error("paseo-bots: couldn't notify about a reply", error));
   });
 
   return async () => {
@@ -218,6 +228,7 @@ export default function contribute(server: PluginServerContext) {
     await stopProposalNotifications();
     await scheduler.stop();
     await disconnectSchedulerHost();
+    await daemon.stop();
     relay.stop();
   };
 }

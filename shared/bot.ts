@@ -185,6 +185,13 @@ export const BotSchema = z.object({
   playbooks: z.array(PlaybookSchema).default([]),
   /** Working folder. Null means the shared managed folder on the storing host. */
   cwd: z.string().nullable().default(null),
+  /**
+   * Where new chats live: a background workspace that only Bots shows, or a normal workspace
+   * that Paseo's sidebar and other agent dashboards list too. Existing chats stay where they are.
+   */
+  chatWorkspace: z.enum(["background", "visible"]).default("background"),
+  /** Paseo notifications when a reply finishes: for chats, also for routine runs, or never. */
+  notify: z.enum(["chats", "all", "off"]).default("chats"),
   pinned: z.boolean().default(false),
   archived: z.boolean().default(false),
   createdAt: z.string(),
@@ -213,6 +220,8 @@ export const BotListUiSchema = z.object({
   showArchived: z.boolean().default(false),
   /** The open team tab: a team id, or OTHER_BOTS_TAB. Null opens the first. */
   tab: z.string().nullable().default(null),
+  /** Bots shown in Paseo's own sidebar, under Bots, in this order. */
+  sidebarBots: z.array(z.string()).default([]),
   /** Desktop column widths, like Paseo's resizable sidebar (default 320) and explorer (default 320). */
   listWidth: z.number().default(320),
   panelWidth: z.number().default(320),

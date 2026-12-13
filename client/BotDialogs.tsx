@@ -158,6 +158,7 @@ interface RenameDialogProps {
   initialValue: string;
   placeholder?: string;
   submitLabel?: string;
+  maxLength?: number;
   onClose(): void;
   onSubmit(value: string): Promise<void> | void;
 }
@@ -166,7 +167,7 @@ interface RenameDialogProps {
  * Paseo's AdaptiveRenameModal (components/rename-modal.tsx): the current name selected
  * in one input, the error inline, Cancel and Rename side by side. It stays open on errors.
  */
-export function RenameDialog({ colors, title, initialValue, placeholder, submitLabel = "Rename", onClose, onSubmit }: RenameDialogProps) {
+export function RenameDialog({ colors, title, initialValue, placeholder, submitLabel = "Rename", maxLength, onClose, onSubmit }: RenameDialogProps) {
   const [draft, setDraft] = useState(initialValue);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -206,6 +207,7 @@ export function RenameDialog({ colors, title, initialValue, placeholder, submitL
             }}
             placeholder={placeholder}
             placeholderTextColor={colors.foregroundMuted}
+            maxLength={maxLength}
             autoFocus
             selectTextOnFocus
             autoCapitalize="none"
@@ -272,6 +274,9 @@ export interface BotMenuActions {
   onOpenInPaseo?: () => void;
   onOpenSettings(): void;
   onTogglePin(): void;
+  /** Whether the bot has a row in Paseo's own sidebar. */
+  inSidebar: boolean;
+  onToggleSidebar(): void;
   onMoveUp?: () => void;
   onMoveDown?: () => void;
   onRename(): void;
@@ -289,6 +294,7 @@ export function botMenuEntries(actions: BotMenuActions): MenuEntry[] {
   const entries: MenuEntry[] = [{ label: "Open bot settings", icon: "Settings", onSelect: actions.onOpenSettings }];
   if (actions.onOpenInPaseo) entries.push({ label: "Open in Paseo", icon: "ExternalLink", onSelect: actions.onOpenInPaseo });
   entries.push({ label: bot.pinned ? "Unpin" : "Pin to top", icon: bot.pinned ? "PinOff" : "Pin", onSelect: actions.onTogglePin });
+  entries.push({ label: actions.inSidebar ? "Remove from Paseo sidebar" : "Show in Paseo sidebar", icon: actions.inSidebar ? "PanelLeftClose" : "PanelLeft", onSelect: actions.onToggleSidebar });
   if (actions.onMoveUp || actions.onMoveDown) {
     entries.push({ label: "Move up", icon: "ArrowUp", disabled: !actions.onMoveUp, onSelect: () => actions.onMoveUp?.() });
     entries.push({ label: "Move down", icon: "ArrowDown", disabled: !actions.onMoveDown, onSelect: () => actions.onMoveDown?.() });
@@ -312,6 +318,8 @@ export interface ChatMenuActions {
   onCopyId(): void;
   onCopyTranscript(): Promise<void>;
   onTogglePin(): void;
+  /** Absent when the chat can't be renamed from here (another host's chat). */
+  onRename?: () => void;
   /** Present in manual order; undefined at an edge. `null` hides the pair (pinned chats, activity order). */
   move: { up?: () => void; down?: () => void } | null;
   onOpenInPaseo?: () => void;
@@ -324,6 +332,7 @@ export function chatMenuEntries(actions: ChatMenuActions): MenuEntry[] {
     { label: "Copy path", icon: "Copy", onSelect: actions.onCopyPath },
     { label: "Copy chat ID", icon: "Copy", onSelect: actions.onCopyId },
     { label: "Copy transcript", icon: "FileText", pendingLabel: "Copying...", onSelect: actions.onCopyTranscript },
+    ...(actions.onRename ? [{ label: "Rename", icon: "Pencil", onSelect: actions.onRename }] : []),
     { label: actions.pinned ? "Unpin" : "Pin to top", icon: actions.pinned ? "PinOff" : "Pin", onSelect: actions.onTogglePin },
   ];
   if (actions.move) {

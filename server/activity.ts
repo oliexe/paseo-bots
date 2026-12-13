@@ -16,17 +16,26 @@ export async function turnStarted(host: BotsHost, journal: MemoryJournal, { agen
   if (botId) await journal.begin(botId);
 }
 
-export async function turnEnded(host: BotsHost, journal: MemoryJournal, scheduler: Pick<RoutineScheduler, "finished">, { agent, outcome }: { agent: Pick<PluginHookEvents["agent.turn.after"]["agent"], "id" | "title">; outcome: PluginHookEvents["agent.turn.after"]["outcome"]; turnId?: string | null; timeline?: unknown }): Promise<void> {
+export interface EndedTurn {
+  botId: string;
+  title: string;
+  routineId: string | null;
+  reply: string;
+}
+
+export async function turnEnded(host: BotsHost, journal: MemoryJournal, scheduler: Pick<RoutineScheduler, "finished">, { agent, outcome }: { agent: Pick<PluginHookEvents["agent.turn.after"]["agent"], "id" | "title">; outcome: PluginHookEvents["agent.turn.after"]["outcome"]; turnId?: string | null; timeline?: unknown }): Promise<EndedTurn | null> {
   const chat = await host.chatOf(agent.id);
-  if (!chat) return;
+  if (!chat) return null;
   const { botId } = chat;
   const title = chat.title?.trim() || agent.title?.trim() || "Untitled chat";
   await journal.end(botId, { id: agent.id, title });
   const { reply, tools } = lastTurn(await latestItems(host, agent.id));
   if (chat.routineId) await scheduler.finished(chat.routineId, agent.id, outcome, reply);
-  if (outcome.kind === "canceled") return;
+  const ended = { botId, title, routineId: chat.routineId, reply };
+  if (outcome.kind === "canceled") return ended;
   const line = logLine({ at: new Date(), chat: title, reply, tools, failure: outcome.kind === "failed" ? outcome.error.message : null });
   if (line) await appendDailyLog(botId, line);
+  return ended;
 }
 
 /**

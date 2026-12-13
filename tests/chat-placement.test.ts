@@ -37,3 +37,30 @@ describe("bot chat placement", () => {
     expect(api.workspaces.create).not.toHaveBeenCalled();
   });
 });
+
+describe("visible chat workspaces", () => {
+  function visibleFixture(existing: boolean | null) {
+    const snapshot = { projectId: "project", projectRootPath: "/bots", workspaceDirectory: "/bots/inbox", title: "Inbox", background: existing ?? true };
+    const handle = { current: () => snapshot, refresh: async () => snapshot, setTitle: vi.fn(), archive: vi.fn(), agents: { create: vi.fn(async () => ({ id: "chat" })) } };
+    const api = {
+      projects: { list: async () => ({ projects: [snapshot] }) },
+      workspaces: { list: vi.fn(async () => ({ entries: existing === null ? [] : [snapshot] })), ref: vi.fn(() => handle), open: vi.fn(async () => handle), create: vi.fn(async () => handle) },
+      providers: { snapshot: async () => ({ entries: [] }) },
+    } satisfies ChatApi;
+    const start = () => startBotChat(api, { bot: makeBot({ model: "model", chatWorkspace: "visible" }), library: EMPTY_LIBRARY, placement: { path: "/bots/inbox", projectRoot: "/bots" }, prompt: "Hello", systemPrompt: "Help" });
+    return { api, start };
+  }
+
+  it("creates a normal workspace when the bot's chats are visible", async () => {
+    const { api, start } = visibleFixture(true);
+    await start();
+    expect(api.workspaces.create).toHaveBeenCalledWith({ title: "Inbox", background: false, source: { kind: "directory", path: "/bots/inbox", projectId: "project" } });
+  });
+
+  it("reuses the bot's visible workspace", async () => {
+    const { api, start } = visibleFixture(false);
+    await start();
+    expect(api.workspaces.ref).toHaveBeenCalled();
+    expect(api.workspaces.create).not.toHaveBeenCalled();
+  });
+});

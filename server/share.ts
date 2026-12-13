@@ -213,6 +213,9 @@ export async function importBot({ botId, json }: { botId: string; json: string }
     // Contact with other bots starts at asking, as on a new bot.
     contactBots: "ask",
     memory: true,
+    // Where chats live and when they notify are this host's choices, as on a new bot.
+    chatWorkspace: "background",
+    notify: "chats",
     routines: parsed.bot.routines.map((routine) => ({ ...routine, id: newRoutineId(), enabled: false, resultsChatId: null, createdAt: now })),
     pinned: false,
     archived: false,

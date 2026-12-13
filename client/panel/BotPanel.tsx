@@ -7,6 +7,7 @@ import { useBotHost, type LocalHost } from "../data";
 import { nativeTokens, useHover } from "../native";
 import { ui } from "../typography";
 import { AccessSection, ModelSection, PermissionsSection } from "./AgentSections";
+import { ChatsSection } from "./ChatsSection";
 import { Alert, SearchField, useCompact } from "./controls";
 import { IdentitySection } from "./IdentitySection";
 import { MemorySection, PlaybooksSection, SkillsSection, SoulSection } from "./KnowledgeSections";
@@ -16,7 +17,7 @@ import { tooltip } from "../ui/Tooltip";
 
 type Colors = PluginTheme["colors"];
 
-export type SectionId = "overview" | "identity" | "soul" | "skills" | "playbooks" | "memory" | "routines" | "access" | "model" | "permissions" | "history" | "usage";
+export type SectionId = "overview" | "identity" | "soul" | "skills" | "playbooks" | "memory" | "routines" | "access" | "model" | "permissions" | "chats" | "history" | "usage";
 
 interface SectionEntry {
   id: SectionId;
@@ -38,6 +39,7 @@ const GROUPS: { label: string; sections: SectionEntry[] }[] = [
       { id: "overview", label: "Overview", icon: "LayoutDashboard", rows: ["Set up with the bot", "System prompt"], keywords: "summary setup prompt preview tokens" },
       { id: "identity", label: "Identity", icon: "IdCard", rows: ["Avatar", "Colour", "Shape", "Image URL", "Name", "Title", "Blurb", "Voice", "Read replies aloud"], keywords: "description picture color face upload generate speech speak tts" },
       { id: "soul", label: "Soul", icon: "ScrollText", rows: ["Standing instructions"], keywords: "system prompt soul behaviour behavior" },
+      { id: "chats", label: "Chats", icon: "MessagesSquare", rows: ["Notify me", "Chat workspace", "Show in Paseo's sidebar"], keywords: "notification notify alert desktop push workspace visible background dashboard observatory sidebar pin" },
     ],
   },
   {
@@ -90,6 +92,9 @@ export interface PanelProps {
   onSetup(): void;
   /** Shows one of the bot's chats (a routine run). */
   onOpenChat(chatId: string): void;
+  /** Whether the bot has a row in Paseo's own sidebar. */
+  sidebarPinned?: boolean;
+  onToggleSidebar?(): void;
 }
 
 interface BotPanelProps extends PanelProps {
@@ -197,6 +202,8 @@ function renderSection(id: SectionId, props: PanelProps): ReactNode {
       return <ModelSection {...props} />;
     case "permissions":
       return <PermissionsSection {...props} />;
+    case "chats":
+      return <ChatsSection {...props} />;
     case "history":
       return <HistorySection {...props} />;
     case "usage":

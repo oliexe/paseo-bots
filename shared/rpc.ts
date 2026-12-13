@@ -386,3 +386,21 @@ export const commandRemoveRpc = defineRpc({
   input: z.object({ botId: BotId, id: z.string() }),
   output: z.object({ ok: z.boolean() }),
 });
+
+/** Longest chat title Paseo accepts (MAX_EXPLICIT_AGENT_TITLE_CHARS). */
+export const MAX_CHAT_TITLE_CHARS = 200;
+const AgentId = z.string().min(1).max(200);
+
+/** Renames a bot chat, as Paseo's own Rename does. */
+export const chatRenameRpc = defineRpc({
+  name: "bots.chat.rename",
+  input: z.object({ agentId: AgentId, title: z.string().trim().min(1).max(MAX_CHAT_TITLE_CHARS) }),
+  output: z.object({ ok: z.boolean() }),
+});
+
+/** The user is looking at these bot chats: clears their "ready to review" dot and holds back notifications. */
+export const chatSeenRpc = defineRpc({
+  name: "bots.chat.seen",
+  input: z.object({ agentIds: z.array(AgentId).max(100), visible: z.boolean().default(true) }),
+  output: z.object({ cleared: z.number() }),
+});

@@ -668,7 +668,7 @@ function KebabButton({ colors, buttonRef, label, box, onPress }: { colors: Color
 // ------------------------------------------------------------------ status glyphs
 
 /** Paseo's WorkspaceStatusIndicator: one 16×20 slot every status shares. */
-function ChatStatusSlot({ colors, tokens, bucket }: { colors: Colors; tokens: NativeTokens; bucket: ChatBucket }) {
+export function ChatStatusSlot({ colors, tokens, bucket }: { colors: Colors; tokens: NativeTokens; bucket: ChatBucket }) {
   let glyph: ReactNode;
   if (bucket === "running") glyph = <StatusRing color={tokens.statusDotRunning} />;
   else if (bucket === "needs_input") glyph = <NeedsInputGlyph colors={colors} tokens={tokens} />;

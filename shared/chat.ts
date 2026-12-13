@@ -57,7 +57,7 @@ export interface ChatApi {
     list(options?: { filter: { includeBackground: boolean } }): Promise<{ entries: ChatWorkspace[] }>;
     ref(workspace: string | ChatWorkspace): WorkspaceHandle;
     open(path: string): Promise<WorkspaceHandle>;
-    create(options: { title: string; background: true; source: { kind: "directory"; path: string; projectId?: string } }): Promise<WorkspaceHandle>;
+    create(options: { title: string; background: boolean; source: { kind: "directory"; path: string; projectId?: string } }): Promise<WorkspaceHandle>;
   };
   readonly providers: { snapshot(): Promise<{ entries: { provider: string; models?: { id: string; isDefault?: boolean; isSelectable?: boolean }[] }[] }> };
 }
@@ -79,12 +79,17 @@ async function botsProjectId(api: ChatApi, root: string): Promise<string> {
   return snapshot.projectId;
 }
 
-/** Finds the bot's workspace (by its folder) or creates it, and keeps its title in step with the bot's name. */
+/**
+ * Finds the bot's workspace (by its folder) or creates it, and keeps its title in step with the
+ * bot's name. A bot keeps one background workspace (only Bots lists it) and, when its chats are
+ * set to be visible, one normal workspace that Paseo's sidebar and other dashboards list too.
+ */
 async function ensureBotWorkspace(api: ChatApi, bot: Bot, placement: BotPlacement) {
+  const background = bot.chatWorkspace !== "visible";
   const { entries } = await api.workspaces.list({ filter: { includeBackground: true } });
   const mine = entries.find(
     (workspace) =>
-      workspace.background === true &&
+      (workspace.background === true) === background &&
       normalize(workspace.workspaceDirectory ?? workspace.projectRootPath) === normalize(placement.path) &&
       // A custom folder can have other workspaces; only the one named after the bot is the bot's.
       (placement.projectRoot !== null || workspace.title === bot.name),
@@ -97,7 +102,7 @@ async function ensureBotWorkspace(api: ChatApi, bot: Bot, placement: BotPlacemen
   const projectId = placement.projectRoot ? await botsProjectId(api, placement.projectRoot) : undefined;
   return api.workspaces.create({
     title: bot.name,
-    background: true,
+    background,
     source: { kind: "directory", path: placement.path, ...(projectId ? { projectId } : {}) },
   });
 }
@@ -106,8 +111,9 @@ async function ensureBotWorkspace(api: ChatApi, bot: Bot, placement: BotPlacemen
 export async function syncBotWorkspaceTitle(api: ChatApi, bot: Bot, placement: BotPlacement): Promise<void> {
   if (placement.projectRoot === null) return;
   const { entries } = await api.workspaces.list({ filter: { includeBackground: true } });
-  const mine = entries.find((workspace) => workspace.background === true && normalize(workspace.workspaceDirectory ?? workspace.projectRootPath) === normalize(placement.path));
-  if (mine && mine.title !== bot.name) await api.workspaces.ref(mine).setTitle(bot.name);
+  // Both of the bot's workspaces (background and visible) carry its name.
+  const mine = entries.filter((workspace) => normalize(workspace.workspaceDirectory ?? workspace.projectRootPath) === normalize(placement.path));
+  for (const workspace of mine) if (workspace.title !== bot.name) await api.workspaces.ref(workspace).setTitle(bot.name);
 }
 
 export interface StartChatInput {
