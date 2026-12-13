@@ -31,14 +31,16 @@ interface Tones {
 }
 
 function tones(index: number): Tones {
-  const { h, s } = VIVID[index]!;
-  const l = h === 46 ? 56 : h === 220 ? 62 : 58;
+  const { h, s: base } = VIVID[index]!;
+  // Full saturation keeps blobs vivid on light and dark themes; the grey "cloud" stays muted.
+  const s = h === 220 ? base : Math.min(100, base + 14);
+  const l = h === 46 ? 54 : h === 220 ? 60 : 56;
   return {
     body: hslToHex(h, s, l),
-    shade: hslToHex(shiftHue(h, 250, 12), s * 0.9, l - 12),
-    deep: hslToHex(shiftHue(h, 250, 20), s * 0.8, l - 24),
-    light: hslToHex(shiftHue(h, 55, 10), Math.min(100, s + 5), Math.min(l + 12, 85)),
-    shine: hslToHex(shiftHue(h, 55, 14), s, 90),
+    shade: hslToHex(shiftHue(h, 250, 10), s, l - 10),
+    deep: hslToHex(shiftHue(h, 250, 18), s * 0.9, l - 21),
+    light: hslToHex(shiftHue(h, 55, 10), s, Math.min(l + 13, 82)),
+    shine: hslToHex(shiftHue(h, 55, 14), s, 92),
     ink: hslToHex(shiftHue(h, 250, 30), 40, 14),
   };
 }
@@ -127,7 +129,7 @@ export function blobAvatar(seed: string, paletteIndex: number | null = null): { 
   const tone = tones(index);
   const shape = BLOB_SHAPES[Math.floor(next() * BLOB_SHAPES.length)]!;
   const eyes = (["ovals", "ovals", "dashes", "dots"] as const)[Math.floor(next() * 4)]!;
-  const { parts, face, span } = silhouette(shape, 12, 12, 76, 76);
+  const { parts, face, span } = silhouette(shape, 7, 6, 86, 86);
   const layers: AvatarLayer[] = [];
   // Volume: a darker base under the body, the body nudged up and in, then a soft sheen.
   for (const part of parts) layers.push(fromPart(part, tone.deep, 0, 2.5));
@@ -137,12 +139,12 @@ export function blobAvatar(seed: string, paletteIndex: number | null = null): { 
   const [fx, fy] = face;
   const sx = fx - span * 0.3;
   const sy = fy - span * 0.3;
-  layers.push(layer(sx, sy, 8.8, 4.8, 2.4, tone.shine, -30, 0.9), layer(sx + 10.4, sy - 1.6, 3.2, 3.2, 1.6, tone.shine, 0, 0.85));
+  layers.push(layer(sx, sy, 10, 5.4, 2.7, tone.shine, -30, 0.9), layer(sx + 11.8, sy - 1.8, 3.6, 3.6, 1.8, tone.shine, 0, 0.85));
   for (const side of [-1, 1]) {
     const ex = fx + side * span * 0.15;
-    if (eyes === "ovals") layers.push(layer(ex - 3.5, fy - 7, 7, 11, 3.5, EYE_WHITE));
-    else if (eyes === "dashes") layers.push(layer(ex - 4.5, fy - 2, 9, 3.4, 1.7, EYE_WHITE));
-    else layers.push(layer(ex - 3, fy - 4, 6, 6, 3, tone.ink));
+    if (eyes === "ovals") layers.push(layer(ex - 4, fy - 8, 8, 12.5, 4, EYE_WHITE));
+    else if (eyes === "dashes") layers.push(layer(ex - 5, fy - 2, 10, 3.8, 1.9, EYE_WHITE));
+    else layers.push(layer(ex - 3.4, fy - 4.4, 6.8, 6.8, 3.4, tone.ink));
   }
-  return { layers: tilt(layers, Math.floor(next() * 17) - 8) };
+  return { layers: tilt(layers, Math.floor(next() * 13) - 6) };
 }

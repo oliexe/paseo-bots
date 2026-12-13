@@ -45,8 +45,19 @@ const DRESS = {
   Forge: { provider: "codex", model: "gpt-5.5-codex", skillIds: ["release-notes"], mcpServerIds: ["mcp-github", "mcp-sentry"] },
   Pixel: { provider: "claude", model: "claude-sonnet-5-5", skillIds: ["community-digest"], mcpServerIds: ["mcp-search"] },
 };
+// Each bot's blob: a seed that picks a distinct shape, and a vivid colour.
+const FACES = {
+  Mira: { seed: "mira-13", palette: 5 },
+  Atlas: { seed: "atlas-11", palette: 9 },
+  Juno: { seed: "juno-23", palette: 0 },
+  Forge: { seed: "forge-5", palette: 1 },
+  Pixel: { seed: "pixel-38", palette: 11 },
+};
 const undress = process.argv.includes("--undress");
-for (const bot of values.bots) Object.assign(bot, undress ? { provider: "scripted", model: null } : DRESS[bot.name] ?? {});
+for (const bot of values.bots) {
+  Object.assign(bot, undress ? { provider: "scripted", model: null } : DRESS[bot.name] ?? {});
+  if (FACES[bot.name]) bot.avatar = { ...bot.avatar, ...FACES[bot.name], style: "blob", imageUrl: null };
+}
 
 fs.writeFileSync(file, JSON.stringify(document, null, 2));
 execFileSync("paseo", ["--host", host, "plugin", "reload", "paseo-bots"], { stdio: "inherit" });

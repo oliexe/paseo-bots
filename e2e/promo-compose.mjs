@@ -23,10 +23,13 @@ const LINE = "rgba(255,255,255,0.09)";
 const ACCENT = { green: "108,177,123", blue: "92,170,246", purple: "163,146,213", coral: "216,132,123", amber: "192,150,100", teal: "108,172,171" };
 
 const img = (file) => pathToFileURL(path.join(raw, file)).href;
-const svgOf = (bot) => fs.readFileSync(path.join(raw, `avatar-${bot}.svg`), "utf8").replace("<svg ", '<svg shape-rendering="crispEdges" ');
-const face = (bot, size, radius = "50%") => `<span class="face" style="width:${size}px;height:${size}px;border-radius:${radius}">${svgOf(bot).replace(/width="\d+" height="\d+"/, `width="${size}" height="${size}"`)}</span>`;
+const svgOf = (bot) => fs.readFileSync(path.join(raw, `avatar-${bot}.svg`), "utf8");
+// Blobs are their own silhouette, so nothing clips them.
+const face = (bot, size) => `<span class="face" style="width:${size}px;height:${size}px">${svgOf(bot).replace(/width="[\d.]+" height="[\d.]+"/, `width="${size}" height="${size}"`)}</span>`;
 /** A bot's face floating over the scene, like a character peeking in. */
-const floater = (bot, size, x, y, rotate) => `<div class="floater" style="left:${x}px;top:${y}px;transform:rotate(${rotate}deg)">${face(bot, size, "30%")}</div>`;
+/** Floaters are drawn this much bigger than their nominal size, so the crew carries the frame. */
+const FLOAT = 1.7;
+const floater = (bot, size, x, y, rotate) => { const big = Math.round(size * FLOAT); return `<div class="floater" style="left:${x - (big - size) / 2}px;top:${y - (big - size) / 2}px;transform:rotate(${rotate}deg)">${face(bot, big)}</div>`; };
 
 // ---------------------------------------------------------------- icon
 
@@ -73,7 +76,7 @@ const CSS = `
   .bar .chip { position: absolute; left: 50%; transform: translateX(-50%); display: flex; align-items: center; gap: 12px; padding: 8px 20px 8px 8px; border-radius: 999px; border: 1px solid rgba(255,255,255,0.12); background: rgba(255,255,255,0.03); font: 500 24px/1 Geist, "PingFang SC", sans-serif; white-space: nowrap; }
   .bar .chip em { font-style: normal; color: ${MUTED}; font-weight: 400; }
   .window .body img { display: block; width: 100%; }
-  .face { display: inline-block; overflow: hidden; flex: none; line-height: 0; }
+  .face { display: inline-block; flex: none; line-height: 0; }
   .face svg { display: block; }
   .floater { position: absolute; filter: drop-shadow(0 24px 40px rgba(0,0,0,0.55)); }
   .callout { position: absolute; display: flex; align-items: center; gap: 14px; padding: 16px 28px; border-radius: 999px; background: ${TEXT}; color: ${BG}; font: 600 30px/1 Geist, "PingFang SC", sans-serif; white-space: nowrap; box-shadow: 0 14px 40px rgba(0,0,0,0.45); }
@@ -140,22 +143,22 @@ function feature({ accent, label, note, title, lede, shot, window: options, extr
 // ---------------------------------------------------------------- frames
 
 const CREW = [
-  ["mira", "Mira", "Chief of Staff", 200, -6, 0],
-  ["atlas", "Atlas", "Research", 170, 5, 30],
-  ["juno", "Juno", "Inbox", 186, -3, 10],
-  ["forge", "Forge", "Releases", 176, 6, 24],
-  ["pixel", "Pixel", "Community", 194, -5, 4],
+  ["mira", "Mira", "Chief of Staff", 290, -6, 0],
+  ["atlas", "Atlas", "Research", 250, 5, 34],
+  ["juno", "Juno", "Inbox", 270, -3, 12],
+  ["forge", "Forge", "Releases", 258, 6, 26],
+  ["pixel", "Pixel", "Community", 280, -5, 4],
 ];
 
 function crewFrame({ label, note, title, lede, names = (name) => name, roles = (role) => role }) {
   const cast = CREW.map(([bot, name, role, size, rotate, drop]) => `
     <div style="display:flex;flex-direction:column;align-items:center;gap:18px;margin-top:${drop}px">
-      <div style="transform:rotate(${rotate}deg);filter:drop-shadow(0 28px 44px rgba(0,0,0,0.6))">${face(bot, size, "30%")}</div>
+      <div style="transform:rotate(${rotate}deg);filter:drop-shadow(0 28px 44px rgba(0,0,0,0.6))">${face(bot, size)}</div>
       <div style="text-align:center"><div style="font:600 42px/1.1 'Plus Jakarta Sans',sans-serif;letter-spacing:-0.8px">${names(name)}</div>
       <div style="font:400 28px/1.3 Geist,'PingFang SC',sans-serif;color:${MUTED};margin-top:8px">${roles(role)}</div></div>
     </div>`).join("");
   return shell(ACCENT.green, `${wideHeader({ label, title, lede, accent: ACCENT.green, top: 165 })}
-    <div style="position:absolute;left:120px;right:120px;top:610px;display:flex;justify-content:space-between;align-items:flex-start;padding:0 40px">${cast}</div>`);
+    <div style="position:absolute;left:120px;right:120px;top:540px;display:flex;justify-content:space-between;align-items:flex-start;padding:0 40px">${cast}</div>`);
 }
 
 const FEATURES = [

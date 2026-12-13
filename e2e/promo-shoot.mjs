@@ -261,13 +261,26 @@ const scenes = {
     const names = await page.getByRole("button").filter({ visible: true }).evaluateAll((nodes) => nodes.map((node) => `${node.getAttribute("aria-label") ?? node.textContent?.slice(0, 40)} @${Math.round(node.getBoundingClientRect().x)},${Math.round(node.getBoundingClientRect().y)}`));
     console.log(names.join("\n"));
   },
-  /** Each bot's pixel face as an SVG file, for the hero art. */
+  /** Each bot's blob as an SVG file for the hero art, traced from the layers the app drew. */
   async avatars() {
     await openBots();
     for (const bot of ["Mira", "Atlas", "Juno", "Forge", "Pixel"]) {
       const group = page.locator('[data-testid^="bot-group-"]').filter({ has: page.getByRole("button", { name: bot, exact: true }) }).first();
-      const src = await group.locator("img").first().getAttribute("src");
-      const svg = src.startsWith("data:image/svg+xml;base64,") ? Buffer.from(src.split(",")[1], "base64").toString("utf8") : decodeURIComponent(src.slice(src.indexOf(",") + 1));
+      const svg = await group.evaluate((root) => {
+        // The avatar: the first square box whose children are all absolutely placed layers.
+        const frame = [...root.querySelectorAll("div")].find((node) => { const box = node.getBoundingClientRect(); return node.children.length >= 6 && box.width > 0 && Math.abs(box.width - box.height) < 1 && [...node.children].every((child) => child.tagName === "DIV" && getComputedStyle(child).position === "absolute" && child.children.length === 0); });
+        if (!frame) throw new Error("no blob avatar");
+        const size = frame.getBoundingClientRect().width;
+        const rects = [...frame.children].map((child) => {
+          const style = getComputedStyle(child);
+          const [x, y, w, h] = [style.left, style.top, style.width, style.height].map(parseFloat);
+          const matrix = new DOMMatrix(style.transform === "none" ? undefined : style.transform);
+          const angle = (Math.atan2(matrix.b, matrix.a) * 180) / Math.PI;
+          const r = Math.min(parseFloat(style.borderTopLeftRadius) || 0, w / 2, h / 2);
+          return `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${style.backgroundColor}" opacity="${style.opacity}" transform="rotate(${angle} ${x + w / 2} ${y + h / 2})"/>`;
+        });
+        return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}">${rects.join("")}</svg>`;
+      });
       fs.writeFileSync(path.join(out, `avatar-${bot.toLowerCase()}.svg`), svg);
     }
   },
