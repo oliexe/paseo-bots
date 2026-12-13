@@ -30,7 +30,7 @@ const floater = (bot, size, x, y, rotate) => `<div class="floater" style="left:$
 
 // ---------------------------------------------------------------- icon
 
-/** A chat bubble with a face on a slate squircle; ids are per size so several can share a page. */
+/** Lucide's Bot glyph (ISC), the icon of the plugin's sidebar row, on a slate squircle; ids are per size so several can share a page. */
 function iconSvg(size) {
   const id = `i${size}`;
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="${size}" height="${size}">
@@ -38,8 +38,8 @@ function iconSvg(size) {
     <linearGradient id="${id}h" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#fff" stop-opacity=".18"/><stop offset=".5" stop-color="#fff" stop-opacity="0"/></linearGradient></defs>
     <rect width="512" height="512" rx="116" fill="url(#${id}s)"/><rect width="512" height="512" rx="116" fill="url(#${id}h)"/>
     <rect x="1.5" y="1.5" width="509" height="509" rx="115" fill="none" stroke="#fff" stroke-opacity=".14" stroke-width="3"/>
-    <path d="M136 150h240a56 56 0 0 1 56 56v104a56 56 0 0 1-56 56H236l-72 56v-56h-28a56 56 0 0 1-56-56V206a56 56 0 0 1 56-56z" fill="#f4f6f5"/>
-    <rect x="186" y="214" width="34" height="70" rx="17" fill="rgb(${ACCENT.green})"/><rect x="292" y="214" width="34" height="70" rx="17" fill="rgb(${ACCENT.green})"/></svg>`;
+    <g transform="translate(88 88) scale(14)" fill="none" stroke="#f4f6f5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+      <path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></g></svg>`;
 }
 const iconTile = (size) => `<span class="tile" style="width:${size}px;height:${size}px">${iconSvg(size)}</span>`;
 
