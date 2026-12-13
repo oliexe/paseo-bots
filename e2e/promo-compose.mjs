@@ -208,8 +208,8 @@ function swarm() {
 function crewFrame({ label, title, lede }) {
   return shell(ACCENT.green, `${swarm()}
     <div style="position:absolute;left:260px;top:330px;width:1400px;height:460px;border-radius:50%;background:radial-gradient(closest-side, ${BG} 55%, rgba(16,22,21,0.85) 75%, rgba(16,22,21,0))"></div>
-    <div style="position:absolute;left:0;right:0;top:400px;text-align:center">
-      <div class="label" style="justify-content:center">${label}</div>
+    <div style="position:absolute;left:0;right:0;top:360px;text-align:center">
+      <div class="brand" style="position:static;justify-content:center;gap:10px;font-size:54px;letter-spacing:-0.8px">${PASEO_MARK.replace('width="58" height="58"', 'width="86" height="86"')}<span>Bots</span></div>
       <h1 style="margin:28px auto 0;font-size:92px;line-height:1.04;max-width:1300px">${title}</h1>
       <div class="tagline" style="margin-top:26px;color:rgb(${ACCENT.green})">${lede}</div>
     </div>`);
