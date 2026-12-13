@@ -58,6 +58,8 @@ function iconSvg(size) {
     <g transform="translate(88 88) scale(14)" fill="none" stroke="#f4f6f5" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
       <path d="M12 8V4H8"/><rect width="16" height="12" x="4" y="8" rx="2"/><path d="M2 14h2"/><path d="M20 14h2"/><path d="M15 13v2"/><path d="M9 13v2"/></g></svg>`;
 }
+/** Paseo's butterfly mark (getpaseo/paseo assets/brand/marks/paseo-white.svg), paired with "Bots" like Paseo's own "Hub" lockup. */
+const PASEO_MARK = fs.readFileSync(path.join(here, "brand", "paseo-mark-white.svg"), "utf8").replace(/width="700" height="700"/, 'width="58" height="58"');
 const iconTile = (size) => `<span class="tile" style="width:${size}px;height:${size}px">${iconSvg(size)}</span>`;
 
 // ---------------------------------------------------------------- shell
@@ -75,7 +77,8 @@ const CSS = `
   .cross { position: absolute; width: 17px; height: 17px; margin: -8px 0 0 -8px; }
   .cross::before, .cross::after { content: ""; position: absolute; background: rgba(255,255,255,0.3); }
   .cross::before { left: 8px; top: 0; width: 1px; height: 17px; } .cross::after { top: 8px; left: 0; height: 1px; width: 17px; }
-  .brand { position: absolute; left: 120px; top: 46px; display: flex; align-items: center; gap: 16px; font: 600 32px/1 "Plus Jakarta Sans", sans-serif; letter-spacing: -0.4px; }
+  .brand { position: absolute; left: 112px; top: 42px; display: flex; align-items: center; gap: 8px; font: 600 36px/1 "Plus Jakarta Sans", sans-serif; letter-spacing: -0.5px; }
+  .brand svg { display: block; }
   .tile { display: inline-flex; flex: none; }
   .label { display: flex; align-items: center; gap: 18px; font: 500 26px/1 "Geist Mono", "PingFang SC", monospace; letter-spacing: 0.14em; text-transform: uppercase; }
   .label span { width: 2px; height: 28px; background: rgba(255,255,255,0.2); }
@@ -103,7 +106,7 @@ function shell(accent, body) {
     <div class="rail" style="left:120px"></div><div class="rail" style="left:1800px"></div>
     <div class="rule" style="top:130px"></div>
     <div class="cross" style="left:120px;top:130px"></div><div class="cross" style="left:1800px;top:130px"></div>
-    <div class="brand">${iconTile(52)}<span>Paseo Bots</span></div>
+    <div class="brand">${PASEO_MARK}<span>Bots</span></div>
     ${body}</body></html>`;
 }
 
