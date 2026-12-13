@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="https://raw.githubusercontent.com/oliexe/paseo-bots/main/docs/bots.svg" width="512" alt="Six pixel-art bots">
+  <img src="https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/01-crew.png" width="900" alt="A crew of five bots inside Paseo">
 </p>
 
 # paseo-bots
@@ -28,16 +28,12 @@ Personal bots for [Paseo](https://paseo.sh). Give each bot instructions, a model
 
 ## Screenshots
 
-These screenshots show the earlier UI. The usage guide below describes the current controls and navigation.
-
 | | |
 | --- | --- |
-| **Bots** | **Bot settings** |
-| ![Bots](https://raw.githubusercontent.com/oliexe/paseo-bots/main/docs/splash.png) | ![Bot settings](https://raw.githubusercontent.com/oliexe/paseo-bots/main/docs/bot.png) |
-| **Skills** | **MCP servers** |
-| ![Skills](https://raw.githubusercontent.com/oliexe/paseo-bots/main/docs/skills.png) | ![MCP servers](https://raw.githubusercontent.com/oliexe/paseo-bots/main/docs/mcp.png) |
-| **Connected apps** | **Teams** |
-| ![Connected apps](https://raw.githubusercontent.com/oliexe/paseo-bots/main/docs/apps.png) | ![Teams](https://raw.githubusercontent.com/oliexe/paseo-bots/main/docs/teams.png) |
+| ![Pin bots to the sidebar](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/02-sidebar.png) | ![Ask once, get the whole picture](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/03-brief.png) |
+| ![Answers with sources](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/04-research.png) | ![Live cards](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/05-cards.png) |
+| ![Teams with a Chief of Staff](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/06-team.png) | ![Bots propose, you approve](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/07-approve.png) |
+| ![Routines](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/08-routines.png) | ![Every chat at a glance](https://raw.githubusercontent.com/oliexe/paseo-bots/main/assets/promo/09-chats.png) |
 
 ## Install
 

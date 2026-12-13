@@ -24,3 +24,19 @@ chat, pinning a bot to Paseo's sidebar with its status, the ready dot and cleari
 it, reply notifications, the Chats settings, visible chat workspaces, switching
 chats, a proposal that deletes a bot and recreates it under the same name, genui
 cards with their buttons, and the Simplified Chinese UI.
+
+## Listing images
+
+`assets/icon.png` and the frames in `assets/promo/` (with Chinese copies in
+`assets/promo/zh-CN/`) are generated from a staged crew of sample bots, so they
+can be refreshed whenever the UI changes:
+
+```bash
+node promo-stage.mjs     # throwaway daemon with five sample bots, a team, routines and chats
+node promo-shoot.mjs     # cut the relevant parts of the UI into out-promo/cut-*.png
+node promo-compose.mjs   # lay the cutouts into 3840×2160 frames and the icon
+```
+
+`promo-shoot.mjs` takes scene names (`pins`, `list`, `brief`, `research`, `release`,
+`launch`, `team`, `proposal`, `routines`, `zh`, `avatars`) to redo only some cutouts.
+Stop the daemon from `out-promo/env.json` when you are done.
