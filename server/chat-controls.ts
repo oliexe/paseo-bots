@@ -1,7 +1,8 @@
 import type { PluginHookEvents, PluginServerContext } from "@getpaseo/plugin/server";
 import { replyNotification } from "../shared/notify";
-import { chatRenameRpc, chatSeenRpc } from "../shared/rpc";
+import { chatRenameRpc, chatSeenRpc, chatSuggestTitleRpc } from "../shared/rpc";
 import type { EndedTurn } from "./activity";
+import { suggestChatTitle } from "./chat-title";
 import type { DaemonControl } from "./daemon-control";
 import type { BotsHost } from "./host";
 
@@ -12,7 +13,7 @@ type TurnEvent = Pick<PluginHookEvents["agent.turn.after"], "agent" | "outcome" 
 type Notifier = Pick<PluginServerContext["notifications"], "send">;
 
 /**
- * Chat actions Paseo's agent handle doesn't offer (rename, mark as seen), and the
+ * Chat actions Paseo's agent handle doesn't offer (rename, suggest a title, mark as seen), and the
  * notifications for bot replies that background workspaces don't get from Paseo.
  */
 export class ChatControls {
@@ -21,7 +22,7 @@ export class ChatControls {
 
   constructor(
     private readonly host: BotsHost,
-    private readonly daemon: Pick<DaemonControl, "rename" | "clearAttention">,
+    private readonly daemon: Pick<DaemonControl, "rename" | "clearAttention" | "deleteAgent">,
     private readonly notifier: Notifier | null,
     private readonly now: () => number = Date.now,
   ) {}
@@ -32,6 +33,9 @@ export class ChatControls {
       await this.daemon.rename(agentId, title);
       return { ok: true };
     });
+    server.handle(chatSuggestTitleRpc, async ({ agentId }, context) => ({
+      title: await suggestChatTitle({ host: this.host, paseo: context.paseo, daemon: this.daemon, agentId }),
+    }));
     server.handle(chatSeenRpc, ({ agentIds, visible }) => this.seen(agentIds, visible));
   }
 

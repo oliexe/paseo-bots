@@ -156,7 +156,7 @@ export async function startBotChat(api: ChatApi, input: StartChatInput): Promise
   return agent.id;
 }
 
-async function resolveDefaultModel(api: ChatApi, provider: string): Promise<string> {
+export async function resolveDefaultModel(api: ChatApi, provider: string): Promise<string> {
   const snapshot = await api.providers.snapshot();
   const entry = snapshot.entries.find((candidate) => candidate.provider === provider);
   const model = defaultModelId(entry?.models ?? []);

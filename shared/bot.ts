@@ -280,6 +280,21 @@ export type BotDefaults = z.infer<typeof BotDefaultsSchema>;
 export const DEFAULT_BOT_DEFAULTS: BotDefaults = BotDefaultsSchema.parse({});
 
 /**
+ * What Auto-rename titles a chat with: a model through Paseo, run once in a hidden agent that's
+ * deleted right after (an empty provider uses the chat's own bot agent), or a coding CLI on this host run once.
+ */
+export const AutoRenameSchema = z.object({
+  engine: z.enum(["paseo", "cli"]).default("paseo"),
+  provider: z.string().default(""),
+  model: z.string().nullable().default(null),
+  cli: z.enum(["claude", "codex", "gemini"]).default("claude"),
+  /** The CLI's model flag; empty uses the CLI's own default. */
+  cliModel: z.string().default(""),
+});
+export type AutoRename = z.infer<typeof AutoRenameSchema>;
+export const DEFAULT_AUTO_RENAME: AutoRename = AutoRenameSchema.parse({});
+
+/**
  * A bot saved as a starting point, as OpenMausBot's presets: who it is and how
  * it works (instructions, playbooks, skills). Access (MCP servers, connected
  * apps, folder), routines and the agent come from the defaults instead.
@@ -308,6 +323,7 @@ export const botSettings = defineSettings({
     ui: BotListUiSchema.optional(),
     library: LibrarySchema.optional(),
     defaults: BotDefaultsSchema.optional(),
+    autoRename: AutoRenameSchema.optional(),
     presets: z.array(PresetSchema).optional(),
     groups: z.array(BotGroupSchema).optional(),
     /** Message references belong to this host and never travel in bot/team exports. */

@@ -30,9 +30,9 @@ export async function connectLocalDaemon(clientId: string): Promise<DaemonClient
 
 /**
  * Daemon operations the plugin SDK doesn't expose on an agent handle: renaming
- * a chat and clearing its "ready to review" attention. The app does both over
- * its own daemon connection; the plugin gets one lazily, on first use, and
- * keeps it until the plugin stops.
+ * a chat, clearing its "ready to review" attention and deleting an agent. The app
+ * does them over its own daemon connection; the plugin gets one lazily, on first
+ * use, and keeps it until the plugin stops.
  */
 export class DaemonControl {
   private client: Promise<DaemonClient> | null = null;
@@ -58,6 +58,11 @@ export class DaemonControl {
   async clearAttention(agentIds: string[]): Promise<void> {
     if (agentIds.length === 0) return;
     await (await this.daemon()).clearAgentAttention(agentIds.length === 1 ? agentIds[0]! : agentIds);
+  }
+
+  /** Deletes an agent for good; the plugin SDK's agent handle can only archive. */
+  async deleteAgent(agentId: string): Promise<void> {
+    await (await this.daemon()).deleteAgent(agentId);
   }
 
   async stop(): Promise<void> {

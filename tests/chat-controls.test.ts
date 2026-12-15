@@ -58,7 +58,7 @@ function controls(now = { t: 1_000 }) {
   const bot = makeBot({ id: "bot-1", name: "Inbox" });
   const host = fakeHost([bot]);
   vi.spyOn(host, "botIdOf").mockImplementation(async (id) => (id.startsWith("chat") ? "bot-1" : null));
-  const daemon = { rename: vi.fn(async () => {}), clearAttention: vi.fn(async () => {}) };
+  const daemon = { rename: vi.fn(async () => {}), clearAttention: vi.fn(async () => {}), deleteAgent: vi.fn(async () => {}) };
   const notifier = { send: vi.fn(async () => ({ status: "sent" as const, notificationId: "n" })) };
   return { host, daemon, notifier, now, chats: new ChatControls(host, daemon, notifier, () => now.t) };
 }

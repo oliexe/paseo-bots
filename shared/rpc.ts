@@ -398,6 +398,13 @@ export const chatRenameRpc = defineRpc({
   output: z.object({ ok: z.boolean() }),
 });
 
+/** A short title for a bot chat from its messages, by the Auto-rename model. Renames nothing. */
+export const chatSuggestTitleRpc = defineRpc({
+  name: "bots.chat.suggest-title",
+  input: z.object({ agentId: AgentId }),
+  output: z.object({ title: z.string().min(1).max(MAX_CHAT_TITLE_CHARS) }),
+});
+
 /** The user is looking at these bot chats: clears their "ready to review" dot and holds back notifications. */
 export const chatSeenRpc = defineRpc({
   name: "bots.chat.seen",
