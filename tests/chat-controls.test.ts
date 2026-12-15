@@ -58,7 +58,7 @@ function controls(now = { t: 1_000 }) {
   const bot = makeBot({ id: "bot-1", name: "Inbox" });
   const host = fakeHost([bot]);
   vi.spyOn(host, "botIdOf").mockImplementation(async (id) => (id.startsWith("chat") ? "bot-1" : null));
-  const daemon = { rename: vi.fn(async () => {}), clearAttention: vi.fn(async () => {}) };
+  const daemon = { rename: vi.fn(async () => {}), clearAttention: vi.fn(async () => {}), deleteAgent: vi.fn(async () => {}) };
   const notifier = { send: vi.fn(async () => ({ status: "sent" as const, notificationId: "n" })) };
   return { host, daemon, notifier, now, chats: new ChatControls(host, daemon, notifier, () => now.t) };
 }
@@ -165,6 +165,7 @@ describe("BotsHost workspace fallback", () => {
       {
         subagent: { id: "subagent", title: "Helper", workspaceId: "wks-bot", labels: { "paseo.parent-agent-id": "parent-1" } },
         "internal-agent": { id: "internal-agent", title: "Internal", workspaceId: "wks-bot", labels: {}, internal: true },
+        "auto-rename": { id: "auto-rename", title: "Auto-rename", workspaceId: "wks-bot", labels: { "paseo-bots.helper": "auto-rename" } },
         "wrong-title": { id: "wrong-title", title: "Unrelated", workspaceId: "wks-other-title", labels: {} },
         "wrong-mode": { id: "wrong-mode", title: "Visible", workspaceId: "wks-visible", labels: {} },
       },
@@ -177,6 +178,7 @@ describe("BotsHost workspace fallback", () => {
 
     await expect(host.chatOf("subagent")).resolves.toBeNull();
     await expect(host.chatOf("internal-agent")).resolves.toBeNull();
+    await expect(host.chatOf("auto-rename")).resolves.toBeNull();
     await expect(host.chatOf("wrong-title")).resolves.toBeNull();
     await expect(host.chatOf("wrong-mode")).resolves.toBeNull();
   });

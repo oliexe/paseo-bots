@@ -2,6 +2,7 @@ import type { PluginClientContext, PluginScreenProps } from "@getpaseo/plugin/cl
 import { useEffect, type ReactNode } from "react";
 import { View } from "react-native";
 import { z } from "zod";
+import { BotsAutoRenameSettingsScreen } from "./client/AutoRenameSettings";
 import { BotsSurface } from "./client/BotsSurface";
 import { BOT_SCREENS, hasNavigated, noteNavigation, resolveBotScreen } from "./client/screen-navigation";
 import { NativeConnectCard } from "./client/chat/stream/ConnectCard";
@@ -79,6 +80,7 @@ export default function contribute(client: PluginClientContext) {
   }
   client.addScreen({ id: "bot-preferences", title: navStrings.message("bots"), Component: PreviousSettingsRoute });
   client.addScreen({ id: "bot-routines", title: navStrings.message("routines"), Component: (props) => <BotsPage props={props} title={tr(navStrings, "routines")} onBack={backToBots}><RoutinesScreen {...props} openScreen={opener(client)} /></BotsPage> });
+  client.addSettingsScreen?.({ id: "preferences", title: navStrings.message("bots"), icon: "Bot", Component: BotsAutoRenameSettingsScreen });
   client.addCommandCenterItem({
     id: "open-bots",
     title: navStrings.message("commands.openBots"),

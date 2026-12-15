@@ -1,5 +1,5 @@
 import type { WireAttachment } from "./attachments";
-import { BOT_LABEL, buildAgentConfig, defaultModelId, type Bot, type Library, type PluginServers } from "./bot";
+import { BOT_LABEL, buildAgentConfig, defaultModelId, type AutoRename, type Bot, type Library, type PluginServers } from "./bot";
 
 /** Label on chats started by a routine, carrying the routine id. */
 export const ROUTINE_LABEL = "paseo-bots.routine";
@@ -27,6 +27,14 @@ export const PARENT_AGENT_LABEL = "paseo.parent-agent-id";
 export function isSubagentLabels(labels: Record<string, string> | null | undefined): boolean {
   const parent = labels?.[PARENT_AGENT_LABEL];
   return typeof parent === "string" && parent.trim().length > 0;
+}
+
+/** Label on short-lived agents Bots runs for itself (Auto-rename's title agent). They're never chats. */
+export const HELPER_LABEL = "paseo-bots.helper";
+
+/** Agents in a bot's workspace that aren't its chats: delegated subagents and Bots' own helpers. */
+export function isNotBotChat(labels: Record<string, string> | null | undefined): boolean {
+  return isSubagentLabels(labels) || !!labels?.[HELPER_LABEL];
 }
 
 export type BotWorkspaceIdentity = Pick<Bot, "id" | "name" | "cwd" | "chatWorkspace">;
@@ -198,10 +206,62 @@ export async function startBotChat(api: ChatApi, input: StartChatInput): Promise
   return agent.id;
 }
 
-async function resolveDefaultModel(api: ChatApi, provider: string): Promise<string> {
+export async function resolveDefaultModel(api: ChatApi, provider: string): Promise<string> {
   const snapshot = await api.providers.snapshot();
   const entry = snapshot.entries.find((candidate) => candidate.provider === provider);
   const model = defaultModelId(entry?.models ?? []);
   if (!model) throw new Error(`${provider} has no models available. Pick a model in the bot's settings.`);
   return model;
+}
+
+export interface ProviderSummary {
+  provider: string;
+  label?: string;
+  models?: readonly { id: string; label?: string; isDefault?: boolean; isSelectable?: boolean }[];
+}
+
+const CLI_LABELS: Record<AutoRename["cli"], string> = {
+  claude: "Claude CLI",
+  codex: "Codex CLI",
+  gemini: "Gemini CLI",
+};
+
+/** Short readable "Provider · Model" label, resolving the provider's default when modelId is unset. */
+export function formatProviderModel(
+  providerId: string,
+  modelId: string | null | undefined,
+  providers: readonly ProviderSummary[] | undefined,
+): string {
+  const entry = providers?.find((candidate) => candidate.provider === providerId);
+  const providerLabel = entry?.label ?? providerId;
+  const resolvedId = modelId || defaultModelId(entry?.models ?? []);
+  const modelLabel = resolvedId ? (entry?.models?.find((model) => model.id === resolvedId)?.label ?? resolvedId) : null;
+  if (!modelLabel) return providerLabel;
+  if (modelLabel.toLowerCase().includes(providerLabel.toLowerCase())) return modelLabel;
+  return `${providerLabel} · ${modelLabel}`;
+}
+
+/** Short label naming the actual model or CLI Auto-rename will run with. */
+export function autoRenameModelLabel(
+  autoRename: AutoRename,
+  providers: readonly ProviderSummary[] | undefined,
+  options: {
+    bot?: Pick<Bot, "provider" | "model">;
+    defaultLabel: string;
+    botModelLabel: string;
+    formatBotModel(model: string): string;
+  },
+): string {
+  if (autoRename.engine === "cli") {
+    const cli = CLI_LABELS[autoRename.cli];
+    const model = autoRename.cliModel.trim();
+    return `${cli} · ${model || options.defaultLabel}`;
+  }
+  if (autoRename.provider) {
+    return formatProviderModel(autoRename.provider, autoRename.model, providers);
+  }
+  if (options.bot) {
+    return options.formatBotModel(formatProviderModel(options.bot.provider, options.bot.model, providers));
+  }
+  return options.botModelLabel;
 }

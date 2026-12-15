@@ -1,7 +1,7 @@
 import type { PaseoApi } from "./paseo";
 import type { PluginSettings } from "@getpaseo/plugin/server";
 import { BOT_LABEL, EMPTY_LIBRARY, type Bot, type BotSettingsValues, type botSettings, type Library } from "../shared/bot";
-import { isBotWorkspace, isSubagentLabels, ROUTINE_LABEL } from "../shared/chat";
+import { isBotWorkspace, isNotBotChat, ROUTINE_LABEL } from "../shared/chat";
 import type { RoutineService } from "./routine-service";
 
 // What every server feature needs: the saved settings (read-only on the
@@ -90,7 +90,7 @@ export class BotsHost {
 
   /** Falls back to the workspace when a chat was started directly inside a bot's dedicated workspace in Paseo. */
   private async botIdFromWorkspace(agent: { internal?: boolean; labels?: Record<string, string>; workspaceId?: string | null }): Promise<string | null> {
-    if (agent.internal || isSubagentLabels(agent.labels) || !agent.workspaceId || !this.paseo?.workspaces?.ref) return null;
+    if (agent.internal || isNotBotChat(agent.labels) || !agent.workspaceId || !this.paseo?.workspaces?.ref) return null;
     const workspace = await this.paseo.workspaces.ref(agent.workspaceId).refresh().catch(() => null);
     if (!workspace) return null;
     const bots = await this.bots();

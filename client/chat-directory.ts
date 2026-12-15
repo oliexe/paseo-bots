@@ -1,5 +1,5 @@
 import { BOT_LABEL } from "../shared/bot";
-import { isBotWorkspace, isSubagentLabels, type BotWorkspaceIdentity } from "../shared/chat";
+import { isBotWorkspace, isNotBotChat, type BotWorkspaceIdentity } from "../shared/chat";
 import type { PaseoAgent, PaseoApi } from "./paseo";
 import { observeChatActivity } from "./chat-activity";
 import { orderChats } from "../shared/sidebar";
@@ -84,7 +84,7 @@ export async function listBotChats(
       signal,
       agents,
       (agent) => {
-        if (agent.internal || isSubagentLabels(agent.labels)) return false;
+        if (agent.internal || isNotBotChat(agent.labels)) return false;
         const owner = agent.labels?.[BOT_LABEL];
         return !owner || owner === botId;
       },
