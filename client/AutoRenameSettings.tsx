@@ -1,16 +1,43 @@
+import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
 import { SettingsCard, SettingsInput, SettingsSection, SettingsSelect } from "@getpaseo/plugin/client/ui";
-import type { AutoRename } from "../shared/bot";
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { Text, View } from "react-native";
+import { DEFAULT_AUTO_RENAME, type AutoRename, type Bot } from "../shared/bot";
+import { formatProviderModel } from "../shared/chat";
 import { useBotHost, useProviders } from "./data";
 import { useStrings } from "./i18n";
 import { surfaceStrings } from "./i18n/surface";
+import { ui, useTypeScale } from "./typography";
+import { useBotSettings } from "./useBotSettings";
 
-export function AutoRenameSettings({ localHost, value, onChange }: { localHost: { id: string; label: string }; value: AutoRename; onChange(patch: Partial<AutoRename>): void }) {
+export function AutoRenameSettings({
+  localHost,
+  value,
+  onChange,
+  bot,
+  trailing,
+}: {
+  localHost: { id: string; label: string };
+  value: AutoRename;
+  onChange(patch: Partial<AutoRename>): void;
+  /** When opened for a specific chat, shows which bot model Automatic resolves to. */
+  bot?: Pick<Bot, "provider" | "model">;
+  trailing?: ReactNode;
+}) {
   const t = useStrings(surfaceStrings);
   const providers = useProviders(useBotHost(null, localHost));
   const provider = providers.data?.find((entry) => entry.provider === value.provider);
   const models = (provider?.models ?? []).filter((model) => model.isSelectable !== false);
+  const defaultModel = models.find((model) => model.isDefault) ?? models[0];
+  const defaultModelLabel = defaultModel ? `${t("defaults.default")} (${defaultModel.label})` : t("defaults.default");
+  const botModel = bot ? formatProviderModel(bot.provider, bot.model, providers.data) : null;
+  const providerHint = value.provider
+    ? undefined
+    : botModel
+      ? t("autoRename.providerHintBot", { model: botModel })
+      : t("autoRename.providerHint");
   return (
-    <SettingsSection title={t("autoRename.title")} info={t("autoRename.info")}>
+    <SettingsSection title={t("autoRename.title")} info={t("autoRename.info")} trailing={trailing}>
       <SettingsCard>
         <SettingsSelect
           label={t("autoRename.engine")}
@@ -25,7 +52,7 @@ export function AutoRenameSettings({ localHost, value, onChange }: { localHost: 
           <>
             <SettingsSelect
               label={t("defaults.provider")}
-              hint={value.provider ? undefined : t("autoRename.providerHint")}
+              hint={providerHint}
               value={value.provider}
               options={[{ label: t("defaults.automatic"), value: "" }, ...(providers.data ?? []).map((entry) => ({ label: (entry.label ?? entry.provider) + (entry.status === "ready" ? "" : ` (${entry.status})`), value: entry.provider }))]}
               onValueChange={(provider) => onChange({ provider, model: null })}
@@ -34,7 +61,7 @@ export function AutoRenameSettings({ localHost, value, onChange }: { localHost: 
               <SettingsSelect
                 label={t("defaults.model")}
                 value={value.model ?? ""}
-                options={[{ label: t("defaults.default"), value: "" }, ...models.map((entry) => ({ label: entry.label, value: entry.id }))]}
+                options={[{ label: defaultModelLabel, value: "" }, ...models.map((entry) => ({ label: entry.label, value: entry.id }))]}
                 onValueChange={(model) => onChange({ model: model || null })}
               />
             ) : null}
@@ -64,5 +91,63 @@ export function AutoRenameSettings({ localHost, value, onChange }: { localHost: 
         )}
       </SettingsCard>
     </SettingsSection>
+  );
+}
+
+/** Plugin settings screen under Paseo's Settings > Plugins > Bots. */
+export function BotsAutoRenameSettingsScreen({ theme, host }: PluginSurfaceProps) {
+  useTypeScale();
+  const { settings, commit } = useBotSettings();
+  const t = useStrings(surfaceStrings);
+  const localHost = { id: host.id, label: host.label };
+  const persisted = (settings.status === "ready" ? settings.values.autoRename : undefined) ?? DEFAULT_AUTO_RENAME;
+  const [draft, setDraft] = useState<AutoRename | null>(null);
+  const draftRef = useRef<AutoRename | null>(null);
+  const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  const commitPending = () => {
+    if (timer.current) clearTimeout(timer.current);
+    timer.current = null;
+    const pending = draftRef.current;
+    if (!pending) return;
+    draftRef.current = null;
+    void commit((values) => ({ ...values, autoRename: pending })).finally(() => {
+      if (!draftRef.current) setDraft(null);
+    });
+  };
+
+  useEffect(() => () => commitPending(), []);
+
+  if (settings.status === "loading") {
+    return (
+      <View style={{ padding: 16 }}>
+        <Text style={{ color: theme.colors.foregroundMuted, fontSize: ui(14) }}>{t("surface.loadingBots")}</Text>
+      </View>
+    );
+  }
+  if (settings.status !== "ready") {
+    return (
+      <View style={{ padding: 16 }}>
+        <Text style={{ color: theme.colors.statusDanger, fontSize: ui(14) }}>{t("surface.readError", { error: settings.error })}</Text>
+      </View>
+    );
+  }
+
+  const current = draft ?? persisted;
+  const update = (patch: Partial<AutoRename>) => {
+    const next = { ...current, ...patch };
+    setDraft(next);
+    draftRef.current = next;
+    // Debounce typing in the CLI model field; commit select changes immediately.
+    const textOnly = Object.keys(patch).length === 1 && "cliModel" in patch;
+    if (timer.current) clearTimeout(timer.current);
+    if (textOnly) timer.current = setTimeout(commitPending, 350);
+    else commitPending();
+  };
+
+  return (
+    <View style={{ gap: 16 }}>
+      <AutoRenameSettings localHost={localHost} value={current} onChange={update} />
+    </View>
   );
 }

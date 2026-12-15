@@ -2,7 +2,8 @@ import { execFile } from "node:child_process";
 import { describe, expect, it, vi } from "vitest";
 import { ChatControls } from "../server/chat-controls";
 import { chatExcerpt, cleanTitle, runTitleCli, suggestChatTitle, TITLE_TIMEOUT_MS, titleMessages } from "../server/chat-title";
-import { BOT_LABEL } from "../shared/bot";
+import { BOT_LABEL, DEFAULT_AUTO_RENAME } from "../shared/bot";
+import { autoRenameModelLabel } from "../shared/chat";
 import { MAX_CHAT_TITLE_CHARS } from "../shared/rpc";
 import { fakeHost, makeBot } from "./helpers";
 
@@ -148,5 +149,26 @@ describe("chat title", () => {
 
     await expect(handlers.get("bots.chat.suggest-title")!({ agentId: "other" } as never, { paseo } as never)).rejects.toThrow(/bot chats/);
     expect(create).not.toHaveBeenCalled();
+  });
+
+  it("formats the active Auto-rename model label across Paseo, bot fallback, and CLI modes", () => {
+    const providers = [
+      {
+        provider: "claude",
+        label: "Claude",
+        models: [
+          { id: "sonnet", label: "Claude Sonnet 4.6", isDefault: true },
+          { id: "haiku", label: "Haiku 4.5" },
+        ],
+      },
+    ];
+    const opts = { defaultLabel: "Default", botModelLabel: "Bot's model", formatBotModel: (m: string) => `${m} (bot)` };
+
+    expect(autoRenameModelLabel({ ...DEFAULT_AUTO_RENAME, provider: "claude", model: "haiku" }, providers, opts)).toBe("Claude · Haiku 4.5");
+    expect(autoRenameModelLabel({ ...DEFAULT_AUTO_RENAME, provider: "claude", model: null }, providers, opts)).toBe("Claude Sonnet 4.6");
+    expect(autoRenameModelLabel(DEFAULT_AUTO_RENAME, providers, { ...opts, bot: { provider: "claude", model: null } })).toBe("Claude Sonnet 4.6 (bot)");
+    expect(autoRenameModelLabel(DEFAULT_AUTO_RENAME, providers, opts)).toBe("Bot's model");
+    expect(autoRenameModelLabel({ ...DEFAULT_AUTO_RENAME, engine: "cli", cli: "claude", cliModel: "haiku" }, providers, opts)).toBe("Claude CLI · haiku");
+    expect(autoRenameModelLabel({ ...DEFAULT_AUTO_RENAME, engine: "cli", cli: "codex", cliModel: "" }, providers, opts)).toBe("Codex CLI · Default");
   });
 });

@@ -10,7 +10,7 @@ import { randomSeed } from "../shared/avatar";
 import { applyDefaults, DEFAULT_AUTO_RENAME, DEFAULT_BOT_DEFAULTS, DEFAULT_BOT_LIST_UI, EMPTY_LIBRARY, newBotId, newGroupId, presetFromBot, pushHistory, type Bot, type BotGroup, type BotListUi, type Library } from "../shared/bot";
 import { saveTeam, tabOf, teamTabs, withoutBot } from "../shared/groups";
 import { addImportedBots } from "../shared/library";
-import { displayTitle, startBotChat, syncBotWorkspaceTitle } from "../shared/chat";
+import { autoRenameModelLabel, displayTitle, startBotChat, syncBotWorkspaceTitle } from "../shared/chat";
 import { moveKey } from "../shared/sidebar";
 import { chatTranscript } from "../shared/transcript";
 import { chatRenameRpc, chatSuggestTitleRpc, ensureBotHomeRpc, MAX_CHAT_TITLE_CHARS, mountRpc, exportBotRpc, importBotRpc, importTeamRpc, systemPromptRpc } from "../shared/rpc";
@@ -547,6 +547,18 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
         // The plugin renames through its own daemon, so only chats on this host.
         onRename: botHost.isLocal ? () => setRenamingChat({ bot, chat }) : undefined,
         // Same host rule as Rename: this host's plugin writes the title and its daemon renames.
+        autoRenameLabel: botHost.isLocal
+          ? autoRenameModelLabel(
+              (latest.current.status === "ready" ? latest.current.values.autoRename : undefined) ?? DEFAULT_AUTO_RENAME,
+              localProviders.data,
+              {
+                bot,
+                defaultLabel: t("defaults.default"),
+                botModelLabel: t("autoRename.botModel"),
+                formatBotModel: (model) => t("autoRename.botModelValue", { model }),
+              },
+            )
+          : undefined,
         onAutoRename: botHost.isLocal ? async () => {
           try {
             const { title } = await suggestTitle({ agentId: chat.id });
@@ -581,7 +593,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
     menu.open({
       anchor,
       align: "end",
-      width: 232,
+      width: 268,
       title: t("common.bots"),
       entries: [
         {
@@ -595,7 +607,20 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
           onSelect: () => updateUi((current) => ({ ...current, chatSort: current.chatSort === "manual" ? "activity" : "manual" })),
         },
         { kind: "separator" },
-        { label: t("menus.autoRenameSettings"), icon: "Sparkles", onSelect: () => setAutoRenameSettings(true) },
+        {
+          label: t("menus.autoRenameSettings"),
+          icon: "Sparkles",
+          trailing: autoRenameModelLabel(
+            (latest.current.status === "ready" ? latest.current.values.autoRename : undefined) ?? DEFAULT_AUTO_RENAME,
+            localProviders.data,
+            {
+              defaultLabel: t("defaults.default"),
+              botModelLabel: t("autoRename.botModel"),
+              formatBotModel: (model) => t("autoRename.botModelValue", { model }),
+            },
+          ),
+          onSelect: () => setAutoRenameSettings(true),
+        },
         ...(openScreen ? [{ label: t("menus.manageRoutines"), icon: "Clock", onSelect: () => openScreen({ screenId: "bot-routines" }) }] : []),
       ],
     });
@@ -863,6 +888,12 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
           placeholder={t("surface.chatTitlePlaceholder")}
           maxLength={MAX_CHAT_TITLE_CHARS}
           onSuggest={async () => (await suggestTitle({ agentId: renamingChat.chat.id })).title}
+          autoRename={{
+            value: (settings.status === "ready" ? settings.values.autoRename : undefined) ?? DEFAULT_AUTO_RENAME,
+            localHost,
+            bot: renamingChat.bot,
+            onSave: (autoRename) => commit((values) => ({ ...values, autoRename })),
+          }}
           onClose={() => setRenamingChat(null)}
           onSubmit={async (title) => {
             await renameChat({ agentId: renamingChat.chat.id, title });

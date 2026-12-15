@@ -223,10 +223,14 @@ function MenuRow({ colors, entry, compact, onClose }: { colors: Colors; entry: E
           {pending ? <ActivityIndicator size="small" color={colors.foregroundMuted} /> : (entry.leading ?? <Icon name={entry.icon!} size={compact ? 18 : 14} color={entry.destructive ? colors.statusDanger : colors.foregroundMuted} />)}
         </View>
       ) : null}
-      <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: ui(compact ? 16 : 14), lineHeight: compact ? 22 : 18, color: tint }}>
+      <Text numberOfLines={1} style={{ flexShrink: entry.trailing ? 0 : 1, fontSize: ui(compact ? 16 : 14), lineHeight: compact ? 22 : 18, color: tint }}>
         {pending && entry.pendingLabel ? entry.pendingLabel : entry.label}
       </Text>
-      {entry.trailing ? <Text style={{ marginLeft: "auto", fontSize: ui(compact ? 14 : 12), color: colors.foregroundMuted }}>{entry.trailing}</Text> : null}
+      {!pending && entry.trailing ? (
+        <Text numberOfLines={1} style={{ marginLeft: "auto", flexShrink: 1, maxWidth: "55%", fontSize: ui(compact ? 14 : 12), color: colors.foregroundMuted }}>
+          {entry.trailing}
+        </Text>
+      ) : null}
       {entry.selected ? (
         <View style={{ marginLeft: "auto", width: 16, alignItems: "center", justifyContent: "center" }}>
           <Icon name="Check" size={16} color={colors.foregroundMuted} />
