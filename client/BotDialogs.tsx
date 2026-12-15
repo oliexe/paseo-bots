@@ -172,8 +172,8 @@ interface RenameDialogProps {
   placeholder?: string;
   submitLabel?: string;
   maxLength?: number;
-  /** Fills the input with a suggested name; only chat renames pass it. */
-  onSuggest?: () => Promise<string>;
+  /** Fills the input with a suggested name; receives a one-time override when the user changed the model without saving it as default. */
+  onSuggest?: (override?: AutoRename) => Promise<string>;
   /** Shows the active summarization model and lets the user adjust it inline; only chat renames pass it. */
   autoRename?: RenameAutoRenameConfig;
   onClose(): void;
@@ -192,26 +192,29 @@ export function RenameDialog({ colors, title, initialValue, placeholder, submitL
   const [pending, setPending] = useState(false);
   const [suggesting, setSuggesting] = useState(false);
   const [editingModel, setEditingModel] = useState(false);
+  const [savingDefault, setSavingDefault] = useState(false);
+  const [savedModel, setSavedModel] = useState<AutoRename>(autoRename?.value ?? DEFAULT_AUTO_RENAME);
   const [modelDraft, setModelDraft] = useState<AutoRename>(autoRename?.value ?? DEFAULT_AUTO_RENAME);
-  const modelDraftRef = useRef<AutoRename>(modelDraft);
-  const savedModelRef = useRef<AutoRename>(autoRename?.value ?? DEFAULT_AUTO_RENAME);
+  const isOneTime = !!autoRename && JSON.stringify(modelDraft) !== JSON.stringify(savedModel);
   const invalid = !draft.trim();
-  const submitDisabled = pending || suggesting || draft === initialValue || invalid;
+  const submitDisabled = pending || suggesting || savingDefault || draft === initialValue || invalid;
 
-  const flushModel = async (): Promise<boolean> => {
-    if (!autoRename) return true;
-    const next = modelDraftRef.current;
-    if (JSON.stringify(next) === JSON.stringify(savedModelRef.current)) return true;
-    const ok = await autoRename.onSave(next);
-    if (ok !== false) {
-      savedModelRef.current = next;
-      return true;
+  const saveDefaultModel = async () => {
+    if (!autoRename || !isOneTime || savingDefault || pending || suggesting) return;
+    setSavingDefault(true);
+    try {
+      const ok = await autoRename.onSave(modelDraft);
+      if (ok !== false) {
+        setSavedModel(modelDraft);
+        setEditingModel(false);
+      }
+    } finally {
+      setSavingDefault(false);
     }
-    return false;
   };
 
   const submit = async () => {
-    if (pending || suggesting || draft === initialValue) return;
+    if (pending || suggesting || savingDefault || draft === initialValue) return;
     if (invalid) {
       setError(t("rename.required"));
       return;
@@ -219,7 +222,6 @@ export function RenameDialog({ colors, title, initialValue, placeholder, submitL
     try {
       setPending(true);
       await onSubmit(draft.trim());
-      void flushModel();
       setPending(false);
       onClose();
     } catch (err) {
@@ -228,11 +230,11 @@ export function RenameDialog({ colors, title, initialValue, placeholder, submitL
     }
   };
   const suggest = async () => {
-    if (!onSuggest || suggesting || pending) return;
+    if (!onSuggest || suggesting || pending || savingDefault) return;
     setSuggesting(true);
     try {
-      if (!(await flushModel())) return;
-      const next = await onSuggest();
+      // Unsaved inline model edits apply to this summary only; global settings only change on "Save as default".
+      const next = await onSuggest(isOneTime ? modelDraft : undefined);
       setDraft(next);
       setError(null);
     } catch (err) {
@@ -242,8 +244,7 @@ export function RenameDialog({ colors, title, initialValue, placeholder, submitL
     }
   };
   const cancel = () => {
-    if (pending) return;
-    void flushModel();
+    if (pending || savingDefault) return;
     onClose();
   };
 
@@ -282,50 +283,60 @@ export function RenameDialog({ colors, title, initialValue, placeholder, submitL
           {onSuggest ? (
             <View style={{ gap: 10 }}>
               <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "space-between", flexWrap: "wrap", gap: 8 }}>
-                <Button colors={colors} variant="outline" icon="Sparkles" label={suggesting ? t("rename.suggesting") : t("rename.suggest")} loading={suggesting} disabled={pending} onPress={() => void suggest()} />
+                <Button colors={colors} variant="outline" icon="Sparkles" label={suggesting ? t("rename.suggesting") : t("rename.suggest")} loading={suggesting} disabled={pending || savingDefault} onPress={() => void suggest()} />
                 {autoRename ? (
                   <AutoRenameModelChip
                     colors={colors}
                     localHost={autoRename.localHost}
                     bot={autoRename.bot}
                     value={modelDraft}
+                    oneTime={isOneTime}
                     open={editingModel}
-                    disabled={pending || suggesting}
-                    onPress={() => {
-                      if (editingModel) void flushModel();
-                      setEditingModel((open) => !open);
-                    }}
+                    disabled={pending || suggesting || savingDefault}
+                    onPress={() => setEditingModel((open) => !open)}
                   />
                 ) : null}
               </View>
               {autoRename && editingModel ? (
-                <AutoRenameSettings
-                  localHost={autoRename.localHost}
-                  value={modelDraft}
-                  bot={autoRename.bot}
-                  trailing={
-                    <SectionLink
+                <View style={{ padding: 12, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface1, gap: 10 }}>
+                  <AutoRenameSettings
+                    localHost={autoRename.localHost}
+                    value={modelDraft}
+                    bot={autoRename.bot}
+                    title={t("autoRename.summaryModel")}
+                    trailing={
+                      <Text style={{ fontSize: ui(12), color: isOneTime ? colors.accent : colors.foregroundMuted }}>
+                        {isOneTime ? t("autoRename.scopeOnce") : t("autoRename.scopeDefault")}
+                      </Text>
+                    }
+                    onChange={(patch) => setModelDraft((current) => ({ ...current, ...patch }))}
+                  />
+                  <View style={{ flexDirection: "row", alignItems: "center", justifyContent: "flex-end", flexWrap: "wrap", gap: 8 }}>
+                    <Button
                       colors={colors}
-                      label={t("common.done")}
-                      icon="Check"
-                      onPress={() => {
-                        void flushModel();
-                        setEditingModel(false);
-                      }}
+                      size="xs"
+                      variant="ghost"
+                      label={t("autoRename.useOnce")}
+                      disabled={savingDefault || pending || suggesting}
+                      onPress={() => setEditingModel(false)}
                     />
-                  }
-                  onChange={(patch) => {
-                    const next = { ...modelDraftRef.current, ...patch };
-                    modelDraftRef.current = next;
-                    setModelDraft(next);
-                  }}
-                />
+                    <Button
+                      colors={colors}
+                      size="xs"
+                      variant="secondary"
+                      label={savingDefault ? t("autoRename.savingDefault") : t("autoRename.saveAsDefault")}
+                      loading={savingDefault}
+                      disabled={!isOneTime || pending || suggesting}
+                      onPress={() => void saveDefaultModel()}
+                    />
+                  </View>
+                </View>
               ) : null}
             </View>
           ) : null}
           {error ? <Text accessibilityRole="alert" style={{ color: colors.statusDanger, fontSize: ui(14) }}>{error}</Text> : null}
-          <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
-            <DialogButton colors={colors} label={t("common.cancel")} disabled={pending} onPress={cancel} />
+          <View style={{ flexDirection: "row", alignItems: "center", gap: 8, ...(editingModel ? { borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 12 } : {}) }}>
+            <DialogButton colors={colors} label={t("common.cancel")} disabled={pending || savingDefault} onPress={cancel} />
             <DialogButton colors={colors} label={pending ? t("rename.saving") : submitLabel} primary disabled={submitDisabled} onPress={() => void submit()} />
           </View>
         </View>
@@ -340,6 +351,7 @@ function AutoRenameModelChip({
   localHost,
   bot,
   value,
+  oneTime,
   open,
   disabled,
   onPress,
@@ -348,6 +360,7 @@ function AutoRenameModelChip({
   localHost: LocalHost;
   bot: Pick<Bot, "provider" | "model">;
   value: AutoRename;
+  oneTime: boolean;
   open: boolean;
   disabled?: boolean;
   onPress(): void;
@@ -356,13 +369,14 @@ function AutoRenameModelChip({
   const providers = useProviders(useBotHost(null, localHost));
   const { hovered, hoverProps } = useHover();
   const tokens = nativeTokens(colors);
-  const label = autoRenameModelLabel(value, providers.data, {
+  const baseLabel = autoRenameModelLabel(value, providers.data, {
     bot,
     defaultLabel: t("defaults.default"),
     botModelLabel: t("autoRename.botModel"),
     formatBotModel: (model) => t("autoRename.botModelValue", { model }),
   });
-  const tint = open || hovered ? colors.foreground : colors.foregroundMuted;
+  const label = oneTime ? t("autoRename.onceTag", { model: baseLabel }) : baseLabel;
+  const tint = open || hovered || oneTime ? colors.foreground : colors.foregroundMuted;
   return (
     <Pressable
       accessibilityRole="button"
@@ -380,7 +394,7 @@ function AutoRenameModelChip({
         paddingHorizontal: 10,
         borderRadius: 12,
         borderWidth: 1,
-        borderColor: open ? colors.accent : tokens.borderAccent,
+        borderColor: open || oneTime ? colors.accent : tokens.borderAccent,
         backgroundColor: open || hovered || pressed ? colors.surface2 : "transparent",
         opacity: disabled ? 0.5 : 1,
       })}

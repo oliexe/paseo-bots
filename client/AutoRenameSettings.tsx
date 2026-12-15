@@ -15,6 +15,7 @@ export function AutoRenameSettings({
   value,
   onChange,
   bot,
+  title,
   trailing,
 }: {
   localHost: { id: string; label: string };
@@ -22,6 +23,8 @@ export function AutoRenameSettings({
   onChange(patch: Partial<AutoRename>): void;
   /** When opened for a specific chat, shows which bot model Automatic resolves to. */
   bot?: Pick<Bot, "provider" | "model">;
+  /** Overrides the section title (e.g. "Summary model" inside Rename chat). */
+  title?: string;
   trailing?: ReactNode;
 }) {
   const t = useStrings(surfaceStrings);
@@ -37,7 +40,7 @@ export function AutoRenameSettings({
       ? t("autoRename.providerHintBot", { model: botModel })
       : t("autoRename.providerHint");
   return (
-    <SettingsSection title={t("autoRename.title")} info={t("autoRename.info")} trailing={trailing}>
+    <SettingsSection title={title ?? t("autoRename.title")} info={t("autoRename.info")} trailing={trailing}>
       <SettingsCard>
         <SettingsSelect
           label={t("autoRename.engine")}

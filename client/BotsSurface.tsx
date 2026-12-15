@@ -886,8 +886,9 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
           title={t("surface.renameChat")}
           initialValue={displayTitle(renamingChat.chat.title)}
           placeholder={t("surface.chatTitlePlaceholder")}
+          submitLabel={t("common.save")}
           maxLength={MAX_CHAT_TITLE_CHARS}
-          onSuggest={async () => (await suggestTitle({ agentId: renamingChat.chat.id })).title}
+          onSuggest={async (override) => (await suggestTitle({ agentId: renamingChat.chat.id, ...(override ? { override } : {}) })).title}
           autoRename={{
             value: (settings.status === "ready" ? settings.values.autoRename : undefined) ?? DEFAULT_AUTO_RENAME,
             localHost,

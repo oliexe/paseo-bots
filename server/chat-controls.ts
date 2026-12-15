@@ -33,8 +33,8 @@ export class ChatControls {
       await this.daemon.rename(agentId, title);
       return { ok: true };
     });
-    server.handle(chatSuggestTitleRpc, async ({ agentId }, context) => ({
-      title: await suggestChatTitle({ host: this.host, paseo: context.paseo, daemon: this.daemon, agentId }),
+    server.handle(chatSuggestTitleRpc, async ({ agentId, override }, context) => ({
+      title: await suggestChatTitle({ host: this.host, paseo: context.paseo, daemon: this.daemon, agentId, override }),
     }));
     server.handle(chatSeenRpc, ({ agentIds, visible }) => this.seen(agentIds, visible));
   }

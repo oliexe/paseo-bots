@@ -1,6 +1,6 @@
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
-import { BotGroupSchema, BotMcpServerSchema, BotSchema, McpServerConfigSchema, McpToolSchema, TeamFileTeamSchema } from "./bot";
+import { AutoRenameSchema, BotGroupSchema, BotMcpServerSchema, BotSchema, McpServerConfigSchema, McpToolSchema, TeamFileTeamSchema } from "./bot";
 import { ProposalSchema, ProposalSkillSchema } from "./proposals";
 
 const BotId = z.string().regex(/^[a-z0-9-]+$/);
@@ -398,10 +398,10 @@ export const chatRenameRpc = defineRpc({
   output: z.object({ ok: z.boolean() }),
 });
 
-/** A short title for a bot chat from its messages, by the Auto-rename model. Renames nothing. */
+/** A short title for a bot chat from its messages, by the Auto-rename model (or a one-time override). Renames nothing. */
 export const chatSuggestTitleRpc = defineRpc({
   name: "bots.chat.suggest-title",
-  input: z.object({ agentId: AgentId }),
+  input: z.object({ agentId: AgentId, override: AutoRenameSchema.optional() }),
   output: z.object({ title: z.string().min(1).max(MAX_CHAT_TITLE_CHARS) }),
 });
 

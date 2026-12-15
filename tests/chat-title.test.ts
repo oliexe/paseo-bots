@@ -151,6 +151,24 @@ describe("chat title", () => {
     expect(create).not.toHaveBeenCalled();
   });
 
+  it("uses a one-time override instead of persisted Auto-rename settings when provided", async () => {
+    const { paseo, create } = fakePaseo();
+    const host = fakeHost([makeBot({ provider: "claude", model: null })]);
+    const daemon = { deleteAgent: vi.fn(async () => {}) };
+
+    const title = await suggestChatTitle({
+      host,
+      paseo: paseo as never,
+      daemon,
+      agentId: "chat-1",
+      override: { ...DEFAULT_AUTO_RENAME, engine: "paseo", provider: "codex", model: "gpt-5.1-codex-mini" },
+    });
+
+    expect(title).toBe("Q3 launch plan");
+    expect(create.mock.calls[0]![0].config.provider).toBe("codex/gpt-5.1-codex-mini");
+    expect(daemon.deleteAgent).toHaveBeenCalledWith(create.mock.calls[0]![0].agentId);
+  });
+
   it("formats the active Auto-rename model label across Paseo, bot fallback, and CLI modes", () => {
     const providers = [
       {

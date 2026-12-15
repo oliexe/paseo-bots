@@ -159,18 +159,20 @@ export async function suggestChatTitle({
   paseo,
   daemon,
   agentId,
+  override,
 }: {
   host: Pick<BotsHost, "values" | "bot">;
   paseo: PaseoApi;
   daemon: Pick<DaemonControl, "deleteAgent">;
   agentId: string;
+  override?: AutoRename;
 }): Promise<string> {
   const chat = (await paseo.agents.ref(agentId).refresh())?.agent;
   const botId = chat?.labels?.[BOT_LABEL];
   if (!chat || !botId) throw new Error("Only bot chats can be renamed here.");
   const excerpt = chatExcerpt(await readTitleMessages(paseo, agentId));
   if (!excerpt) throw new Error("This chat has no messages to title yet.");
-  const settings = (await host.values())?.autoRename ?? DEFAULT_AUTO_RENAME;
+  const settings = override ?? (await host.values())?.autoRename ?? DEFAULT_AUTO_RENAME;
   const prompt = titlePrompt(excerpt);
   let raw: string;
   if (settings.engine === "cli") {
