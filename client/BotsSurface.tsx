@@ -49,7 +49,7 @@ import { ui, useTypeScale } from "./typography";
 import { mergeBotEdit, type BotEdit } from "../shared/bot-edits";
 import { useSurfaceVisibility } from "./useSurfaceVisibility";
 import { useDraftStore } from "./chat/composer/drafts";
-import { composerDraftKey } from "./chat/composer/logic";
+import { composerDraftKey, type ClientSlashCommandKind } from "./chat/composer/logic";
 import { beginDraftCreation } from "./chat/composer/draft-creation";
 
 type Colors = PluginTheme["colors"];
@@ -653,6 +653,24 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
         if (surfaceVisibility.isVisible()) select(next);
         else setSelection(next);
       }}
+      onArchived={(chatId, kind) => {
+        if (currentUi().pinnedChats.some((pin) => pin.botId === selectedBot.id && pin.chatId === chatId)) {
+          updateUi((current) => ({ ...current, pinnedChats: current.pinnedChats.filter((pin) => !(pin.botId === selectedBot.id && pin.chatId === chatId)) }));
+        }
+        if (selectionRef.current !== selectionKey) return;
+        if (kind === "replace-agent-with-draft") {
+          const next = { botId: selectedBot.id, chatId: null };
+          if (surfaceVisibility.isVisible()) select(next);
+          else setSelection(next);
+          return;
+        }
+        if (openScreen && surfaceVisibility.isVisible()) {
+          void flush();
+          openScreen({ screenId: "bots" });
+        } else {
+          setSelection(null);
+        }
+      }}
       onOpenChat={(chatId) => select({ botId: selectedBot.id, chatId })}
       onOpenBotChat={(botId, chatId) => select({ botId, chatId })}
     />
@@ -924,11 +942,12 @@ interface SelectedChatProps {
   onBotMenu(anchor: LayoutRectangle | null): void;
   onTogglePanel(): void;
   onStarted(chatId: string): void;
+  onArchived(chatId: string, kind: ClientSlashCommandKind): void;
   onOpenChat(chatId: string): void;
   onOpenBotChat?(botId: string, chatId: string): void;
 }
 
-function SelectedChat({ visible, colors, theme, bot, library, selection, selectionIdentity, localHost, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onOpenChat, onOpenBotChat }: SelectedChatProps) {
+function SelectedChat({ visible, colors, theme, bot, library, selection, selectionIdentity, localHost, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onArchived, onOpenChat, onOpenBotChat }: SelectedChatProps) {
   const host = useBotHost(bot.hostId, localHost);
   const chat = useChat(host.api, selection.chatId, host.isLocal);
   useChatSeen(selection.chatId, host.isLocal, visible, chat.agent?.requiresAttention === true, !chat.loading && !!chat.agent);
@@ -996,6 +1015,15 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
     });
   }, [host.api, selection, selectionIdentity]);
 
+  const runClientCommand = async (kind: ClientSlashCommandKind) => {
+    const chatId = selection.chatId;
+    if (!chatId) return;
+    if (!host.api) throw new Error(t("surface.offline", { host: host.label }));
+    await host.api.agents.ref(chatId).archive();
+    void queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", host.key, bot.id] });
+    onArchived(chatId, kind);
+  };
+
   return (
     <ChatPane
       colors={colors}
@@ -1014,6 +1042,7 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
       onBotMenu={onBotMenu}
       onTogglePanel={onTogglePanel}
       onStart={start}
+      onClientCommand={selection.chatId ? runClientCommand : undefined}
       onOpenChat={onOpenChat}
       onOpenBotChat={onOpenBotChat}
     />

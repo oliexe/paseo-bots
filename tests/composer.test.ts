@@ -3,6 +3,7 @@ import type { ComposerAttachment } from "../shared/attachments";
 import {
   activeTurnBehaviorFor,
   applyCommand,
+  CLIENT_SLASH_COMMANDS,
   commandQuery,
   composerDraftKey,
   contextUsage,
@@ -16,6 +17,7 @@ import {
   parseSendBehavior,
   resolveActiveSendBehavior,
   resolveAlternateAction,
+  resolveClientSlashCommand,
   resolveDefaultAction,
   resolveEnterKey,
   resolveMaxInputHeight,
@@ -26,6 +28,7 @@ import {
   shouldDrainQueue,
   submitAccessibilityLabel,
   takeQueued,
+  withPluginCommands,
   type ComposerDraft,
 } from "../client/chat/composer/logic";
 
@@ -213,9 +216,42 @@ describe("slash commands", () => {
     expect(commandQuery("hello /x")).toBeNull();
   });
 
-  it("ranks prefix matches before substring matches", () => {
+  it("ranks exact matches before prefix and substring matches across names and aliases", () => {
     expect(filterCommands(commands, "c").map((command) => command.name)).toEqual(["clear", "compact", "pr-comments"]);
     expect(filterCommands(commands, "").map((command) => command.name)).toEqual(["clear", "compact", "pr-comments", "review"]);
+    expect(filterCommands(CLIENT_SLASH_COMMANDS, "new").map((command) => command.name)).toEqual(["clear"]);
+    expect(filterCommands(CLIENT_SLASH_COMMANDS, "quit").map((command) => command.name)).toEqual(["exit"]);
+    expect(filterCommands(CLIENT_SLASH_COMMANDS, "q").map((command) => command.name)).toEqual(["exit"]);
+    const withPrefixCollision = [
+      ...CLIENT_SLASH_COMMANDS,
+      { name: "new-feature", description: "Feature", argumentHint: "" },
+    ];
+    expect(filterCommands(withPrefixCollision, "new").map((command) => command.name)).toEqual(["clear", "new-feature"]);
     expect(applyCommand(commands[0]!)).toBe("/review ");
+  });
+
+  it("resolves Paseo built-in client slash commands and guards", () => {
+    expect(resolveClientSlashCommand({ text: "/clear", hasAttachments: false })?.clientKind).toBe("replace-agent-with-draft");
+    expect(resolveClientSlashCommand({ text: "/new", hasAttachments: false })?.clientKind).toBe("replace-agent-with-draft");
+    expect(resolveClientSlashCommand({ text: " /Clear ", hasAttachments: false })?.clientKind).toBe("replace-agent-with-draft");
+    expect(resolveClientSlashCommand({ text: "/exit", hasAttachments: false })?.clientKind).toBe("archive-agent");
+    expect(resolveClientSlashCommand({ text: "/quit", hasAttachments: false })?.clientKind).toBe("archive-agent");
+    expect(resolveClientSlashCommand({ text: "/q", hasAttachments: false })?.clientKind).toBe("archive-agent");
+    expect(resolveClientSlashCommand({ text: "/clear", hasAttachments: true })).toBeNull();
+    expect(resolveClientSlashCommand({ text: "/clear now", hasAttachments: false })).toBeNull();
+    expect(resolveClientSlashCommand({ text: "/clearly", hasAttachments: false })).toBeNull();
+    expect(resolveClientSlashCommand({ text: "clear", hasAttachments: false })).toBeNull();
+  });
+
+  it("hides colliding provider commands by both name and alias", () => {
+    const provider = [
+      { name: "clear", description: "provider clear", argumentHint: "" },
+      { name: "new", description: "provider new", argumentHint: "" },
+      { name: "exit", description: "provider exit", argumentHint: "" },
+      { name: "quit", description: "provider quit", argumentHint: "" },
+      { name: "q", description: "provider q", argumentHint: "" },
+      { name: "compact", description: "provider compact", argumentHint: "" },
+    ];
+    expect(withPluginCommands(CLIENT_SLASH_COMMANDS, provider).map((command) => command.name)).toEqual(["exit", "clear", "compact"]);
   });
 });

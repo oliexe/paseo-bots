@@ -301,11 +301,44 @@ export function ringRotations(percent: number): { right: number; left: number | 
 
 // ---------------------------------------------------------------- slash commands
 
+export type ClientSlashCommandKind = "archive-agent" | "replace-agent-with-draft";
+
 export interface SlashCommand {
   name: string;
   description: string;
   argumentHint: string;
   kind?: "command" | "skill";
+  aliases?: readonly string[];
+  clientKind?: ClientSlashCommandKind;
+  execution?: "immediate";
+}
+
+export interface ClientSlashCommand extends SlashCommand {
+  readonly aliases: readonly string[];
+  readonly clientKind: ClientSlashCommandKind;
+  readonly execution: "immediate";
+}
+
+/** Paseo's built-in client slash commands, mirrored because the plugin SDK doesn't expose them. */
+export const CLIENT_SLASH_COMMANDS: readonly ClientSlashCommand[] = [
+  { name: "exit", aliases: ["quit", "q"], description: "Archive the current chat", argumentHint: "", kind: "command", clientKind: "archive-agent", execution: "immediate" },
+  { name: "clear", aliases: ["new"], description: "Archive this chat and start a new chat", argumentHint: "", kind: "command", clientKind: "replace-agent-with-draft", execution: "immediate" },
+];
+
+const CLIENT_SLASH_COMMAND_BY_NAME = new Map<string, ClientSlashCommand>();
+for (const command of CLIENT_SLASH_COMMANDS) {
+  CLIENT_SLASH_COMMAND_BY_NAME.set(command.name.toLowerCase(), command);
+  for (const alias of command.aliases) CLIENT_SLASH_COMMAND_BY_NAME.set(alias.toLowerCase(), command);
+}
+
+/** Matches an exact Paseo client slash command (e.g. /clear, /new, /exit) when no files are attached. */
+export function resolveClientSlashCommand({ text, hasAttachments }: { text: string; hasAttachments: boolean }): ClientSlashCommand | null {
+  if (hasAttachments) return null;
+  const trimmed = text.trim();
+  if (!trimmed.startsWith("/")) return null;
+  const name = trimmed.slice(1).toLowerCase();
+  if (!name || /\s/.test(name)) return null;
+  return CLIENT_SLASH_COMMAND_BY_NAME.get(name) ?? null;
 }
 
 /** The partial command name while the draft is a lone `/word` being typed, else null. */
@@ -314,24 +347,30 @@ export function commandQuery(text: string): string | null {
   return match ? match[1]!.toLowerCase() : null;
 }
 
-/** The plugin's own commands first; a provider command with the same name is hidden (Paseo's mergeSlashCommandSources). */
+/** The plugin's own commands first; a provider command with the same name or alias is hidden (Paseo's mergeSlashCommandSources). */
 export function withPluginCommands(plugin: readonly SlashCommand[], provider: readonly SlashCommand[]): SlashCommand[] {
-  const taken = new Set(plugin.map((command) => command.name));
-  return [...plugin, ...provider.filter((command) => !taken.has(command.name))];
+  const taken = new Set<string>();
+  for (const command of plugin) {
+    taken.add(command.name.toLowerCase());
+    for (const alias of command.aliases ?? []) taken.add(alias.toLowerCase());
+  }
+  return [...plugin, ...provider.filter((command) => !taken.has(command.name.toLowerCase()))];
 }
 
-/** Prefix matches first, then substring matches, each alphabetical. */
+/** Exact matches first, then prefix matches, then substring matches across names and aliases, each alphabetical. */
 export function filterCommands(commands: readonly SlashCommand[], query: string, limit = 50): SlashCommand[] {
   const q = query.toLowerCase();
+  const exact: SlashCommand[] = [];
   const prefix: SlashCommand[] = [];
   const contains: SlashCommand[] = [];
   for (const command of commands) {
-    const name = command.name.toLowerCase();
-    if (name.startsWith(q)) prefix.push(command);
-    else if (q && name.includes(q)) contains.push(command);
+    const terms = [command.name, ...(command.aliases ?? [])].map((term) => term.toLowerCase());
+    if (q && terms.includes(q)) exact.push(command);
+    else if (terms.some((term) => term.startsWith(q))) prefix.push(command);
+    else if (q && terms.some((term) => term.includes(q))) contains.push(command);
   }
   const byName = (a: SlashCommand, b: SlashCommand) => a.name.localeCompare(b.name);
-  return [...prefix.sort(byName), ...contains.sort(byName)].slice(0, limit);
+  return [...exact.sort(byName), ...prefix.sort(byName), ...contains.sort(byName)].slice(0, limit);
 }
 
 export function applyCommand(command: SlashCommand): string {
