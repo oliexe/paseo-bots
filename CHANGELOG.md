@@ -2,6 +2,21 @@
 
 Release Please writes this file from conventional commit messages (`feat:`, `fix:`, `perf:`, `docs:`).
 
+## [0.6.0](https://github.com/oliexe/paseo-bots/compare/v0.5.2...v0.6.0) (2026-12-15)
+
+
+### Features
+
+* auto-rename bot chats with a light model or local CLI ([#43](https://github.com/oliexe/paseo-bots/issues/43)) ([85099f8](https://github.com/oliexe/paseo-bots/commit/85099f8afabe1514edb5174a29bd2478703e12d5))
+* support Paseo client slash commands in bot composer ([#42](https://github.com/oliexe/paseo-bots/issues/42)) ([43cda24](https://github.com/oliexe/paseo-bots/commit/43cda2499be717d20f0384af4dffad485f6f464c))
+
+
+### Bug fixes
+
+* allow auto-summarize for unlabeled bot workspace chats ([#50](https://github.com/oliexe/paseo-bots/issues/50)) ([31de4f7](https://github.com/oliexe/paseo-bots/commit/31de4f780039a6a6ea952c9a2d8ea74c8b7112a5))
+* make bot handoff notifications one-shot and suppress inline duplicates ([#49](https://github.com/oliexe/paseo-bots/issues/49)) ([210bc29](https://github.com/oliexe/paseo-bots/commit/210bc29d642049451c9c60c82ff48d117969fd3e))
+* pass PASEO_PASSWORD to the plugin's own daemon connections ([#51](https://github.com/oliexe/paseo-bots/issues/51)) ([c7984d3](https://github.com/oliexe/paseo-bots/commit/c7984d3abbd60ab50d6322ede55bf63b14579c03)), closes [#48](https://github.com/oliexe/paseo-bots/issues/48)
+
 ## [0.5.2](https://github.com/oliexe/paseo-bots/compare/v0.5.1...v0.5.2) (2026-12-15)
 
 

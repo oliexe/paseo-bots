@@ -1,6 +1,6 @@
 {
   "name": "@oliexe/paseo-bots",
-  "version": "0.5.2",
+  "version": "0.6.0",
   "files": [
     "paseo-plugin.json",
     "npm-shrinkwrap.json",
