@@ -82,16 +82,33 @@ export class BotsHost {
     const snapshot = await this.paseo?.agents.ref(agentId).refresh().catch(() => null);
     if (!snapshot) return null;
     const labels = snapshot.agent.labels ?? {};
-    const botId = labels[BOT_LABEL] ?? (await this.botIdFromWorkspace(snapshot.agent));
+    const botId = await this.botIdForAgent(snapshot.agent);
     if (this.chatBots.size > 500) this.chatBots.clear();
     this.chatBots.set(agentId, botId);
     return botId ? { botId, title: snapshot.agent.title ?? null, routineId: labels[ROUTINE_LABEL] ?? null, labels } : null;
   }
 
+  /**
+   * The bot an agent snapshot belongs to: its bot label first (as the chat list
+   * does), else its bot's dedicated workspace for ordinary, unlabeled chats.
+   */
+  async botIdForAgent(
+    agent: { internal?: boolean; labels?: Record<string, string>; workspaceId?: string | null },
+    paseo: PaseoApi | null = this.paseo,
+  ): Promise<string | null> {
+    const labeled = agent.labels?.[BOT_LABEL];
+    if (labeled) return labeled;
+    if (agent.internal || isNotBotChat(agent.labels)) return null;
+    return this.botIdFromWorkspace(agent, paseo);
+  }
+
   /** Falls back to the workspace when a chat was started directly inside a bot's dedicated workspace in Paseo. */
-  private async botIdFromWorkspace(agent: { internal?: boolean; labels?: Record<string, string>; workspaceId?: string | null }): Promise<string | null> {
-    if (agent.internal || isNotBotChat(agent.labels) || !agent.workspaceId || !this.paseo?.workspaces?.ref) return null;
-    const workspace = await this.paseo.workspaces.ref(agent.workspaceId).refresh().catch(() => null);
+  private async botIdFromWorkspace(
+    agent: { workspaceId?: string | null },
+    paseo: PaseoApi | null = this.paseo,
+  ): Promise<string | null> {
+    if (!agent.workspaceId || !paseo?.workspaces?.ref) return null;
+    const workspace = await paseo.workspaces.ref(agent.workspaceId).refresh().catch(() => null);
     if (!workspace) return null;
     const bots = await this.bots();
     return bots.find((bot) => isBotWorkspace(workspace, bot))?.id ?? null;

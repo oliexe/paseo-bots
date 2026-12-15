@@ -1,7 +1,7 @@
 import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
-import { BOT_LABEL, DEFAULT_AUTO_RENAME, type AutoRename } from "../shared/bot";
+import { DEFAULT_AUTO_RENAME, type AutoRename } from "../shared/bot";
 import { HELPER_LABEL, resolveDefaultModel } from "../shared/chat";
 import { MAX_CHAT_TITLE_CHARS } from "../shared/rpc";
 import type { DaemonControl } from "./daemon-control";
@@ -163,14 +163,14 @@ export async function suggestChatTitle({
   agentId,
   override,
 }: {
-  host: Pick<BotsHost, "values" | "bot">;
+  host: Pick<BotsHost, "values" | "bot" | "botIdForAgent">;
   paseo: PaseoApi;
   daemon: Pick<DaemonControl, "deleteAgent">;
   agentId: string;
   override?: AutoRename;
 }): Promise<string> {
   const chat = (await paseo.agents.ref(agentId).refresh())?.agent;
-  const botId = chat?.labels?.[BOT_LABEL];
+  const botId = chat ? await host.botIdForAgent(chat, paseo) : null;
   if (!chat || !botId) throw new Error("Only bot chats can be renamed here.");
   const excerpt = chatExcerpt(await readTitleMessages(paseo, agentId));
   if (!excerpt) throw new Error("This chat has no messages to title yet.");
