@@ -195,3 +195,74 @@ describe("switching back to a chat", () => {
     await act(async () => release());
   });
 });
+
+describe("a host that stops delivering live events (#35)", () => {
+  function host(initial: ReturnType<typeof entry>[]) {
+    const timeline = { entries: initial, served: initial };
+    let listener: ((event: unknown) => void) | null = null;
+    const page = (selected: ReturnType<typeof entry>[], all: ReturnType<typeof entry>[]) => ({
+      entries: selected, epoch: "e",
+      startCursor: selected[0] ? { epoch: "e", seq: selected[0].seqStart } : null,
+      endCursor: selected.at(-1) ? { epoch: "e", seq: selected.at(-1)!.seqStart } : null,
+      hasOlder: false, hasNewer: false, reset: false, staleCursor: false, gap: false, error: null, agent: null,
+      all,
+    });
+    const handle = {
+      current: () => null,
+      subscribe: () => () => {},
+      refresh: async () => null,
+      timeline: {
+        subscribe: vi.fn((next: (event: unknown) => void) => { listener = next; return () => { if (listener === next) listener = null; }; }),
+        refetch: vi.fn(async (options: { direction: string; cursor?: { seq: number } }) => {
+          const all = timeline.served;
+          if (options.direction === "after") return page(all.filter((e) => e.seqEnd > options.cursor!.seq), all);
+          return page(all.slice(-40), all);
+        }),
+      },
+    };
+    const api = { agents: { ref: () => handle } } as unknown as PaseoApi;
+    return { api, handle, timeline, emit: (event: unknown) => listener?.(event) };
+  }
+
+  it("reads new messages on the poll when no live event arrives", async () => {
+    vi.useFakeTimers();
+    const h = host([entry(1, "user_message", "hello")]);
+    let state!: ChatState;
+    function Harness() { state = useChat(h.api, "chat"); return null; }
+    await act(async () => { root = create(<Harness />); });
+    h.timeline.served = [...h.timeline.served, entry(2, "assistant_message", "reply nobody announced")];
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_100); });
+    expect(state.entries.at(-1)!.item).toMatchObject({ text: "reply nobody announced" });
+  });
+
+  it("listens again after the timeline subscription fails", async () => {
+    vi.useFakeTimers();
+    const h = host([entry(1, "user_message", "hello")]);
+    function Harness() { useChat(h.api, "chat"); return null; }
+    await act(async () => { root = create(<Harness />); });
+    expect(h.handle.timeline.subscribe).toHaveBeenCalledTimes(1);
+    await act(async () => { h.emit({ agentId: "chat", event: { type: "error", error: "connection lost" } }); await vi.advanceTimersByTimeAsync(2_100); });
+    expect(h.handle.timeline.subscribe).toHaveBeenCalledTimes(2);
+  });
+
+  it("keeps what a chat showed when switching back serves an older tail", async () => {
+    vi.useFakeTimers();
+    const first = [entry(1, "user_message", "hello"), entry(2, "assistant_message", "hi")];
+    const h = host(first);
+    let state!: ChatState;
+    function Harness({ id }: { id: string | null }) { state = useChat(h.api, id); return null; }
+    await act(async () => { root = create(<Harness id="chat" />); });
+    h.timeline.served = [...first, entry(3, "user_message", "latest prompt"), entry(4, "assistant_message", "latest answer")];
+    await act(async () => { h.emit({ agentId: "chat", event: { type: "append" } }); await vi.advanceTimersByTimeAsync(100); });
+    expect(state.entries).toHaveLength(4);
+    await act(async () => root!.update(<Harness id={null} />));
+    // The host serves a stale projection on the next mount.
+    h.timeline.served = first;
+    await act(async () => root!.update(<Harness id="chat" />));
+    expect(state.entries.map((e) => e.item)).toMatchObject([{ text: "hello" }, { text: "hi" }, { text: "latest prompt" }, { text: "latest answer" }]);
+    // Once the host catches up, the chat reads on from where it was.
+    h.timeline.served = [...first, entry(3, "user_message", "latest prompt"), entry(4, "assistant_message", "latest answer"), entry(5, "assistant_message", "newest")];
+    await act(async () => { await vi.advanceTimersByTimeAsync(3_100); });
+    expect(state.entries.at(-1)!.item).toMatchObject({ text: "newest" });
+  });
+});

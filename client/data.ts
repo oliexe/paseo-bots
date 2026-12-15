@@ -100,8 +100,9 @@ export function useBotChats(host: BotHost, botId: string) {
   return useQuery({
     queryKey: ["paseo-bots", "chats", host.key, botId],
     enabled: !!host.api,
-    // The local host pushes agent updates (useChatInvalidation); other hosts are polled.
-    refetchInterval: host.isLocal ? false : 15_000,
+    // The local host also pushes agent updates (useChatInvalidation), but a host can stop
+    // delivering them (#35), so every host is polled as a fallback.
+    refetchInterval: 15_000,
     queryFn: ({ signal }): Promise<BotChat[]> => listBotChats(host.api!, botId, signal, host.key),
   });
 }
