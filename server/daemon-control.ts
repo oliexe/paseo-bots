@@ -20,10 +20,20 @@ export async function localDaemonListen(): Promise<string> {
   return status.listen;
 }
 
+/**
+ * Options for the plugin's own daemon connections. A daemon started with
+ * PASEO_PASSWORD rejects clients without it (close code 4401), and the plugin
+ * runs with the daemon's environment, so pass the same password when it is set.
+ */
+export function localDaemonClientOptions(clientId: string, env: NodeJS.ProcessEnv = process.env) {
+  const password = env.PASEO_PASSWORD;
+  return { clientId, ...(password?.trim() ? { password } : {}), connectTimeoutMs: 10_000, reconnect: { enabled: true } };
+}
+
 /** Connects a daemon client the same way the scheduler fallback does. */
 export async function connectLocalDaemon(clientId: string): Promise<DaemonClient> {
   const listen = await localDaemonListen();
-  const client = createHostClient(listen, { clientId, connectTimeoutMs: 10_000, reconnect: { enabled: true } });
+  const client = createHostClient(listen, localDaemonClientOptions(clientId));
   await client.connect();
   return client;
 }
