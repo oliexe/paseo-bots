@@ -139,7 +139,7 @@ export async function runTitleAgent(paseo: PaseoApi, daemon: Pick<DaemonControl,
   }
 }
 
-// shortcut: chats past 25 pages (5,000 rows) are titled from their latest part; page further if that proves too narrow.
+/** Chats past 25 pages (5,000 rows) are titled from their latest part. */
 async function readTitleMessages(paseo: PaseoApi, agentId: string): Promise<TitleMessage[]> {
   const timeline = paseo.agents.ref(agentId).timeline;
   let page = await timeline.refetch({ direction: "tail", projection: "projected", limit: 200 });
