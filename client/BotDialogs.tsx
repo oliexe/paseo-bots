@@ -3,9 +3,10 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { copyText, Icon, Modal, SettingsAction, SettingsCard, SettingsSection, SettingsSwitch, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View } from "react-native";
-import type { Bot, BotAvatar, BotDefaults, Preset } from "../shared/bot";
+import type { AutoRename, Bot, BotAvatar, BotDefaults, Preset } from "../shared/bot";
 import { exportBotRpc } from "../shared/rpc";
 import { BOT_TEMPLATES, type BotTemplate } from "../shared/templates";
+import { AutoRenameSettings } from "./AutoRenameSettings";
 import { Avatar } from "./Avatar";
 import { NewBotDefaults } from "./NewBotDefaults";
 import type { LocalHost } from "./data";
@@ -163,6 +164,8 @@ interface RenameDialogProps {
   placeholder?: string;
   submitLabel?: string;
   maxLength?: number;
+  /** Fills the input with a suggested name; only chat renames pass it. */
+  onSuggest?: () => Promise<string>;
   onClose(): void;
   onSubmit(value: string): Promise<void> | void;
 }
@@ -171,17 +174,18 @@ interface RenameDialogProps {
  * Paseo's AdaptiveRenameModal (components/rename-modal.tsx): the current name selected
  * in one input, the error inline, Cancel and Rename side by side. It stays open on errors.
  */
-export function RenameDialog({ colors, title, initialValue, placeholder, submitLabel: submitOverride, maxLength, onClose, onSubmit }: RenameDialogProps) {
+export function RenameDialog({ colors, title, initialValue, placeholder, submitLabel: submitOverride, maxLength, onSuggest, onClose, onSubmit }: RenameDialogProps) {
   const t = useStrings(surfaceStrings);
   const submitLabel = submitOverride ?? t("common.rename");
   const [draft, setDraft] = useState(initialValue);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [suggesting, setSuggesting] = useState(false);
   const invalid = !draft.trim();
-  const submitDisabled = pending || draft === initialValue || invalid;
+  const submitDisabled = pending || suggesting || draft === initialValue || invalid;
 
   const submit = async () => {
-    if (pending || draft === initialValue) return;
+    if (pending || suggesting || draft === initialValue) return;
     if (invalid) {
       setError(t("rename.required"));
       return;
@@ -196,6 +200,19 @@ export function RenameDialog({ colors, title, initialValue, placeholder, submitL
       setError(err instanceof Error && err.message ? err.message : t("common.unableToSave"));
     }
   };
+  const suggest = async () => {
+    if (!onSuggest || suggesting || pending) return;
+    setSuggesting(true);
+    try {
+      const next = await onSuggest();
+      setDraft(next);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error && err.message ? err.message : t("rename.suggestError"));
+    } finally {
+      setSuggesting(false);
+    }
+  };
   const cancel = () => {
     if (!pending) onClose();
   };
@@ -206,7 +223,7 @@ export function RenameDialog({ colors, title, initialValue, placeholder, submitL
         <View style={{ gap: 12, paddingBottom: 8 }}>
           <TextInput
             accessibilityLabel={title}
-            defaultValue={initialValue}
+            value={draft}
             onChangeText={(value) => {
               setDraft(value);
               setError(null);
@@ -218,7 +235,7 @@ export function RenameDialog({ colors, title, initialValue, placeholder, submitL
             selectTextOnFocus
             autoCapitalize="none"
             autoCorrect={false}
-            editable={!pending}
+            editable={!pending && !suggesting}
             returnKeyType="done"
             onSubmitEditing={() => void submit()}
             style={{
@@ -232,6 +249,11 @@ export function RenameDialog({ colors, title, initialValue, placeholder, submitL
               fontSize: ui(14),
             }}
           />
+          {onSuggest ? (
+            <View style={{ alignItems: "flex-start" }}>
+              <Button colors={colors} variant="outline" icon="Sparkles" label={suggesting ? t("rename.suggesting") : t("rename.suggest")} loading={suggesting} disabled={pending} onPress={() => void suggest()} />
+            </View>
+          ) : null}
           {error ? <Text accessibilityRole="alert" style={{ color: colors.statusDanger, fontSize: ui(14) }}>{error}</Text> : null}
           <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
             <DialogButton colors={colors} label={t("common.cancel")} disabled={pending} onPress={cancel} />
@@ -326,6 +348,8 @@ export interface ChatMenuActions {
   onTogglePin(): void;
   /** Absent when the chat can't be renamed from here (another host's chat). */
   onRename?: () => void;
+  /** Titles the chat from its messages and renames it; absent with onRename. */
+  onAutoRename?: () => Promise<void>;
   /** Present in manual order; undefined at an edge. `null` hides the pair (pinned chats, activity order). */
   move: { up?: () => void; down?: () => void } | null;
   onOpenInPaseo?: () => void;
@@ -339,6 +363,7 @@ export function chatMenuEntries(actions: ChatMenuActions): MenuEntry[] {
     { label: tr(surfaceStrings, "menus.copyChatId"), icon: "Copy", onSelect: actions.onCopyId },
     { label: tr(surfaceStrings, "menus.copyTranscript"), icon: "FileText", pendingLabel: tr(surfaceStrings, "menus.copying"), onSelect: actions.onCopyTranscript },
     ...(actions.onRename ? [{ label: tr(surfaceStrings, "menus.rename"), icon: "Pencil", onSelect: actions.onRename }] : []),
+    ...(actions.onAutoRename ? [{ label: tr(surfaceStrings, "menus.autoRename"), icon: "Sparkles", pendingLabel: tr(surfaceStrings, "menus.autoRenaming"), onSelect: actions.onAutoRename }] : []),
     { label: actions.pinned ? tr(surfaceStrings, "menus.unpin") : tr(surfaceStrings, "menus.pinToTop"), icon: actions.pinned ? "PinOff" : "Pin", onSelect: actions.onTogglePin },
   ];
   if (actions.move) {
@@ -390,6 +415,29 @@ export function ExportDialog({ colors, bot, onClose }: { colors: Colors; bot: Bo
         <Text {...MONO_PROPS} selectable numberOfLines={16} style={{ fontFamily: MONO_FONT, fontSize: code(), lineHeight: codeLine(), color: colors.foregroundMuted }}>
           {json ?? ""}
         </Text>
+      </Modal.Content>
+    </Modal>
+  );
+}
+
+// ------------------------------------------------------------------ auto-rename
+
+export function AutoRenameDialog({ localHost, initial, onSave, onClose }: { localHost: LocalHost; initial: AutoRename; onSave(value: AutoRename): void; onClose(): void }) {
+  const t = useStrings(surfaceStrings);
+  const [draft, setDraft] = useState(initial);
+  return (
+    <Modal
+      title={t("autoRename.title")}
+      open
+      onOpenChange={(open) => {
+        if (open) return;
+        // One settings write per visit instead of saving on every keystroke.
+        if (JSON.stringify(draft) !== JSON.stringify(initial)) onSave(draft);
+        onClose();
+      }}
+    >
+      <Modal.Content>
+        <AutoRenameSettings localHost={localHost} value={draft} onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))} />
       </Modal.Content>
     </Modal>
   );

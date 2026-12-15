@@ -7,16 +7,16 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import { ActivityIndicator, BackHandler, type LayoutRectangle, Platform, Pressable, Text, View } from "react-native";
 import { randomSeed } from "../shared/avatar";
-import { applyDefaults, DEFAULT_BOT_DEFAULTS, DEFAULT_BOT_LIST_UI, EMPTY_LIBRARY, newBotId, newGroupId, presetFromBot, pushHistory, type Bot, type BotGroup, type BotListUi, type Library } from "../shared/bot";
+import { applyDefaults, DEFAULT_AUTO_RENAME, DEFAULT_BOT_DEFAULTS, DEFAULT_BOT_LIST_UI, EMPTY_LIBRARY, newBotId, newGroupId, presetFromBot, pushHistory, type Bot, type BotGroup, type BotListUi, type Library } from "../shared/bot";
 import { saveTeam, tabOf, teamTabs, withoutBot } from "../shared/groups";
 import { addImportedBots } from "../shared/library";
 import { displayTitle, startBotChat, syncBotWorkspaceTitle } from "../shared/chat";
 import { moveKey } from "../shared/sidebar";
 import { chatTranscript } from "../shared/transcript";
-import { chatRenameRpc, ensureBotHomeRpc, MAX_CHAT_TITLE_CHARS, mountRpc, exportBotRpc, importBotRpc, importTeamRpc, systemPromptRpc } from "../shared/rpc";
+import { chatRenameRpc, chatSuggestTitleRpc, ensureBotHomeRpc, MAX_CHAT_TITLE_CHARS, mountRpc, exportBotRpc, importBotRpc, importTeamRpc, systemPromptRpc } from "../shared/rpc";
 import { botFromPreset, newBot } from "../shared/templates";
 import { AvatarTheme } from "./Avatar";
-import { botMenuEntries, chatMenuEntries, ExportDialog, NewBotDialog, RenameDialog } from "./BotDialogs";
+import { AutoRenameDialog, botMenuEntries, chatMenuEntries, ExportDialog, NewBotDialog, RenameDialog } from "./BotDialogs";
 import { BotSidebar, type ChatMenuContext, type MenuSource, type Selection } from "./BotSidebar";
 import { ChatPane, type OutgoingMessage } from "./ChatPane";
 import { playAudioDataUrl } from "./plugin-client";
@@ -134,6 +134,8 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   const [renaming, setRenaming] = useState<Bot | null>(null);
   const [renamingChat, setRenamingChat] = useState<{ bot: Bot; chat: PaseoAgent } | null>(null);
   const renameChat = useRpc(chatRenameRpc);
+  const suggestTitle = useRpc(chatSuggestTitleRpc);
+  const [autoRenameSettings, setAutoRenameSettings] = useState(false);
   const [exporting, setExporting] = useState<Bot | null>(null);
   const [drafts, setDrafts] = useState<Record<string, BotEdit>>({});
   // List state (collapsed groups, pins, order, display options) applies at once and saves behind.
@@ -544,6 +546,17 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
           ),
         // The plugin renames through its own daemon, so only chats on this host.
         onRename: botHost.isLocal ? () => setRenamingChat({ bot, chat }) : undefined,
+        // Same host rule as Rename: this host's plugin writes the title and its daemon renames.
+        onAutoRename: botHost.isLocal ? async () => {
+          try {
+            const { title } = await suggestTitle({ agentId: chat.id });
+            await renameChat({ agentId: chat.id, title });
+            await queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", botHost.key, bot.id] });
+            toast.show(t("surface.autoRenamed", { title }), { variant: "success" });
+          } catch (error) {
+            toast.error(t("surface.autoRenameError", { error: errorText(error) }));
+          }
+        } : undefined,
         move: context.pinned || listUi.chatSort !== "manual" ? null : { up: move(-1), down: move(1) },
         onOpenInPaseo: openAgent && botHost.online ? () => openAgent({ agentId: chat.id, serverId: botHost.key }) : undefined,
         onArchive: async () => {
@@ -581,7 +594,9 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
           trailing: listUi.chatSort === "manual" ? t("menus.manual") : t("menus.lastActivity"),
           onSelect: () => updateUi((current) => ({ ...current, chatSort: current.chatSort === "manual" ? "activity" : "manual" })),
         },
-        ...(openScreen ? [{ kind: "separator" as const }, { label: t("menus.manageRoutines"), icon: "Clock", onSelect: () => openScreen({ screenId: "bot-routines" }) }] : []),
+        { kind: "separator" },
+        { label: t("menus.autoRenameSettings"), icon: "Sparkles", onSelect: () => setAutoRenameSettings(true) },
+        ...(openScreen ? [{ label: t("menus.manageRoutines"), icon: "Clock", onSelect: () => openScreen({ screenId: "bot-routines" }) }] : []),
       ],
     });
   };
@@ -847,12 +862,21 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
           initialValue={displayTitle(renamingChat.chat.title)}
           placeholder={t("surface.chatTitlePlaceholder")}
           maxLength={MAX_CHAT_TITLE_CHARS}
+          onSuggest={async () => (await suggestTitle({ agentId: renamingChat.chat.id })).title}
           onClose={() => setRenamingChat(null)}
           onSubmit={async (title) => {
             await renameChat({ agentId: renamingChat.chat.id, title });
             const botHost = resolveHost(renamingChat.bot.hostId);
             await queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", botHost.key, renamingChat.bot.id] });
           }}
+        />
+      ) : null}
+      {autoRenameSettings ? (
+        <AutoRenameDialog
+          localHost={localHost}
+          initial={(settings.status === "ready" ? settings.values.autoRename : undefined) ?? DEFAULT_AUTO_RENAME}
+          onSave={(autoRename) => void commit((values) => ({ ...values, autoRename }))}
+          onClose={() => setAutoRenameSettings(false)}
         />
       ) : null}
       {renaming ? (
