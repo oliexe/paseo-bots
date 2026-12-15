@@ -9,7 +9,7 @@ const state = vi.hoisted(() => ({
   sendBehavior: "steer" as SendBehavior,
   paseo: {},
   toastError: vi.fn(),
-  providerCommands: [] as { name: string; description: string; argumentHint: string }[],
+  providerCommands: [] as { name: string; description: string; argumentHint: string; kind?: "command" | "skill" }[],
 }));
 
 vi.mock("@getpaseo/plugin/client", () => ({
@@ -163,7 +163,14 @@ async function mountComposer(options: {
     });
   };
 
-  return { sendMock, onStart, onClientCommand, input, typeText, pressKey };
+  const moveCaret = async (end: number) => {
+    await act(async () => {
+      input().props.onSelectionChange({ nativeEvent: { selection: { start: end, end } } });
+      await Promise.resolve();
+    });
+  };
+
+  return { sendMock, onStart, onClientCommand, input, typeText, pressKey, moveCaret };
 }
 
 describe("Composer built-in client slash commands", () => {
@@ -242,5 +249,56 @@ describe("Composer built-in client slash commands", () => {
     await typeText("/exit");
     await pressKey("Enter");
     expect(onClientCommand).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("Composer inline skill slash commands", () => {
+  const menuItems = () =>
+    root!.root.findAll((node) => typeof node.props.accessibilityLabel === "string" && node.props.accessibilityLabel.startsWith("/") && typeof node.props.onPress === "function")
+      .map((node) => node.props.accessibilityLabel as string);
+
+  beforeEach(() => {
+    state.providerCommands = [
+      { name: "review", description: "Review", argumentHint: "", kind: "skill" },
+      { name: "compact", description: "Compact", argumentHint: "", kind: "skill" },
+      { name: "cost", description: "Cost", argumentHint: "", kind: "command" },
+    ];
+  });
+
+  it("keeps client, plugin and provider commands at the start of the draft", async () => {
+    const { typeText } = await mountComposer();
+
+    await typeText("/");
+
+    expect(menuItems()).toEqual(expect.arrayContaining(["/clear", "/exit", "/learn", "/review", "/compact", "/cost"]));
+  });
+
+  it("completes a second skill after the first and replaces only the new /word", async () => {
+    const { input, typeText, pressKey } = await mountComposer();
+
+    await typeText("/review /co");
+    expect(menuItems()).toEqual(["/compact"]);
+
+    await pressKey("Enter");
+    expect(input().props.value).toBe("/review /compact ");
+  });
+
+  it("completes a skill typed mid-sentence and keeps the text around it", async () => {
+    const { input, typeText, moveCaret, pressKey } = await mountComposer();
+
+    await typeText("fix this /re please");
+    await moveCaret("fix this /re".length);
+    expect(menuItems()).toEqual(["/review"]);
+
+    await pressKey("Tab");
+    expect(input().props.value).toBe("fix this /review please");
+  });
+
+  it("offers only provider skills inline, never client or plugin commands", async () => {
+    const { typeText } = await mountComposer();
+
+    await typeText("hello /");
+
+    expect(menuItems()).toEqual(["/compact", "/review"]);
   });
 });

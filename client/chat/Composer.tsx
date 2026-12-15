@@ -2,7 +2,7 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import type { PaseoAgent, PaseoAgentSendOptions } from "../paseo";
 import { useRpc } from "@getpaseo/plugin/client";
 import { Icon, Modal, SettingsAction, SettingsCard, SettingsRow, TextInput, useToast } from "@getpaseo/plugin/client/ui";
-import { useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ActivityIndicator, Platform, Pressable, Text, View, useWindowDimensions, type TextInput as NativeTextInput } from "react-native";
 import { newAttachmentId, normalizeMimeType, preflightFile, toWire, type ComposerAttachment } from "../../shared/attachments";
 import type { Bot } from "../../shared/bot";
@@ -30,6 +30,7 @@ import {
   applyCommand,
   CLIENT_SLASH_COMMANDS,
   commandQuery,
+  commandsAt,
   composerDraftKey,
   contextUsage,
   filterCommands,
@@ -54,7 +55,6 @@ import {
   type QueueDrainState,
   type SendAction,
   type SlashCommand,
-  withPluginCommands,
 } from "./composer/logic";
 import { useSendBehavior } from "./composer/storage";
 import { tooltip } from "../ui/Tooltip";
@@ -119,6 +119,9 @@ function ChatComposer({ colors, bot, host, agentId, running, layout, keyboardOpe
   const attachmentsPending = useDraftAttachmentPending(drafts, draftKey) && agentId === null;
   const initial = useMemo(() => drafts.get(draftKey), [drafts, draftKey]);
   const [text, setText] = useState(initial?.text ?? "");
+  // Caret from the input's selection events; null means the end of the draft.
+  const [cursor, setCursor] = useState<number | null>(null);
+  const pendingCaret = useRef<number | null>(null);
   const [attachments, setAttachments] = useState<ComposerAttachment[]>(initial?.attachments ?? []);
   const [pending, setPending] = useState<{ id: string; name: string }[]>([]);
   const [processing, setProcessing] = useState(false);
@@ -171,6 +174,7 @@ function ChatComposer({ colors, bot, host, agentId, running, layout, keyboardOpe
     touched.current = true;
     latest.current = { ...latest.current, text: next };
     setText(next);
+    setCursor(null);
   };
   const updateAttachments = (update: (current: ComposerAttachment[]) => ComposerAttachment[]) => {
     touched.current = true;
@@ -211,6 +215,14 @@ function ChatComposer({ colors, bot, host, agentId, running, layout, keyboardOpe
     if (web) focusWithRetries(() => domNode(inputRef.current));
     else inputRef.current?.focus();
   };
+  // A controlled value change puts the caret at the end; restore it after a mid-draft command insert.
+  useLayoutEffect(() => {
+    const caret = pendingCaret.current;
+    if (caret === null) return;
+    pendingCaret.current = null;
+    if (web) domNode(inputRef.current)?.setSelectionRange?.(caret, caret);
+    else inputRef.current?.setSelection(caret, caret);
+  });
 
   useEffect(() => listenForDraftMutation(drafts, draftKey, {
     isActive: () => mounted.current && surfaceIsVisible(outerRef.current),
@@ -488,7 +500,9 @@ function ChatComposer({ colors, bot, host, agentId, running, layout, keyboardOpe
 
   // ------------------------------------------------------------ /commands
 
-  const query = agentId ? commandQuery(text) : null;
+  // Selection events lag typing by a render; without one yet, assume the caret is at the end.
+  const slash = agentId ? commandQuery(text, cursor ?? text.length) : null;
+  const query = slash?.query ?? null;
   const commandsVisible = query !== null && !commandsDismissed;
   useEffect(() => {
     if (query === null) setCommandsDismissed(false);
@@ -526,13 +540,17 @@ function ChatComposer({ colors, bot, host, agentId, running, layout, keyboardOpe
         }))
       : [];
   const localCommands: readonly SlashCommand[] = [...clientCommands, ...(host.isLocal ? PLUGIN_COMMANDS : [])];
-  const commandList = commandsVisible ? filterCommands(withPluginCommands(localCommands, providerCommands), query ?? "") : [];
+  const commandList = commandsVisible && slash ? filterCommands(commandsAt(slash.position, localCommands, providerCommands), slash.query) : [];
   const selectCommand = (command: SlashCommand) => {
     if (command.clientKind && command.execution === "immediate" && agentId && host.api && onClientCommand && !loading && !hasAttachments) {
       void runClientCommand(command as ClientSlashCommand);
       return;
     }
-    updateText(applyCommand(command));
+    if (!slash) return;
+    const next = applyCommand(text, slash, command);
+    updateText(next.text);
+    setCursor(next.cursor);
+    pendingCaret.current = next.cursor;
     setCommandsDismissed(true);
     focusInput();
   };
@@ -632,6 +650,7 @@ function ChatComposer({ colors, bot, host, agentId, running, layout, keyboardOpe
               accessibilityLabel={t("composer.messageBot", { name: bot.name })}
               value={text}
               onChangeText={updateText}
+              onSelectionChange={(event) => setCursor(event.nativeEvent.selection.end)}
               placeholder={placeholder}
               placeholderTextColor={placeholderColor(colors)}
               multiline
