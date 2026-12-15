@@ -13,8 +13,19 @@ const CATCH_UP = 8;
 export function useRevealedText(text: string, phase: "streaming" | "complete"): string {
   const [shown, setShown] = useState(() => (phase === "complete" ? text.length : 0));
   const shownRef = useRef(shown);
+  const targetRef = useRef(text.length);
+  const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  targetRef.current = text.length;
+
   useEffect(() => {
+    const stop = () => {
+      if (timerRef.current !== null) {
+        clearInterval(timerRef.current);
+        timerRef.current = null;
+      }
+    };
     if (phase === "complete") {
+      stop();
       shownRef.current = text.length;
       setShown(text.length);
       return;
@@ -24,14 +35,31 @@ export function useRevealedText(text: string, phase: "streaming" | "complete"): 
       shownRef.current = text.length;
       setShown(text.length);
     }
-    if (shownRef.current === text.length) return;
-    const timer = setInterval(() => {
-      const remaining = text.length - shownRef.current;
-      shownRef.current = Math.min(text.length, shownRef.current + Math.max(1, Math.ceil(remaining / CATCH_UP)));
-      setShown(shownRef.current);
-      if (shownRef.current >= text.length) clearInterval(timer);
-    }, STEP_MS);
-    return () => clearInterval(timer);
-  }, [text, phase]);
-  return phase === "complete" ? text : text.slice(0, shown);
+    if (shownRef.current >= text.length) {
+      stop();
+      return;
+    }
+    if (timerRef.current === null) {
+      timerRef.current = setInterval(() => {
+        const target = targetRef.current;
+        const remaining = target - shownRef.current;
+        if (remaining <= 0) {
+          stop();
+          return;
+        }
+        shownRef.current = Math.min(target, shownRef.current + Math.max(1, Math.ceil(remaining / CATCH_UP)));
+        setShown(shownRef.current);
+        if (shownRef.current >= targetRef.current) stop();
+      }, STEP_MS);
+    }
+  }, [text.length, phase]);
+
+  useEffect(() => () => {
+    if (timerRef.current !== null) {
+      clearInterval(timerRef.current);
+      timerRef.current = null;
+    }
+  }, []);
+
+  return phase === "complete" ? text : text.slice(0, Math.min(shown, text.length));
 }

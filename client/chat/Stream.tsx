@@ -46,6 +46,19 @@ const WEB_NEAR_BOTTOM = 64;
 const NATIVE_NEAR_BOTTOM = 32;
 const HISTORY_START_THRESHOLD = 96;
 const EMPTY_ATTACHMENTS: ComposerAttachment[] = [];
+const BASE_INITIAL_NUM_TO_RENDER = 12;
+/** Cap forward web initial rendering so long paginated histories still virtualize. */
+export const WEB_INITIAL_RENDER_CAP = 200;
+
+/**
+ * On web the list is forward (`inverted={false}`), so the newest messages sit at
+ * the end of `data`. Rendering only the top 12 rows leaves the bottom as an
+ * unmeasured blank spacer when `scrollWebListToEnd` jumps to the end (and when
+ * `VirtualizedList` skips window expansion while a retained screen is hidden).
+ */
+export function webInitialNumToRender(count: number): number {
+  return Math.min(WEB_INITIAL_RENDER_CAP, Math.max(BASE_INITIAL_NUM_TO_RENDER, count));
+}
 
 export interface ChatStreamProps {
   colors: Colors;
@@ -62,6 +75,8 @@ export interface ChatStreamProps {
   typeVersion: number;
   onOpenChat?(chatId: string): void;
   onOpenBotChat?(botId: string, chatId: string): void;
+  /** Opens this chat in Paseo's own chat view; unset when the app can't navigate there. */
+  onOpenInPaseo?(): void;
   /** Set for bots on this host, whose approval cards can save commands. */
   botId?: string;
   /** How the bot's turns are read aloud. */
@@ -82,7 +97,7 @@ function isTurnRunning(chat: ChatState): boolean {
   return chat.agent?.status === "running" || chat.agent?.status === "initializing";
 }
 
-export function ChatStream({ colors, theme, chat, api, agentId, compact, platform, typeVersion, playAudio, onOpenChat, onOpenBotChat, botId, voice, findOpen = false, onCloseFind, onUseDraft, onQuote, onBookmark, bookmarkedRows, revealBookmark, onRevealComplete }: ChatStreamProps) {
+export function ChatStream({ colors, theme, chat, api, agentId, compact, platform, typeVersion, playAudio, onOpenChat, onOpenBotChat, onOpenInPaseo, botId, voice, findOpen = false, onCloseFind, onUseDraft, onQuote, onBookmark, bookmarkedRows, revealBookmark, onRevealComplete }: ChatStreamProps) {
   const t = useStrings(chatStrings);
   const toast = useToast();
   const sendBehavior = useSendBehavior();
@@ -309,6 +324,7 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
       },
       openChat: onOpenChat,
       openBotChat: onOpenBotChat,
+      openInPaseo: onOpenInPaseo,
       agentId,
       botId: botId ?? null,
       voice: canSpeak && voice ? voice.name : undefined,
@@ -320,7 +336,7 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
       bookmarkMessage: onBookmark,
       bookmarkedRows,
     }),
-    [colors, theme, platform, compact, cwd, onOpenChat, onOpenBotChat, agentId, botId, voice, sendToAgent, playAudio, findOpen, found, onUseDraft, onQuote, onBookmark, bookmarkedRows, bookmarkHighlight],
+    [colors, theme, platform, compact, cwd, onOpenChat, onOpenBotChat, onOpenInPaseo, agentId, botId, voice, sendToAgent, playAudio, findOpen, found, onUseDraft, onQuote, onBookmark, bookmarkedRows, bookmarkHighlight],
   );
 
   // A bot that reads its replies aloud reads each one as it finishes, while its chat is open.
@@ -403,7 +419,8 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
         onContentSizeChange={onContentSizeChange}
         onLayout={onLayout}
         maintainVisibleContentPosition={platform === "ios" ? { minIndexForVisible: 0, autoscrollToTopThreshold: 0 } : undefined}
-        initialNumToRender={12}
+        initialNumToRender={inverted ? BASE_INITIAL_NUM_TO_RENDER : webInitialNumToRender(data.length)}
+        maxToRenderPerBatch={inverted ? undefined : 30}
         windowSize={10}
         removeClippedSubviews={false}
         onScrollToIndexFailed={({ index, averageItemLength }) => {

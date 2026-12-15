@@ -1,7 +1,7 @@
 import type { PaseoApi } from "./paseo";
 import type { PluginSettings } from "@getpaseo/plugin/server";
 import { BOT_LABEL, EMPTY_LIBRARY, type Bot, type BotSettingsValues, type botSettings, type Library } from "../shared/bot";
-import { ROUTINE_LABEL } from "../shared/chat";
+import { isBotWorkspace, isSubagentLabels, ROUTINE_LABEL } from "../shared/chat";
 import type { RoutineService } from "./routine-service";
 
 // What every server feature needs: the saved settings (read-only on the
@@ -81,14 +81,23 @@ export class BotsHost {
     if (this.chatBots.get(agentId) === null) return null;
     const snapshot = await this.paseo?.agents.ref(agentId).refresh().catch(() => null);
     if (!snapshot) return null;
-    const botId = snapshot.agent.labels?.[BOT_LABEL] ?? null;
+    const labels = snapshot.agent.labels ?? {};
+    const botId = labels[BOT_LABEL] ?? (await this.botIdFromWorkspace(snapshot.agent));
     if (this.chatBots.size > 500) this.chatBots.clear();
     this.chatBots.set(agentId, botId);
-    const labels = snapshot.agent.labels ?? {};
     return botId ? { botId, title: snapshot.agent.title ?? null, routineId: labels[ROUTINE_LABEL] ?? null, labels } : null;
   }
 
-  /** The bot a chat belongs to, from the label it was created with; null for other agents. */
+  /** Falls back to the workspace when a chat was started directly inside a bot's dedicated workspace in Paseo. */
+  private async botIdFromWorkspace(agent: { internal?: boolean; labels?: Record<string, string>; workspaceId?: string | null }): Promise<string | null> {
+    if (agent.internal || isSubagentLabels(agent.labels) || !agent.workspaceId || !this.paseo?.workspaces?.ref) return null;
+    const workspace = await this.paseo.workspaces.ref(agent.workspaceId).refresh().catch(() => null);
+    if (!workspace) return null;
+    const bots = await this.bots();
+    return bots.find((bot) => isBotWorkspace(workspace, bot))?.id ?? null;
+  }
+
+  /** The bot a chat belongs to, from its label or dedicated workspace; null for other agents. */
   async botIdOf(agentId: string): Promise<string | null> {
     const known = this.chatBots.get(agentId);
     return known !== undefined ? known : ((await this.chatOf(agentId))?.botId ?? null);

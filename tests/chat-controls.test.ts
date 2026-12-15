@@ -115,3 +115,69 @@ describe("chat controls", () => {
     await expect(handlers.get("bots.chat.rename")!({ agentId: "other", title: "x" } as never)).rejects.toThrow(/bot chats/);
   });
 });
+
+describe("BotsHost workspace fallback", () => {
+  function setupHost(
+    bots: ReturnType<typeof makeBot>[],
+    agentsById: Record<string, { id: string; title: string | null; workspaceId?: string; labels?: Record<string, string>; internal?: boolean }>,
+    workspacesById: Record<string, { id: string; background?: boolean; projectRootPath: string; workspaceDirectory?: string; title?: string | null }>,
+  ) {
+    const host = fakeHost(bots);
+    host.attach({
+      agents: {
+        ref: (id: string) => ({
+          refresh: async () => (agentsById[id] ? { agent: agentsById[id] } : null),
+        }),
+      },
+      workspaces: {
+        ref: (id: string) => ({
+          refresh: async () => workspacesById[id] ?? null,
+        }),
+      },
+    } as never);
+    return host;
+  }
+
+  it("resolves an unlabeled chat in a managed or custom-cwd bot workspace", async () => {
+    const managedBot = makeBot({ id: "bot-1", name: "Inbox" });
+    const cwdBot = makeBot({ id: "bot-2", name: "RepoBot", cwd: "/projects/app", chatWorkspace: "visible" });
+    const host = setupHost(
+      [managedBot, cwdBot],
+      {
+        "chat-managed": { id: "chat-managed", title: "Opened in Paseo", workspaceId: "wks-1", labels: {} },
+        "chat-cwd": { id: "chat-cwd", title: "Repo thread", workspaceId: "wks-2", labels: {} },
+      },
+      {
+        "wks-1": { id: "wks-1", background: true, projectRootPath: "/data/Bots", workspaceDirectory: "/data/Bots/bot-1", title: "Inbox" },
+        "wks-2": { id: "wks-2", background: false, projectRootPath: "/projects/app", workspaceDirectory: "/projects/app", title: "RepoBot" },
+      },
+    );
+
+    await expect(host.chatOf("chat-managed")).resolves.toEqual({ botId: "bot-1", title: "Opened in Paseo", routineId: null, labels: {} });
+    await expect(host.botIdOf("chat-managed")).resolves.toBe("bot-1");
+    await expect(host.chatOf("chat-cwd")).resolves.toEqual({ botId: "bot-2", title: "Repo thread", routineId: null, labels: {} });
+  });
+
+  it("ignores subagents, internal agents, and agents in unrelated workspaces", async () => {
+    const bot = makeBot({ id: "bot-1", name: "Inbox", cwd: "/projects/app", chatWorkspace: "background" });
+    const host = setupHost(
+      [bot],
+      {
+        subagent: { id: "subagent", title: "Helper", workspaceId: "wks-bot", labels: { "paseo.parent-agent-id": "parent-1" } },
+        "internal-agent": { id: "internal-agent", title: "Internal", workspaceId: "wks-bot", labels: {}, internal: true },
+        "wrong-title": { id: "wrong-title", title: "Unrelated", workspaceId: "wks-other-title", labels: {} },
+        "wrong-mode": { id: "wrong-mode", title: "Visible", workspaceId: "wks-visible", labels: {} },
+      },
+      {
+        "wks-bot": { id: "wks-bot", background: true, projectRootPath: "/projects/app", workspaceDirectory: "/projects/app", title: "Inbox" },
+        "wks-other-title": { id: "wks-other-title", background: true, projectRootPath: "/projects/app", workspaceDirectory: "/projects/app", title: "Other" },
+        "wks-visible": { id: "wks-visible", background: false, projectRootPath: "/projects/app", workspaceDirectory: "/projects/app", title: "Inbox" },
+      },
+    );
+
+    await expect(host.chatOf("subagent")).resolves.toBeNull();
+    await expect(host.chatOf("internal-agent")).resolves.toBeNull();
+    await expect(host.chatOf("wrong-title")).resolves.toBeNull();
+    await expect(host.chatOf("wrong-mode")).resolves.toBeNull();
+  });
+});

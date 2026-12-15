@@ -1,6 +1,6 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PaseoAgent } from "./paseo";
-import type { PluginScreenProps, PluginOpenScreenInput } from "@getpaseo/plugin/client";
+import type { PluginHostNavigationActions, PluginScreenProps, PluginOpenScreenInput } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
 import { copyText, Icon, SettingsAction, SettingsCard, useToast } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
@@ -695,6 +695,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       }}
       onOpenChat={(chatId) => select({ botId: selectedBot.id, chatId })}
       onOpenBotChat={(botId, chatId) => select({ botId, chatId })}
+      openAgent={navigation?.openAgent}
     />
   ) : null;
 
@@ -982,11 +983,18 @@ interface SelectedChatProps {
   onStarted(chatId: string): void;
   onOpenChat(chatId: string): void;
   onOpenBotChat?(botId: string, chatId: string): void;
+  /** Paseo's navigation to an agent's own chat view; unset where the app can't navigate. */
+  openAgent?: PluginHostNavigationActions["openAgent"];
 }
 
-function SelectedChat({ visible, colors, theme, bot, library, selection, selectionIdentity, localHost, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onOpenChat, onOpenBotChat }: SelectedChatProps) {
+function SelectedChat({ visible, colors, theme, bot, library, selection, selectionIdentity, localHost, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onOpenChat, onOpenBotChat, openAgent }: SelectedChatProps) {
   const host = useBotHost(bot.hostId, localHost);
   const chat = useChat(host.api, selection.chatId, host.isLocal);
+  const chatId = selection.chatId;
+  const openInPaseo = useMemo(
+    () => (openAgent && host.online && chatId ? () => openAgent({ agentId: chatId, serverId: host.key }) : undefined),
+    [openAgent, host.online, host.key, chatId],
+  );
   useChatSeen(selection.chatId, host.isLocal, visible, chat.agent?.requiresAttention === true, !chat.loading && !!chat.agent);
   const ensureHome = useRpc(ensureBotHomeRpc);
   const compose = useRpc(systemPromptRpc);
@@ -1020,6 +1028,7 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
         attachments: message.attachments,
         clientMessageId: message.messageId,
       });
+      void queryClient.invalidateQueries({ queryKey: ["paseo-bots", "all-workspaces", host.key] });
       await queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", host.key, bot.id] });
       onStarted(id);
     } finally {
@@ -1072,6 +1081,7 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
       onStart={start}
       onOpenChat={onOpenChat}
       onOpenBotChat={onOpenBotChat}
+      onOpenInPaseo={openInPaseo}
     />
   );
 }
