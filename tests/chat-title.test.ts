@@ -167,6 +167,19 @@ describe("chat title", () => {
     expect(daemon.deleteAgent).toHaveBeenCalledWith(create.mock.calls[0]![0].agentId);
   });
 
+  it("refuses a helper agent in a bot's dedicated workspace", async () => {
+    const { paseo, create } = fakePaseo({
+      agent: { id: "helper-1", cwd: "/data/Bots/bot-1", workspaceId: "wks-1", labels: { "paseo-bots.helper": "auto-rename" } },
+      workspaces: {
+        "wks-1": { id: "wks-1", background: true, projectRootPath: "/data/Bots", workspaceDirectory: "/data/Bots/bot-1", title: "Inbox" },
+      },
+    });
+    const host = fakeHost([makeBot({ id: "bot-1", name: "Inbox", provider: "claude", model: null })]);
+
+    await expect(suggestChatTitle({ host, paseo: paseo as never, daemon: { deleteAgent: vi.fn(async () => {}) }, agentId: "helper-1" })).rejects.toThrow(/bot chats/);
+    expect(create).not.toHaveBeenCalled();
+  });
+
   it("refuses suggest-title RPC for non-bot agents without creating an agent", async () => {
     const { paseo, create } = fakePaseo({ agent: { id: "other", cwd: "/tmp", labels: {} } });
     const host = fakeHost([makeBot()]);

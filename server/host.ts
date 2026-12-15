@@ -88,13 +88,18 @@ export class BotsHost {
     return botId ? { botId, title: snapshot.agent.title ?? null, routineId: labels[ROUTINE_LABEL] ?? null, labels } : null;
   }
 
-  /** The bot an agent snapshot belongs to, from its label or dedicated workspace; null for other agents. */
+  /**
+   * The bot an agent snapshot belongs to: its bot label first (as the chat list
+   * does), else its bot's dedicated workspace for ordinary, unlabeled chats.
+   */
   async botIdForAgent(
     agent: { internal?: boolean; labels?: Record<string, string>; workspaceId?: string | null },
     paseo: PaseoApi | null = this.paseo,
   ): Promise<string | null> {
+    const labeled = agent.labels?.[BOT_LABEL];
+    if (labeled) return labeled;
     if (agent.internal || isNotBotChat(agent.labels)) return null;
-    return agent.labels?.[BOT_LABEL] || (await this.botIdFromWorkspace(agent, paseo));
+    return this.botIdFromWorkspace(agent, paseo);
   }
 
   /** Falls back to the workspace when a chat was started directly inside a bot's dedicated workspace in Paseo. */
