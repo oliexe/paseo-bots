@@ -75,6 +75,7 @@ You can also ask a bot to do the setup, for example "Create a research team of t
 - Pin bots and chats, search bots, save messages, and use **Find in chat**.
 - Bots can ask you things with cards: confirmations, choices, forms and editable drafts.
 - **Show in Paseo sidebar** gives a bot its own sidebar row with live status.
+- **Auto-rename** in a chat's menu titles it from its messages with a light model, through a Paseo provider or a local Claude Code, Codex or Gemini CLI (**Auto-rename settings** in the Bots list menu). In **Rename**, **Auto-summarize** fills in a suggestion you can edit first.
 - **Chats → Notify me** sends a notification when a reply lands in a chat you aren't reading.
 - Unsent replies are kept per device. **Stop agent** interrupts a bot without losing the chat.
 
