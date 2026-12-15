@@ -12,7 +12,7 @@ import { ChatStream } from "./chat/Stream";
 import { BookmarksSheet, useMessageBookmarks } from "./chat/Bookmarks";
 import { pendingBookmarkReveal, requestBookmarkReveal, takeBookmarkReveal } from "./chat/bookmark-reveal";
 import { insertDraftText, useDraftStore } from "./chat/composer/drafts";
-import { composerDraftKey } from "./chat/composer/logic";
+import { composerDraftKey, type ClientSlashCommandKind } from "./chat/composer/logic";
 import type { BotHost } from "./data";
 import { errorText, nativeTokens } from "./native";
 import { ui } from "./typography";
@@ -47,6 +47,8 @@ export interface ChatPaneProps {
   onTogglePanel(): void;
   /** Creates the chat with its first message. */
   onStart(message: OutgoingMessage): Promise<void>;
+  /** Executes a built-in Paseo client slash command (e.g. /clear, /exit). */
+  onClientCommand?(kind: ClientSlashCommandKind): Promise<void>;
   /** Shows another chat of this bot (a routine run's own chat). */
   onOpenChat(chatId: string): void;
   onOpenBotChat?(botId: string, chatId: string): void;
@@ -61,7 +63,7 @@ export interface OutgoingMessage {
   attachments: ReturnType<typeof toWire>["attachments"];
 }
 
-export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, onOpenChat, onOpenBotChat, onOpenInPaseo }: ChatPaneProps) {
+export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo }: ChatPaneProps) {
   const t = useStrings(surfaceStrings);
   const running = chat.agent?.status === "running" || chat.agent?.status === "initializing";
   const empty = chat.entries.length === 0 && !chat.loading && !chat.error && (chat.agent?.pendingPermissions.length ?? 0) === 0;
@@ -121,7 +123,7 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
           revealBookmark={revealBookmark} onRevealComplete={() => setRevealBookmark(null)}
           {...(host.isLocal ? { botId: bot.id } : {})} />
       )}
-      <Composer colors={colors} bot={bot} host={host} agentId={chatId} agent={chat.agent} running={running} layout={layout} keyboardOpen={keyboardOpen} onStart={onStart} />
+      <Composer colors={colors} bot={bot} host={host} agentId={chatId} agent={chat.agent} running={running} layout={layout} keyboardOpen={keyboardOpen} onStart={onStart} onClientCommand={onClientCommand} />
       {bookmarksOpen ? <BookmarksSheet colors={colors} botName={bot.name} bookmarks={saved.bookmarks} onOpen={openBookmark} onRemove={(bookmark) => void saved.change(bookmark, false)} onClose={() => setBookmarksOpen(false)} /> : null}
     </View>
   );

@@ -28,6 +28,7 @@ import { useInputHeight } from "./composer/height";
 import {
   activeTurnBehaviorFor,
   applyCommand,
+  CLIENT_SLASH_COMMANDS,
   commandQuery,
   composerDraftKey,
   contextUsage,
@@ -37,6 +38,7 @@ import {
   MIN_INPUT_HEIGHT_WEB,
   resolveActiveSendBehavior,
   resolveAlternateAction,
+  resolveClientSlashCommand,
   resolveDefaultAction,
   resolveEnterKey,
   resolveMaxInputHeight,
@@ -45,6 +47,8 @@ import {
   shouldDrainQueue,
   queueDrainAfterRunning,
   submitAccessibilityLabel,
+  type ClientSlashCommand,
+  type ClientSlashCommandKind,
   type ComposerKeyEvent,
   type QueuedMessage,
   type QueueDrainState,
@@ -76,6 +80,7 @@ interface ComposerProps {
   /** The chat's live agent snapshot: pending permissions (stop), last usage (context meter). */
   agent?: PaseoAgent | null;
   onStart(message: OutgoingMessage): Promise<void>;
+  onClientCommand?(kind: ClientSlashCommandKind): Promise<void>;
 }
 
 /** One composer per chat, so each chat keeps its own draft, height and queue. */
@@ -102,7 +107,7 @@ const commandCache = new Map<string, Promise<{ commands: SlashCommand[]; error: 
 // send error above a surface1 card with a borderAccent frame, radius 16; attachment tray,
 // auto-growing input, then a toolbar with "Add attachment" on the left and the context
 // meter and send/stop button on the right.
-function ChatComposer({ colors, bot, host, agentId, running, layout, keyboardOpen, agent, onStart, draftKey }: ComposerProps & { draftKey: string }) {
+function ChatComposer({ colors, bot, host, agentId, running, layout, keyboardOpen, agent, onStart, onClientCommand, draftKey }: ComposerProps & { draftKey: string }) {
   const t = useStrings(chatStrings);
   const toast = useToast();
   const menu = useMenu();
@@ -143,6 +148,7 @@ function ChatComposer({ colors, bot, host, agentId, running, layout, keyboardOpe
   const canQueue = agentId !== null;
   const desktopWeb = layout.platform === "web" && !layout.compact;
   const buttonIconSize = web ? 16 : 20;
+  const hasAttachments = attachments.length > 0 || pending.length > 0;
   const hasContent = text.trim().length > 0 || attachments.length > 0;
   const loading = processing || creationPending || attachmentsPending || pending.length > 0;
   const canInterrupt = (running || permissions.length > 0) && agentId !== null && !!host.api;
@@ -373,7 +379,33 @@ function ChatComposer({ colors, bot, host, agentId, running, layout, keyboardOpe
     updateAttachments(() => []);
   };
 
+  const runClientCommand = async (command: ClientSlashCommand) => {
+    if (!agentId || !host.api || !onClientCommand || loading) return;
+    updateText("");
+    updateAttachments(() => []);
+    drafts.set(draftKey, { text: "", attachments: [] });
+    setCommandsDismissed(true);
+    setSendError(null);
+    setQueuePaused(draftKey, true);
+    setDrain("stopped");
+    setProcessing(true);
+    try {
+      await onClientCommand(command.clientKind);
+    } catch (error) {
+      if (mounted.current && surfaceIsVisible(outerRef.current)) setSendError(errorMessage(error));
+      else toast.error(errorMessage(error));
+    } finally {
+      if (mounted.current) setProcessing(false);
+    }
+  };
+
   const run = (action: SendAction) => {
+    if (action === "none") return;
+    const clientCommand = agentId && onClientCommand ? resolveClientSlashCommand({ text, hasAttachments }) : null;
+    if (clientCommand) {
+      void runClientCommand(clientCommand);
+      return;
+    }
     if (action === "queue") enqueue();
     else if (action === "send") void send();
   };
@@ -483,8 +515,23 @@ function ChatComposer({ colors, bot, host, agentId, running, layout, keyboardOpe
     };
   }, [commandsVisible, agentId, host.api]);
   const providerCommands = commandState?.agentId === agentId ? commandState.commands : [];
-  const commandList = commandsVisible ? filterCommands(withPluginCommands(host.isLocal ? PLUGIN_COMMANDS : [], providerCommands), query ?? "") : [];
+  const clientCommands: readonly SlashCommand[] =
+    commandsVisible && onClientCommand
+      ? CLIENT_SLASH_COMMANDS.map((command) => ({
+          ...command,
+          description:
+            command.clientKind === "replace-agent-with-draft"
+              ? t("composer.clientCommands.freshDraft")
+              : t("composer.clientCommands.archiveChat"),
+        }))
+      : [];
+  const localCommands: readonly SlashCommand[] = [...clientCommands, ...(host.isLocal ? PLUGIN_COMMANDS : [])];
+  const commandList = commandsVisible ? filterCommands(withPluginCommands(localCommands, providerCommands), query ?? "") : [];
   const selectCommand = (command: SlashCommand) => {
+    if (command.clientKind && command.execution === "immediate" && agentId && host.api && onClientCommand && !loading && !hasAttachments) {
+      void runClientCommand(command as ClientSlashCommand);
+      return;
+    }
     updateText(applyCommand(command));
     setCommandsDismissed(true);
     focusInput();

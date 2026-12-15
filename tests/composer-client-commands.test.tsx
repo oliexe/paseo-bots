@@ -1,0 +1,246 @@
+import { act, create, type ReactTestRenderer } from "react-test-renderer";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import type { ClientSlashCommandKind, SendBehavior } from "../client/chat/composer/logic";
+import type { BotHost } from "../client/data";
+import { Composer } from "../client/chat/Composer";
+import { makeBot } from "./helpers";
+
+const state = vi.hoisted(() => ({
+  sendBehavior: "steer" as SendBehavior,
+  paseo: {},
+  toastError: vi.fn(),
+  providerCommands: [] as { name: string; description: string; argumentHint: string }[],
+}));
+
+vi.mock("@getpaseo/plugin/client", () => ({
+  usePaseo: () => state.paseo,
+  useRpc: () => vi.fn(),
+  useSettings: () => ({ status: "ready", values: {} }),
+}));
+
+vi.mock("@getpaseo/plugin/client/ui", async () => {
+  const React = await import("react");
+  return {
+    Icon: "Icon",
+    Modal: Object.assign("Modal", { Content: "ModalContent" }),
+    ScrollView: "ScrollView",
+    SettingsAction: "SettingsAction",
+    SettingsCard: "SettingsCard",
+    SettingsRow: "SettingsRow",
+    TextInput: React.forwardRef((props: object, _ref) => React.createElement("TextInput", props)),
+    useToast: () => ({ error: state.toastError, show: vi.fn() }),
+  };
+});
+
+vi.mock("react-native", () => ({
+  ActivityIndicator: "ActivityIndicator",
+  AppState: { currentState: "active", addEventListener: () => ({ remove: () => {} }) },
+  NativeModules: {},
+  Platform: { OS: "web", select: (options: Record<string, unknown>) => options.web ?? options.default },
+  Pressable: "Pressable",
+  Text: "Text",
+  TurboModuleRegistry: { get: () => null },
+  View: "View",
+  useWindowDimensions: () => ({ width: 1000, height: 800 }),
+}));
+
+vi.mock("../client/AttachmentPill", () => ({
+  AttachmentPill: "AttachmentPill",
+  PendingAttachmentPill: "PendingAttachmentPill",
+}));
+vi.mock("../client/keyboard", () => ({ homeIndicatorInset: () => 0 }));
+vi.mock("../client/native", () => ({
+  CONTENT_MAX_WIDTH: 768,
+  errorText: (error: unknown) => (error instanceof Error ? error.message : String(error)),
+  nativeTokens: () => ({ dark: true, borderAccent: "#333", foregroundExtraMuted: "#666" }),
+  placeholderColor: () => "#888",
+  useHover: () => ({ hovered: false, hoverProps: {} }),
+}));
+vi.mock("../client/stop-agent", () => ({ stopAgent: vi.fn() }));
+vi.mock("../client/typography", () => ({ content: () => 15, ui: (size: number) => size }));
+vi.mock("../client/ui/Menu", () => ({
+  measureAnchor: vi.fn(async () => null),
+  useMenu: () => ({ open: vi.fn() }),
+}));
+vi.mock("../client/ui/Tooltip", () => ({ tooltip: () => ({}) }));
+vi.mock("../client/web", () => ({
+  createTextMeasurer: () => ({ measure: () => 36, dispose: () => {} }),
+  decodeUtf8: () => "",
+  domNode: () => null,
+  focusWithRetries: vi.fn(),
+  listenForFileDrop: () => () => {},
+  listenForImagePaste: () => () => {},
+  observeWidth: () => () => {},
+  pickFileHandles: vi.fn(async () => []),
+  readWebStorage: (key: string) =>
+    key === "@paseo:app-settings" ? JSON.stringify({ sendBehavior: state.sendBehavior }) : null,
+  surfaceIsVisible: () => true,
+}));
+
+(globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
+
+let root: ReactTestRenderer | undefined;
+let chatSeq = 0;
+
+beforeEach(() => {
+  vi.clearAllMocks();
+  state.sendBehavior = "steer";
+  state.paseo = {};
+  state.providerCommands = [];
+  chatSeq += 1;
+});
+
+afterEach(async () => {
+  if (root) await act(async () => root!.unmount());
+  root = undefined;
+});
+
+async function mountComposer(options: {
+  agentId?: string | null;
+  running?: boolean;
+  onStart?: () => Promise<void>;
+  onClientCommand?: (kind: ClientSlashCommandKind) => Promise<void>;
+} = {}) {
+  const sendMock = vi.fn(async () => {});
+  const agentId = options.agentId === undefined ? `agent-${chatSeq}` : options.agentId;
+  const onStart = options.onStart ?? vi.fn(async () => {});
+  const onClientCommand =
+    "onClientCommand" in options ? options.onClientCommand : vi.fn(async (_kind: ClientSlashCommandKind) => {});
+
+  const host = {
+    key: `host-${chatSeq}`,
+    id: `host-${chatSeq}`,
+    label: "Local",
+    isLocal: true,
+    online: true,
+    api: {
+      agents: {
+        ref: () => ({
+          send: sendMock,
+          commands: async () => ({ commands: state.providerCommands, error: null }),
+        }),
+      },
+    },
+  } as unknown as BotHost;
+
+  await act(async () => {
+    root = create(
+      <Composer
+        colors={{
+          surface0: "#000",
+          surface1: "#111",
+          surface2: "#222",
+          foreground: "#fff",
+          foregroundMuted: "#aaa",
+          border: "#333",
+          accent: "#0af",
+          accentForeground: "#000",
+        } as never}
+        bot={makeBot()}
+        host={host}
+        agentId={agentId}
+        running={options.running ?? false}
+        layout={{ compact: false, platform: "web" }}
+        keyboardOpen={false}
+        onStart={onStart}
+        onClientCommand={onClientCommand}
+      />,
+    );
+    await Promise.resolve();
+  });
+
+  const input = () => root!.root.findByType("TextInput" as never);
+  const typeText = async (value: string) => {
+    await act(async () => {
+      input().props.onChangeText(value);
+      await Promise.resolve();
+    });
+  };
+  const pressKey = async (key: string) => {
+    await act(async () => {
+      input().props.onKeyPress({ nativeEvent: { key }, preventDefault: vi.fn() });
+      await Promise.resolve();
+    });
+  };
+
+  return { sendMock, onStart, onClientCommand, input, typeText, pressKey };
+}
+
+describe("Composer built-in client slash commands", () => {
+  it("executes /clear immediately from CommandMenu without calling agent.send()", async () => {
+    const { sendMock, onClientCommand, input, typeText } = await mountComposer();
+
+    await typeText("/clear");
+    const clearItem = root!.root.findByProps({ accessibilityLabel: "/clear" });
+    await act(async () => {
+      clearItem.props.onPress();
+      await Promise.resolve();
+    });
+
+    expect(onClientCommand).toHaveBeenCalledTimes(1);
+    expect(onClientCommand).toHaveBeenCalledWith("replace-agent-with-draft");
+    expect(sendMock).not.toHaveBeenCalled();
+    expect(input().props.value).toBe("");
+  });
+
+  it("intercepts /new on Enter even when menu is dismissed and agent is running in queue mode", async () => {
+    state.sendBehavior = "queue";
+    const { sendMock, onClientCommand, typeText, pressKey } = await mountComposer({ running: true });
+
+    await typeText("/new");
+    await pressKey("Escape");
+    await pressKey("Enter");
+
+    expect(onClientCommand).toHaveBeenCalledTimes(1);
+    expect(onClientCommand).toHaveBeenCalledWith("replace-agent-with-draft");
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it.each(["/exit", "/quit", "/q"])("submitting %s runs archive-agent without calling agent.send()", async (cmd) => {
+    const { sendMock, onClientCommand, typeText, pressKey } = await mountComposer();
+
+    await typeText(cmd);
+    await pressKey("Escape");
+    await pressKey("Enter");
+
+    expect(onClientCommand).toHaveBeenCalledTimes(1);
+    expect(onClientCommand).toHaveBeenCalledWith("archive-agent");
+    expect(sendMock).not.toHaveBeenCalled();
+  });
+
+  it("forwards /clear to onStart in a draft chat (agentId: null)", async () => {
+    const onStart = vi.fn(async () => {});
+    const onClientCommand = vi.fn(async () => {});
+    const { sendMock, typeText, pressKey } = await mountComposer({
+      agentId: null,
+      onStart,
+      onClientCommand,
+    });
+
+    await typeText("/clear");
+    await pressKey("Enter");
+
+    expect(onClientCommand).not.toHaveBeenCalled();
+    expect(sendMock).not.toHaveBeenCalled();
+    expect(onStart).toHaveBeenCalledTimes(1);
+    expect(onStart).toHaveBeenCalledWith(expect.objectContaining({ text: "/clear" }));
+  });
+
+  it("shows an inline alert and recovers if onClientCommand rejects", async () => {
+    const onClientCommand = vi.fn(async () => {
+      throw new Error("archive failed");
+    });
+    const { typeText, pressKey } = await mountComposer({ onClientCommand });
+
+    await typeText("/clear");
+    await pressKey("Enter");
+
+    const alert = root!.root.findByProps({ accessibilityRole: "alert" });
+    expect(alert.props.children).toBe("archive failed");
+
+    // Composer clears processing in finally, so a subsequent command can run.
+    await typeText("/exit");
+    await pressKey("Enter");
+    expect(onClientCommand).toHaveBeenCalledTimes(2);
+  });
+});

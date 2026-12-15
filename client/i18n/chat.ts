@@ -49,6 +49,10 @@ export const chatStrings = defineStrings({
           action: "Attach it to the message",
           attach: "Attach",
         },
+        clientCommands: {
+          archiveChat: "Archive the current chat",
+          freshDraft: "Archive this chat and start a new chat",
+        },
       },
       commandMenu: {
         loading: "Loading...",
@@ -393,6 +397,10 @@ export const chatStrings = defineStrings({
           placeholder: "粘贴到这里",
           action: "附加到消息",
           attach: "附加",
+        },
+        clientCommands: {
+          archiveChat: "归档当前聊天",
+          freshDraft: "归档当前聊天并开始新聊天",
         },
       },
       commandMenu: {
