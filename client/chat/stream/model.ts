@@ -562,11 +562,18 @@ export interface MergeableEntry {
   seqStart: number;
   seqEnd: number;
   sourceSeqRanges?: readonly { startSeq: number; endSeq: number }[];
+  item?: unknown;
 }
 
 function sameEntry(a: MergeableEntry, b: MergeableEntry): boolean {
   if (a.seqStart !== b.seqStart || a.seqEnd !== b.seqEnd) return false;
-  return JSON.stringify(a.sourceSeqRanges ?? null) === JSON.stringify(b.sourceSeqRanges ?? null);
+  if (JSON.stringify(a.sourceSeqRanges ?? null) !== JSON.stringify(b.sourceSeqRanges ?? null)) return false;
+  if (a.item === b.item) return true;
+  try {
+    return JSON.stringify(a.item ?? null) === JSON.stringify(b.item ?? null);
+  } catch {
+    return false;
+  }
 }
 
 /**

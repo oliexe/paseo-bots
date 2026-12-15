@@ -1,6 +1,6 @@
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { ChatStream, type ChatStreamProps } from "../client/chat/Stream";
+import { ChatStream, WEB_INITIAL_RENDER_CAP, type ChatStreamProps } from "../client/chat/Stream";
 import type { ChatState } from "../client/useChat";
 
 const mocked = vi.hoisted(() => ({
@@ -141,5 +141,40 @@ describe("opening chat scroll position", () => {
     expect(mocked.resize).toBeNull();
     await act(async () => { nativeView.list().onScroll(scrolled(100)); });
     expect(mocked.measuredEnd).not.toHaveBeenCalled();
+  });
+
+  it("renders up to the web initial window cap on forward lists while keeping native inverted lists at 12", async () => {
+    const makeEntries = (count: number) =>
+      Array.from({ length: count }, (_, i) => ({
+        seqStart: i + 1,
+        seqEnd: i + 1,
+        timestamp: new Date(i).toISOString(),
+        provider: "claude",
+        item: { type: "user_message", text: `message ${i}` },
+      })) as ChatState["entries"];
+
+    const baseChat = { agent: null, loading: false, error: null, hasOlder: true, loadingOlder: false, retrying: false, loadOlder: vi.fn(), retry: vi.fn() };
+
+    const shortWeb = await mount({ chat: { ...baseChat, entries: makeEntries(2) } });
+    expect(shortWeb.list().initialNumToRender).toBe(12);
+    expect(shortWeb.list().maxToRenderPerBatch).toBe(30);
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+
+    const mediumWeb = await mount({ chat: { ...baseChat, entries: makeEntries(35) } });
+    expect(mediumWeb.list().initialNumToRender).toBe(35);
+    expect(mediumWeb.list().maxToRenderPerBatch).toBe(30);
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+
+    const longWeb = await mount({ chat: { ...baseChat, entries: makeEntries(250) } });
+    expect(longWeb.list().initialNumToRender).toBe(WEB_INITIAL_RENDER_CAP);
+    expect(longWeb.list().maxToRenderPerBatch).toBe(30);
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+
+    const nativeView = await mount({ platform: "ios", chat: { ...baseChat, entries: makeEntries(35) } });
+    expect(nativeView.list().initialNumToRender).toBe(12);
+    expect(nativeView.list().maxToRenderPerBatch).toBeUndefined();
   });
 });

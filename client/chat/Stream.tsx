@@ -46,6 +46,19 @@ const WEB_NEAR_BOTTOM = 64;
 const NATIVE_NEAR_BOTTOM = 32;
 const HISTORY_START_THRESHOLD = 96;
 const EMPTY_ATTACHMENTS: ComposerAttachment[] = [];
+const BASE_INITIAL_NUM_TO_RENDER = 12;
+/** Cap forward web initial rendering so long paginated histories still virtualize. */
+export const WEB_INITIAL_RENDER_CAP = 200;
+
+/**
+ * On web the list is forward (`inverted={false}`), so the newest messages sit at
+ * the end of `data`. Rendering only the top 12 rows leaves the bottom as an
+ * unmeasured blank spacer when `scrollWebListToEnd` jumps to the end (and when
+ * `VirtualizedList` skips window expansion while a retained screen is hidden).
+ */
+export function webInitialNumToRender(count: number): number {
+  return Math.min(WEB_INITIAL_RENDER_CAP, Math.max(BASE_INITIAL_NUM_TO_RENDER, count));
+}
 
 export interface ChatStreamProps {
   colors: Colors;
@@ -403,7 +416,8 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
         onContentSizeChange={onContentSizeChange}
         onLayout={onLayout}
         maintainVisibleContentPosition={platform === "ios" ? { minIndexForVisible: 0, autoscrollToTopThreshold: 0 } : undefined}
-        initialNumToRender={12}
+        initialNumToRender={inverted ? BASE_INITIAL_NUM_TO_RENDER : webInitialNumToRender(data.length)}
+        maxToRenderPerBatch={inverted ? undefined : 30}
         windowSize={10}
         removeClippedSubviews={false}
         onScrollToIndexFailed={({ index, averageItemLength }) => {
