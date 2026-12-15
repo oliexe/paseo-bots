@@ -2,6 +2,15 @@
 
 Release Please writes this file from conventional commit messages (`feat:`, `fix:`, `perf:`, `docs:`).
 
+## [0.5.2](https://github.com/oliexe/paseo-bots/compare/v0.5.1...v0.5.2) (2026-12-15)
+
+
+### Bug fixes
+
+* include unlabeled chats created in a bot's workspace ([#39](https://github.com/oliexe/paseo-bots/issues/39)) ([bc0ce1e](https://github.com/oliexe/paseo-bots/commit/bc0ce1e6ffd629dcf9b67c0868337b170cf1241e))
+* prevent blank or missing chat text on web and rapid streams ([#40](https://github.com/oliexe/paseo-bots/issues/40)) ([7649c15](https://github.com/oliexe/paseo-bots/commit/7649c1544d67ba503bb612c2c943e663cb30e54a))
+* show other plugins' timeline cards in bot chats instead of dropping them ([#46](https://github.com/oliexe/paseo-bots/issues/46)) ([fe1b2c1](https://github.com/oliexe/paseo-bots/commit/fe1b2c13a921d6f8098296f2c3a82a09a5a885fa)), closes [#38](https://github.com/oliexe/paseo-bots/issues/38)
+
 ## [0.5.1](https://github.com/oliexe/paseo-bots/compare/v0.5.0...v0.5.1) (2026-12-15)
 
 
