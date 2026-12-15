@@ -22,6 +22,7 @@ import { ProposalCard } from "./ProposalCard";
 import { RoutineRunCard } from "./RoutineRunCard";
 import { InteractionCard } from "./InteractionCard";
 import { HandoffCard } from "./HandoffCard";
+import { PluginItemCard } from "./PluginItemCard";
 import { extractToolSources } from "../../../shared/tool-results";
 import { SourceCards } from "./SourceCards";
 import { GenuiBlock } from "./GenuiBlock";
@@ -51,6 +52,8 @@ export interface RowContext {
   /** Opens another chat of the same bot (a routine run's own chat). */
   openChat?(agentId: string): void;
   openBotChat?(botId: string, agentId: string): void;
+  /** Opens this chat in Paseo's own chat view, where other plugins' cards are interactive. */
+  openInPaseo?(): void;
   agentId: string | null;
   /** Set for bots on this host. */
   botId: string | null;
@@ -113,6 +116,8 @@ export function RowContent({ row, context, compactBottom }: { row: StreamRow; co
       return <InteractionCard colors={colors} compact={context.compact} initial={row.card} onUseDraft={context.useDraft} />;
     case "handoff":
       return <HandoffCard colors={colors} compact={context.compact} card={row.card} onOpenChat={context.openBotChat} />;
+    case "plugin-item":
+      return <PluginItemCard card={row.card} onOpenInPaseo={context.openInPaseo} />;
     case "genui":
       return <GenuiBlock row={row} theme={context.theme} compact={context.compact} platform={context.platform} agentId={context.agentId} send={context.sendToAgent ?? noopSend} playAudio={context.playAudio ?? null} />;
   }

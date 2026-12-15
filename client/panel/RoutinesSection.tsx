@@ -327,7 +327,7 @@ function RoutineForm({ colors, bot, host, hostTimeZone, routine, onCancel, onSub
   const [onceText, setOnceText] = useState(() => formatLocalDateTime(original.kind === "once" ? new Date(original.at) : inAnHour(), timeZone));
   // Presets rewrite the cron field; remounting it is how Paseo's CadenceEditor resets it too.
   const [cronKey, setCronKey] = useState(0);
-  const chats = useBotChats(host, bot.id);
+  const chats = useBotChats(host, bot);
   const t = useStrings(panelStrings);
 
   const once = schedule.kind === "once";

@@ -141,7 +141,7 @@ export function HistorySection({ colors, bot, history, onRestore }: PanelProps) 
 
 export function UsageSection({ bot, localHost }: PanelProps) {
   const host = useBotHost(bot.hostId, localHost);
-  const chats = useBotChats(host, bot.id);
+  const chats = useBotChats(host, bot);
   const list = chats.data ?? [];
   const sum = (pick: (usage: NonNullable<(typeof list)[number]["lastUsage"]>) => number | undefined) =>
     list.reduce((total, chat) => total + (chat.lastUsage ? (pick(chat.lastUsage) ?? 0) : 0), 0);

@@ -301,6 +301,20 @@ describe("mergeEntries", () => {
     expect(mergeEntries(current, [{ seqStart: 2, seqEnd: 3, text: "b" }])).toBe(current);
     expect(mergeEntries(current, [{ seqStart: 0, seqEnd: 0, text: "older" }]).map((entry) => entry.text)).toEqual(["older", "a", "b"]);
   });
+
+  it("replaces an entry when item contents change at the same seqStart and seqEnd", () => {
+    const stale = { seqStart: 10, seqEnd: 10, item: { type: "assistant_message", text: "" } };
+    const unchanged = { seqStart: 11, seqEnd: 11, item: { type: "user_message", text: "hi" } };
+    const current = [stale, unchanged];
+
+    const same = mergeEntries(current, [{ seqStart: 10, seqEnd: 10, item: { type: "assistant_message", text: "" } }]);
+    expect(same).toBe(current);
+
+    const updated = mergeEntries(current, [{ seqStart: 10, seqEnd: 10, item: { type: "assistant_message", text: "Completed reply" } }]);
+    expect(updated).not.toBe(current);
+    expect(updated[0]!.item).toEqual({ type: "assistant_message", text: "Completed reply" });
+    expect(updated[1]).toBe(unchanged);
+  });
 });
 
 describe("tool display model", () => {
