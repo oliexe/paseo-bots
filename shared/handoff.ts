@@ -10,10 +10,32 @@ export const HandoffRequestSchema = z.object({
   requesterBotId: z.string().min(1).max(200),
   requesterAgentId: z.string().min(1).max(200),
   notify: z.boolean(),
+  requestId: z.string().min(1).max(200).optional(),
 });
+export type HandoffRequest = z.infer<typeof HandoffRequestSchema>;
+
+/** Serializes a handoff request into a plain JSON object suitable for agent metadata. */
+export function handoffRequestMetadata(request: HandoffRequest): Record<string, string | boolean> {
+  const value: Record<string, string | boolean> = {
+    requesterBotId: request.requesterBotId,
+    requesterAgentId: request.requesterAgentId,
+    notify: request.notify,
+  };
+  if (request.requestId) value.requestId = request.requestId;
+  return value;
+}
+
+/** Whether two handoff requests refer to the same delegation request. */
+export function sameHandoffRequest(
+  a: Pick<HandoffRequest, "requesterBotId" | "requesterAgentId" | "requestId">,
+  b: Pick<HandoffRequest, "requesterBotId" | "requesterAgentId" | "requestId">,
+): boolean {
+  if (a.requestId || b.requestId) return a.requestId === b.requestId;
+  return a.requesterBotId === b.requesterBotId && a.requesterAgentId === b.requesterAgentId;
+}
 
 /** Labels identify the delegating bot permanently; metadata routes a later request. */
-export function handoffRequest(labels: Record<string, string> | undefined, metadata?: Readonly<Record<string, unknown>>) {
+export function handoffRequest(labels: Record<string, string> | undefined, metadata?: Readonly<Record<string, unknown>>): HandoffRequest | null {
   if (!labels?.[BOT_LABEL] || !labels[ASKED_BY_LABEL]) return null;
   if (metadata?.[HANDOFF_REQUEST_METADATA] !== undefined) {
     const parsed = HandoffRequestSchema.safeParse(metadata[HANDOFF_REQUEST_METADATA]);

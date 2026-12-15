@@ -82,6 +82,9 @@ interface ChatWorkspace {
   title?: string | null;
 }
 
+type ChatMetadataValue = string | number | boolean | null | ChatMetadataValue[] | { [key: string]: ChatMetadataValue };
+export type ChatMetadata = Record<string, ChatMetadataValue>;
+
 interface WorkspaceHandle {
   current(): ChatWorkspace | null;
   refresh(): Promise<ChatWorkspace | null>;
@@ -92,6 +95,7 @@ interface WorkspaceHandle {
       agentId?: string;
       config: ReturnType<typeof buildAgentConfig>;
       labels: Record<string, string>;
+      metadata?: ChatMetadata;
       prompt: string;
       title?: string;
       images?: { data: string; mimeType: string }[];
@@ -180,6 +184,7 @@ export interface StartChatInput {
   /** Defaults to Paseo's own title derived from the prompt. */
   title?: string;
   labels?: Record<string, string>;
+  metadata?: ChatMetadata;
   images?: { data: string; mimeType: string }[];
   attachments?: WireAttachment[];
   clientMessageId?: string;
@@ -197,6 +202,7 @@ export async function startBotChat(api: ChatApi, input: StartChatInput): Promise
     ...(input.agentId ? { agentId: input.agentId } : {}),
     config: buildAgentConfig(bot, input.library, model, input.systemPrompt, input.plugin),
     labels: { [BOT_LABEL]: bot.id, ...input.labels },
+    ...(input.metadata ? { metadata: input.metadata } : {}),
     prompt: input.prompt,
     ...(input.title ? { title: input.title.slice(0, MAX_TITLE_CHARS) } : {}),
     ...(input.images?.length ? { images: input.images } : {}),

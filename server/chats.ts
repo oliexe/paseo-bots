@@ -1,5 +1,5 @@
 import type { Bot } from "../shared/bot";
-import { startBotChat } from "../shared/chat";
+import { startBotChat, type ChatMetadata } from "../shared/chat";
 import { newUuid } from "../shared/uuid";
 import { ensureBotHome } from "./bot-home";
 import type { BotsHost } from "./host";
@@ -11,7 +11,12 @@ import type { Relay } from "./relay";
  * prompt, its folder, and the plugin's tools and connected apps. Routines and
  * requests from other bots start chats with it.
  */
-export async function startChat(host: BotsHost, relay: Relay, bot: Bot, input: { prompt: string; title: string; labels: Record<string, string>; agentId?: string }): Promise<string> {
+export async function startChat(
+  host: BotsHost,
+  relay: Relay,
+  bot: Bot,
+  input: { prompt: string; title: string; labels: Record<string, string>; metadata?: ChatMetadata; agentId?: string },
+): Promise<string> {
   const paseo = host.requirePaseo();
   if (bot.hostId) throw new Error(`${bot.name} runs on another host, so its chats can't be started from here.`);
   const library = await host.library();
@@ -28,5 +33,6 @@ export async function startChat(host: BotsHost, relay: Relay, bot: Bot, input: {
     systemPrompt: system,
     title: input.title,
     labels: input.labels,
+    ...(input.metadata ? { metadata: input.metadata } : {}),
   });
 }

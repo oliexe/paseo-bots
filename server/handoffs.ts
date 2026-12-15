@@ -33,6 +33,7 @@ export async function handoffStatus(host: BotsHost, requesterAgentId: string, ta
 
 export function registerHandoffs(server: PluginServerContext, host: BotsHost): () => Promise<void> {
   const notifications = new HandoffNotifications(host);
+  const detachHandoffs = host.attachHandoffs(notifications);
   const retry = () => { if (host.paseo) void notifications.retry().catch((error: unknown) => console.error("paseo-bots: could not retry bot completion updates", error)); };
   const detach = host.onAttach(retry);
   const timer = setInterval(retry, 30_000);
@@ -46,5 +47,5 @@ export function registerHandoffs(server: PluginServerContext, host: BotsHost): (
     host.attach(context.paseo);
     return { status: await handoffStatus(host, requesterAgentId, targetAgentId) };
   });
-  return async () => { clearInterval(timer); detach(); await notifications.stop(); };
+  return async () => { clearInterval(timer); detach(); detachHandoffs(); await notifications.stop(); };
 }

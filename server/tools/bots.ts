@@ -3,9 +3,11 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { foldText, lastTurn } from "../../shared/activity";
 import { BOT_LABEL } from "../../shared/bot";
-import { ASKED_BY_LABEL, ASKED_IN_LABEL, ASK_NOTIFY_LABEL, HANDOFF_REQUEST_METADATA, type HandoffCard } from "../../shared/handoff";
+import { ASKED_BY_LABEL, ASKED_IN_LABEL, ASK_NOTIFY_LABEL, HANDOFF_REQUEST_METADATA, handoffRequestMetadata, type HandoffCard, type HandoffRequest } from "../../shared/handoff";
 import { startChat } from "../chats";
+import { consumeHandoffRequest } from "../handoff-notifications";
 import { publishHandoff } from "../handoffs";
+import type { BotsHost } from "../host";
 import { defineTool, type ToolCaller } from "./mcp";
 
 // Other bots on this host: who they are, so a bot can hand work to the right one.
@@ -34,7 +36,7 @@ const REPLY_MAX = 8_000;
 const continuing = new Set<string>();
 
 /** Continue only a delegation created by this bot; never hijack a worker's unrelated chat. */
-async function continueChat(caller: ToolCaller, targetBotId: string, chatId: string, message: string, notify: boolean): Promise<boolean> {
+async function continueChat(caller: ToolCaller, targetBotId: string, chatId: string, message: string, request: HandoffRequest): Promise<boolean> {
   if (continuing.has(chatId)) throw new Error("This chat is already receiving a follow-up. Use check_chat before sending another message.");
   continuing.add(chatId);
   try {
@@ -45,7 +47,7 @@ async function continueChat(caller: ToolCaller, targetBotId: string, chatId: str
     if (agent.archivedAt) throw new Error("That delegated chat is archived. Start a new request instead.");
     if (agent.pendingPermissions?.length) throw new Error("The delegated chat is waiting for the user to approve something. Use check_chat after approval before sending a follow-up.");
     if (agent.status === "running" || agent.status === "initializing") throw new Error("The other bot is still working. Use check_chat before sending a follow-up.");
-    await ref.setMetadata({ [HANDOFF_REQUEST_METADATA]: { requesterBotId: caller.bot.id, requesterAgentId: caller.agentId, notify } });
+    await ref.setMetadata({ [HANDOFF_REQUEST_METADATA]: handoffRequestMetadata(request) });
     try {
       // An ordinary prompt starts before send resolves, unlike a batched source-agent
       // message. The peer framing is the same as the delegated chat's initial prompt.
@@ -56,6 +58,22 @@ async function continueChat(caller: ToolCaller, targetBotId: string, chatId: str
       return false;
     }
   } finally { continuing.delete(chatId); }
+}
+
+async function dismissInlineHandoff(
+  host: BotsHost,
+  paseo: PaseoApi,
+  chatId: string,
+  targetBotId: string,
+  request: HandoffRequest,
+  alsoDismissLegacyLabel: boolean,
+): Promise<void> {
+  await Promise.all([
+    host.handoffs?.dismissBotRequest(chatId, targetBotId, request, { alsoDismissLegacyLabel })
+      .catch((error: unknown) => console.error("paseo-bots: could not dismiss a completed bot handoff notification", error)),
+    consumeHandoffRequest(paseo, chatId, request)
+      .catch((error: unknown) => console.error("paseo-bots: could not clear bot handoff notification flag", error)),
+  ]);
 }
 
 /** How another bot is asked (OpenMausBot's peer framing): who's asking, that it isn't the user, and that the answer goes back. */
@@ -70,7 +88,7 @@ interface ChatState {
   reply: string;
 }
 
-async function readChat(paseo: PaseoApi, chatId: string, callerBotId?: string): Promise<ChatState & { labels: Record<string, string> }> {
+async function readChat(paseo: PaseoApi, chatId: string, callerBotId?: string): Promise<ChatState & { labels: Record<string, string>; metadata?: Readonly<Record<string, unknown>> }> {
   const snapshot = await paseo.agents.ref(chatId).refresh().catch(() => null);
   const agent = snapshot?.agent;
   if (!agent) throw new Error("There's no chat with that id.");
@@ -80,6 +98,7 @@ async function readChat(paseo: PaseoApi, chatId: string, callerBotId?: string): 
   return {
     title: agent.title ?? "Untitled chat",
     labels: agent.labels ?? {},
+    metadata: agent.metadata,
     state: agent.pendingPermissions?.length ? "permission" : busy ? "running" : agent.status === "error" ? "error" : "idle",
     error: agent.lastError ?? null,
     reply: lastTurn(page.entries.map((entry) => entry.item as { type: string; text?: unknown; name?: unknown })).reply,
@@ -128,8 +147,14 @@ export const askBot = defineTool({
     const target = exact ?? named[0];
     if (!target) throw new Error(others.length ? `There's no other bot called "${wanted}". Ask one of: ${others.map((entry) => entry.name).join(", ")}.` : "There are no other bots to ask.");
     if (target.hostId) throw new Error("This bot runs on another host. Bot handoffs are available only on this Paseo host.");
-    const chatId = existingChatId?.trim() ?? await startChat(host, relay, target, { prompt: askPrompt(bot.name, message), title: `${bot.name}: ${foldText(message, 60)}`, labels: { [ASKED_BY_LABEL]: bot.id, [ASKED_IN_LABEL]: caller.agentId, [ASK_NOTIFY_LABEL]: String(notify) } });
-    const confirmed = existingChatId ? await continueChat(caller, target.id, chatId, message, notify) : true;
+    const request: HandoffRequest = { requesterBotId: bot.id, requesterAgentId: caller.agentId, notify, requestId: randomUUID() };
+    const chatId = existingChatId?.trim() ?? await startChat(host, relay, target, {
+      prompt: askPrompt(bot.name, message),
+      title: `${bot.name}: ${foldText(message, 60)}`,
+      labels: { [ASKED_BY_LABEL]: bot.id, [ASKED_IN_LABEL]: caller.agentId, [ASK_NOTIFY_LABEL]: String(notify) },
+      metadata: { [HANDOFF_REQUEST_METADATA]: handoffRequestMetadata(request) },
+    });
+    const confirmed = existingChatId ? await continueChat(caller, target.id, chatId, message, request) : true;
     const paseo = host.requirePaseo();
     const handoff: HandoffCard = { requesterBotId: bot.id, requesterAgentId: caller.agentId, targetBotId: target.id, targetAgentId: chatId, targetName: target.name.slice(0, 200), request: foldText(message, 600), createdAt: new Date().toISOString(), status: { state: "running", reply: "", error: null } };
     await publishHandoff(paseo, handoff);
@@ -138,6 +163,10 @@ export const askBot = defineTool({
     await paseo.agents.ref(chatId).waitForFinish(ASK_WAIT_MS).catch(() => null);
     try {
       const chat = await readChat(paseo, chatId);
+      if (notify && (chat.state === "idle" || chat.state === "error")) {
+        const alsoDismissLegacyLabel = !existingChatId && chat.metadata?.[HANDOFF_REQUEST_METADATA] === undefined;
+        await dismissInlineHandoff(host, paseo, chatId, target.id, request, alsoDismissLegacyLabel);
+      }
       await publishHandoff(paseo, { ...handoff, status: { state: chat.state === "idle" ? "finished" : chat.state, reply: chat.reply.slice(0, 6000), error: chat.error?.slice(0, 1000) ?? null } });
       return describeChat(chat, target.name, chatId);
     } catch {

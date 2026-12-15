@@ -2,6 +2,7 @@ import type { PaseoApi } from "./paseo";
 import type { PluginSettings } from "@getpaseo/plugin/server";
 import { BOT_LABEL, EMPTY_LIBRARY, type Bot, type BotSettingsValues, type botSettings, type Library } from "../shared/bot";
 import { isBotWorkspace, isNotBotChat, ROUTINE_LABEL } from "../shared/chat";
+import type { HandoffNotifications } from "./handoff-notifications";
 import type { RoutineService } from "./routine-service";
 
 // What every server feature needs: the saved settings (read-only on the
@@ -17,12 +18,22 @@ export class BotsHost {
   private borrowed = false;
   bootstrapError: string | null = null;
   private routineService: RoutineService | null = null;
+  private handoffNotifications: HandoffNotifications | null = null;
 
   constructor(readonly settings: PluginSettings<typeof botSettings.schema>) {}
 
   attachRoutines(service: RoutineService): () => void {
     this.routineService = service;
     return () => { if (this.routineService === service) this.routineService = null; };
+  }
+
+  attachHandoffs(notifications: HandoffNotifications): () => void {
+    this.handoffNotifications = notifications;
+    return () => { if (this.handoffNotifications === notifications) this.handoffNotifications = null; };
+  }
+
+  get handoffs(): HandoffNotifications | null {
+    return this.handoffNotifications;
   }
 
   requireRoutines(): RoutineService {
