@@ -30,6 +30,14 @@ export interface ChatState {
 /** Paseo's TIMELINE_FETCH_PAGE_SIZE (timeline/timeline-fetch-policy.ts). */
 const TIMELINE_PAGE_SIZE = 40;
 
+/**
+ * Live events drive the sync, but a host can stop delivering them (#35). An open chat
+ * also reads what's new on this beat; with nothing new that's one empty "after" page.
+ */
+export const CHAT_POLL_MS = 3_000;
+/** A timeline subscription that failed releases itself; listen again after this. */
+const RESUBSCRIBE_MS = 2_000;
+
 /** A chat's whole timeline, oldest first, page by page (a transcript needs all of it). */
 export async function fullTimeline(api: PaseoApi, agentId: string): Promise<ChatEntry[]> {
   const handle = api.agents.ref(agentId);
@@ -112,6 +120,8 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
     let queued: "tail" | "after" | null = null;
     let olderBusy = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    // The first tail read after switching back must not roll the cached chat back (#35).
+    let keepNewer = !!cached;
     let entries: ChatEntry[] = cached?.entries ?? [];
     let hasOlder = cached?.hasOlder ?? false;
     let agent: PaseoAgent | null = cached?.agent ?? null;
@@ -174,6 +184,18 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
             : await handle.timeline.refetch({ direction: "after", cursor: endCursor!, projection: "projected", limit: TIMELINE_PAGE_SIZE });
           if (disposed) return;
           if (page.error) throw new Error(page.error);
+          // A host can serve a tail older than what this chat already showed. Keep what we have
+          // and add what the page holds; the next live event or poll reads on from our cursor.
+          const behind = replace && keepNewer && !page.reset && !page.staleCursor && !page.gap
+            && !!endCursor && !!page.endCursor && page.endCursor.epoch === endCursor.epoch && page.endCursor.seq < endCursor.seq;
+          keepNewer = false;
+          if (behind) {
+            entries = mergeEntries(entries, page.entries);
+            agent = agentFrom(page, agent);
+            save();
+            setState((current) => ({ ...current, entries, agent: agentFrom(page, current.agent), loading: false, error: recoveryError, retrying: false }));
+            break;
+          }
           // A new epoch or a gap means our cursor no longer lines up: the page is a fresh tail.
           const reset = replace || page.reset || page.staleCursor || page.gap;
           if (reset) page = await restoreWindow(page);
@@ -267,12 +289,30 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
     };
     actions.current = { loadOlder, retry };
 
-    const timeline = handle.timeline.subscribe((event) => {
-      const kind = (event as { event?: { type?: string } }).event?.type;
-      if (kind === "replacement") void sync("tail");
-      else schedule();
-    });
+    let stopTimeline: (() => void) | null = null;
+    let resubscribe: ReturnType<typeof setTimeout> | null = null;
+    const listen = () => {
+      stopTimeline = handle.timeline.subscribe((event) => {
+        const kind = (event as { event?: { type?: string } }).event?.type;
+        if (kind === "replacement") void sync("tail");
+        else if (kind === "error") {
+          // The subscription has released itself; without a new one the chat would freeze.
+          stopTimeline = null;
+          if (disposed || resubscribe) return;
+          resubscribe = setTimeout(() => {
+            resubscribe = null;
+            if (disposed) return;
+            listen();
+            schedule();
+          }, RESUBSCRIBE_MS);
+        } else schedule();
+      });
+    };
+    listen();
     void sync("tail");
+    const poll = setInterval(() => {
+      if (!disposed && !busy && !olderBusy) schedule();
+    }, CHAT_POLL_MS);
     const unsubscribeAgent = handle.subscribe(() => {
       const snapshot = handle.current();
       if (!snapshot || disposed) return;
@@ -293,7 +333,9 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
     return () => {
       disposed = true;
       if (timer) clearTimeout(timer);
-      timeline();
+      if (resubscribe) clearTimeout(resubscribe);
+      clearInterval(poll);
+      stopTimeline?.();
       unsubscribeAgent();
     };
   }, [api, agentId, restoreCards]);
