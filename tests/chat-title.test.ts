@@ -10,7 +10,8 @@ import { fakeHost, makeBot } from "./helpers";
 vi.mock("node:child_process", () => ({ execFile: vi.fn() }));
 
 function fakePaseo(options: {
-  agent?: { id: string; cwd: string; labels: Record<string, string> };
+  agent?: { id: string; cwd: string; labels: Record<string, string>; workspaceId?: string };
+  workspaces?: Record<string, { id: string; background?: boolean; projectRootPath: string; workspaceDirectory?: string; title?: string | null }>;
   entries?: { item: { type: string; text?: string; name?: string } }[];
   waitForFinish?: () => Promise<{ status: "idle" | "error" | "permission" | "timeout"; lastMessage: string | null; error: string | null; final: null }>;
 } = {}) {
@@ -36,6 +37,15 @@ function fakePaseo(options: {
       })),
       create,
     },
+    ...(options.workspaces
+      ? {
+          workspaces: {
+            ref: vi.fn((id: string) => ({
+              refresh: async () => options.workspaces?.[id] ?? null,
+            })),
+          },
+        }
+      : {}),
     providers: {
       snapshot: async () => ({ entries: [{ provider: "claude", models: [{ id: "haiku", isDefault: true }] }] }),
     },
@@ -136,6 +146,24 @@ describe("chat title", () => {
     const daemon = { deleteAgent: vi.fn(async () => {}) };
 
     await expect(suggestChatTitle({ host, paseo: paseo as never, daemon, agentId: "chat-1" })).rejects.toThrow(/45 seconds/);
+    expect(daemon.deleteAgent).toHaveBeenCalledWith(create.mock.calls[0]![0].agentId);
+  });
+
+  it("titles an unlabeled chat in a bot's dedicated workspace", async () => {
+    const { paseo, create } = fakePaseo({
+      agent: { id: "chat-unlabeled", cwd: "/data/Bots/bot-1", workspaceId: "wks-1", labels: {} },
+      workspaces: {
+        "wks-1": { id: "wks-1", background: true, projectRootPath: "/data/Bots", workspaceDirectory: "/data/Bots/bot-1", title: "Inbox" },
+      },
+    });
+    const host = fakeHost([makeBot({ id: "bot-1", name: "Inbox", provider: "claude", model: null })]);
+    const daemon = { deleteAgent: vi.fn(async () => {}) };
+
+    const title = await suggestChatTitle({ host, paseo: paseo as never, daemon, agentId: "chat-unlabeled" });
+
+    expect(title).toBe("Q3 launch plan");
+    expect(create).toHaveBeenCalledTimes(1);
+    expect(create.mock.calls[0]![0].config.provider).toBe("claude/haiku");
     expect(daemon.deleteAgent).toHaveBeenCalledWith(create.mock.calls[0]![0].agentId);
   });
 
