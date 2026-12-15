@@ -2,7 +2,7 @@ import { execFile } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { tmpdir } from "node:os";
 import { BOT_LABEL, DEFAULT_AUTO_RENAME, type AutoRename } from "../shared/bot";
-import { resolveDefaultModel } from "../shared/chat";
+import { HELPER_LABEL, resolveDefaultModel } from "../shared/chat";
 import { MAX_CHAT_TITLE_CHARS } from "../shared/rpc";
 import type { DaemonControl } from "./daemon-control";
 import type { BotsHost } from "./host";
@@ -117,9 +117,11 @@ export async function runTitleCli(cli: AutoRename["cli"], model: string, prompt:
 export async function runTitleAgent(paseo: PaseoApi, daemon: Pick<DaemonControl, "deleteAgent">, input: { provider: string; cwd: string; prompt: string }): Promise<string> {
   const id = randomUUID();
   try {
-    // No labels (never BOT_LABEL), so neither Bots nor Paseo's default lists show it.
+    // Never BOT_LABEL, and the helper label keeps it out of the bot's chats even though it runs
+    // in the bot's workspace; background keeps it out of Paseo's default lists.
     const agent = await paseo.agents.create({
       agentId: id,
+      labels: { [HELPER_LABEL]: "auto-rename" },
       config: { provider: input.provider, systemPrompt: TITLE_SYSTEM_PROMPT },
       cwd: input.cwd,
       prompt: input.prompt,

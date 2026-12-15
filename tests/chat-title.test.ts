@@ -121,7 +121,8 @@ describe("chat title", () => {
     expect(create).toHaveBeenCalledTimes(1);
     const createInput = create.mock.calls[0]![0];
     expect(createInput.background).toBe(true);
-    expect(createInput).not.toHaveProperty("labels");
+    // Only the helper label: never BOT_LABEL, and the bot's chat lists skip helpers in its workspace.
+    expect(createInput.labels).toEqual({ "paseo-bots.helper": "auto-rename" });
     expect(createInput.config.provider).toBe("claude/haiku");
     expect(createInput.cwd).toBe("/bots/inbox");
     expect(daemon.deleteAgent).toHaveBeenCalledWith(createInput.agentId);

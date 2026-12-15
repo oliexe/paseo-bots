@@ -165,6 +165,7 @@ describe("BotsHost workspace fallback", () => {
       {
         subagent: { id: "subagent", title: "Helper", workspaceId: "wks-bot", labels: { "paseo.parent-agent-id": "parent-1" } },
         "internal-agent": { id: "internal-agent", title: "Internal", workspaceId: "wks-bot", labels: {}, internal: true },
+        "auto-rename": { id: "auto-rename", title: "Auto-rename", workspaceId: "wks-bot", labels: { "paseo-bots.helper": "auto-rename" } },
         "wrong-title": { id: "wrong-title", title: "Unrelated", workspaceId: "wks-other-title", labels: {} },
         "wrong-mode": { id: "wrong-mode", title: "Visible", workspaceId: "wks-visible", labels: {} },
       },
@@ -177,6 +178,7 @@ describe("BotsHost workspace fallback", () => {
 
     await expect(host.chatOf("subagent")).resolves.toBeNull();
     await expect(host.chatOf("internal-agent")).resolves.toBeNull();
+    await expect(host.chatOf("auto-rename")).resolves.toBeNull();
     await expect(host.chatOf("wrong-title")).resolves.toBeNull();
     await expect(host.chatOf("wrong-mode")).resolves.toBeNull();
   });

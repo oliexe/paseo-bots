@@ -66,6 +66,7 @@ describe("bot chat directory", () => {
           agent("unlabeled", "2026-11-17", null, { labels: {} }),
           agent("subagent", "2026-11-19", null, { labels: { "paseo.parent-agent-id": "parent-1" } }),
           agent("internal-agent", "2026-11-19", null, { internal: true, labels: {} }),
+          agent("auto-rename", "2026-11-19", null, { labels: { "paseo-bots.helper": "auto-rename" } }),
           agent("unlabeled-archived", "2026-11-19", "2026-11-19", { labels: {} }),
           agent("foreign-bot", "2026-11-19", null, { labels: { "paseo-bots.bot": "bot-other" } }),
         ],

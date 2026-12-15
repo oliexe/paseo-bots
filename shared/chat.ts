@@ -29,6 +29,14 @@ export function isSubagentLabels(labels: Record<string, string> | null | undefin
   return typeof parent === "string" && parent.trim().length > 0;
 }
 
+/** Label on short-lived agents Bots runs for itself (Auto-rename's title agent). They're never chats. */
+export const HELPER_LABEL = "paseo-bots.helper";
+
+/** Agents in a bot's workspace that aren't its chats: delegated subagents and Bots' own helpers. */
+export function isNotBotChat(labels: Record<string, string> | null | undefined): boolean {
+  return isSubagentLabels(labels) || !!labels?.[HELPER_LABEL];
+}
+
 export type BotWorkspaceIdentity = Pick<Bot, "id" | "name" | "cwd" | "chatWorkspace">;
 
 export interface BotWorkspaceCandidate {
