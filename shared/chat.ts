@@ -19,7 +19,49 @@ export interface BotPlacement {
   projectRoot: string | null;
 }
 
-const normalize = (path: string | null | undefined) => (path ?? "").replace(/\/+$/, "");
+const normalize = (path: string | null | undefined) => (path ?? "").replace(/[\\/]+$/, "");
+
+/** Paseo label on delegated subagents (matches @getpaseo/protocol PARENT_AGENT_ID_LABEL). */
+export const PARENT_AGENT_LABEL = "paseo.parent-agent-id";
+
+export function isSubagentLabels(labels: Record<string, string> | null | undefined): boolean {
+  const parent = labels?.[PARENT_AGENT_LABEL];
+  return typeof parent === "string" && parent.trim().length > 0;
+}
+
+export type BotWorkspaceIdentity = Pick<Bot, "id" | "name" | "cwd" | "chatWorkspace">;
+
+export interface BotWorkspaceCandidate {
+  id?: string;
+  background?: boolean;
+  projectRootPath?: string | null;
+  workspaceDirectory?: string | null;
+  title?: string | null;
+}
+
+/**
+ * Whether a Paseo workspace belongs exclusively to this bot:
+ * - Managed-folder bot (no custom `cwd`): its workspace directory sits at `<projectRoot>/<bot.id>`
+ *   (matches both background and visible workspaces, plus legacy `Bots`/`home` folders).
+ * - Custom-folder bot (`bot.cwd` set): matches `bot.cwd`, the bot's title, and either a background
+ *   workspace (owned by Bots) or a visible workspace when `chatWorkspace === "visible"`.
+ */
+export function isBotWorkspace(workspace: BotWorkspaceCandidate, bot: BotWorkspaceIdentity): boolean {
+  const dir = normalize(workspace.workspaceDirectory ?? workspace.projectRootPath);
+  if (!dir) return false;
+  if (bot.cwd) {
+    const modeMatches = workspace.background === true || bot.chatWorkspace === "visible";
+    return modeMatches && dir === normalize(bot.cwd) && workspace.title === bot.name;
+  }
+  const root = normalize(workspace.projectRootPath);
+  if (root && root !== dir) {
+    return dir === `${root}/${bot.id}` || dir === `${root}\\${bot.id}`;
+  }
+  const segments = dir.split(/[\\/]/).filter(Boolean);
+  const parent = segments[segments.length - 2];
+  const tail = segments[segments.length - 1];
+  return tail === bot.id && (parent === "Bots" || parent === "home");
+}
 
 // The part of Paseo's API these helpers use. Shared code may only import the plugin SDK's
 // root, so the app and the server pass their Paseo API in, and it's checked against this.

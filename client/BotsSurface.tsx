@@ -964,6 +964,7 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
         attachments: message.attachments,
         clientMessageId: message.messageId,
       });
+      void queryClient.invalidateQueries({ queryKey: ["paseo-bots", "all-workspaces", host.key] });
       await queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", host.key, bot.id] });
       onStarted(id);
     } finally {

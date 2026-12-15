@@ -3,6 +3,7 @@ import type { PaseoAgent, PaseoApi } from "./paseo";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { BOT_LABEL } from "../shared/bot";
+import { isBotWorkspace, type BotWorkspaceIdentity } from "../shared/chat";
 import { paseoToolsState, type PaseoToolsConfig } from "../shared/paseo-tools";
 import { listBotChats, type BotChat } from "./chat-directory";
 import { observeChatActivity } from "./chat-activity";
@@ -96,14 +97,36 @@ export function useHostWorkspaces(host: BotHost) {
   });
 }
 
-export function useBotChats(host: BotHost, botId: string) {
+export function useBotChats(host: BotHost, bot: string | BotWorkspaceIdentity) {
+  const queryClient = useQueryClient();
+  const botId = typeof bot === "string" ? bot : bot.id;
+  const identity: BotWorkspaceIdentity =
+    typeof bot === "string"
+      ? { id: bot, name: "", cwd: null, chatWorkspace: "background" }
+      : { id: bot.id, name: bot.name, cwd: bot.cwd, chatWorkspace: bot.chatWorkspace };
   return useQuery({
     queryKey: ["paseo-bots", "chats", host.key, botId],
     enabled: !!host.api,
     // The local host also pushes agent updates (useChatInvalidation), but a host can stop
     // delivering them (#35), so every host is polled as a fallback.
     refetchInterval: 15_000,
-    queryFn: ({ signal }): Promise<BotChat[]> => listBotChats(host.api!, botId, signal, host.key),
+    queryFn: async ({ signal }): Promise<BotChat[]> => {
+      let workspaceIds: string[] | undefined;
+      if (typeof host.api!.workspaces?.list === "function") {
+        try {
+          const workspaces = await queryClient.fetchQuery({
+            queryKey: ["paseo-bots", "all-workspaces", host.key],
+            staleTime: 15_000,
+            queryFn: async () => (await host.api!.workspaces.list({ filter: { includeBackground: true } })).entries,
+          });
+          workspaceIds = workspaces.filter((workspace) => isBotWorkspace(workspace, identity)).map((workspace) => workspace.id);
+        } catch (error) {
+          if (signal?.aborted) throw error;
+          workspaceIds = undefined;
+        }
+      }
+      return listBotChats(host.api!, botId, signal, host.key, { bot: identity, ...(workspaceIds ? { workspaceIds } : {}) });
+    },
   });
 }
 
