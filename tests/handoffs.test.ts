@@ -1,8 +1,8 @@
 import { describe, expect, it, vi } from "vitest";
 import { buildRows, findRows, layoutStream, type StreamEntry } from "../client/chat/stream/model";
-import { handoffStatus, publishHandoff } from "../server/handoffs";
+import { handoffStatus, publishHandoff, registerHandoffs } from "../server/handoffs";
 import { BOT_LABEL } from "../shared/bot";
-import { ASKED_BY_LABEL, ASKED_IN_LABEL, HANDOFF_CARD, HANDOFF_REQUEST_METADATA, HandoffCardSchema, type HandoffCard } from "../shared/handoff";
+import { ASKED_BY_LABEL, ASKED_IN_LABEL, ASK_NOTIFY_LABEL, HANDOFF_CARD, HANDOFF_REQUEST_METADATA, HandoffCardSchema, handoffRequest, type HandoffCard } from "../shared/handoff";
 import { PLUGIN_ID } from "../shared/version";
 import { fakeHost, makeBot } from "./helpers";
 
@@ -120,5 +120,20 @@ describe("bot handoff cards", () => {
     expect(findRows(layout.items, "urgent")).toEqual([0]);
     expect(findRows(layout.items, "inbox")).toEqual([0]);
     expect(layout.auxiliaryFooter).toBeNull();
+  });
+
+  it("keeps handoff status cards readable after notify metadata is consumed and wires notifications on host", async () => {
+    const consumed = { requesterBotId: "scout", requesterAgentId: "requester", notify: false, requestId: "req-1" };
+    const labels = { [BOT_LABEL]: "inbox", [ASKED_BY_LABEL]: "scout", [ASKED_IN_LABEL]: "requester", [ASK_NOTIFY_LABEL]: "true" };
+    expect(handoffRequest(labels, { [HANDOFF_REQUEST_METADATA]: consumed })).toEqual(consumed);
+
+    const { host } = fixture({ labels, metadata: { [HANDOFF_REQUEST_METADATA]: consumed } });
+    expect(await handoffStatus(host, "requester", "target")).toMatchObject({ state: "finished", reply: "Two urgent emails." });
+
+    const server = { addHook: vi.fn(), handle: vi.fn() };
+    const stop = registerHandoffs(server as never, host);
+    expect(host.handoffs).not.toBeNull();
+    await stop();
+    expect(host.handoffs).toBeNull();
   });
 });

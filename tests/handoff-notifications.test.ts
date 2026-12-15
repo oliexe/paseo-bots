@@ -28,14 +28,18 @@ function fixture(directory: string) {
     { seqEnd: 2, turnId: "turn-1", item: { type: "assistant_message", text: "The worker finished its task." } },
   ] }));
   const refresh = vi.fn(async (id: string) => agents[id] ? { agent: { id, ...agents[id] } } : null);
+  const setMetadata = vi.fn(async (id: string, patch: Record<string, unknown>) => {
+    if (agents[id]) agents[id]!.metadata = { ...agents[id]!.metadata, ...patch };
+  });
   const paseo = { agents: { ref: (id: string) => ({
     refresh: () => refresh(id),
+    setMetadata: (patch: Record<string, unknown>) => setMetadata(id, patch),
     send: (text: string, options: unknown) => send(id, text, options), timeline: { refetch: timeline },
   }) } } as never;
   host.attach(paseo);
   const notifications = new HandoffNotifications(host, directory);
   const event = { agent: { id: "working" }, turnId: "turn-1", outcome: { kind: "completed" as const } };
-  return { bots, host, agents, refresh, send, timeline, paseo, notifications, event };
+  return { bots, host, agents, refresh, setMetadata, send, timeline, paseo, notifications, event };
 }
 
 describe("delegation completion notifications", () => {
@@ -97,13 +101,19 @@ describe("delegation completion notifications", () => {
   });
 
   it("reports failure and cancellation, but never presents a stale turn as the answer", async () => {
-    const f = fixture(join(temporary, "outcomes"));
-    await f.notifications.finished({ ...f.event, turnId: "turn-failed", outcome: { kind: "failed", error: { message: "Provider disconnected" } } }, f.paseo);
-    await f.notifications.finished({ ...f.event, turnId: "turn-canceled", outcome: { kind: "canceled", reason: "user" } }, f.paseo);
-    expect(f.send.mock.calls[0]![1]).toContain("stopped with an error: Provider disconnected");
-    expect(f.send.mock.calls[1]![1]).toContain("was stopped before completing the request");
-    for (const [, text] of f.send.mock.calls) expect(text).not.toContain("The worker finished its task.");
-    await f.notifications.stop();
+    const failed = fixture(join(temporary, "outcomes-failed"));
+    await failed.notifications.finished({ ...failed.event, turnId: "turn-failed", outcome: { kind: "failed", error: { message: "Provider disconnected" } } }, failed.paseo);
+    expect(failed.send).toHaveBeenCalledOnce();
+    expect(failed.send.mock.calls[0]![1]).toContain("stopped with an error: Provider disconnected");
+    expect(failed.send.mock.calls[0]![1]).not.toContain("The worker finished its task.");
+    await failed.notifications.stop();
+
+    const canceled = fixture(join(temporary, "outcomes-canceled"));
+    await canceled.notifications.finished({ ...canceled.event, turnId: "turn-canceled", outcome: { kind: "canceled", reason: "user" } }, canceled.paseo);
+    expect(canceled.send).toHaveBeenCalledOnce();
+    expect(canceled.send.mock.calls[0]![1]).toContain("was stopped before completing the request");
+    expect(canceled.send.mock.calls[0]![1]).not.toContain("The worker finished its task.");
+    await canceled.notifications.stop();
   });
 
   it("still provides the handle when the timeline is temporarily unavailable", async () => {
@@ -193,14 +203,60 @@ describe("delegation completion notifications", () => {
     await restarted.stop();
   });
 
-  it("notifies each completed turn once, even when a chat has several turns", async () => {
-    const f = fixture(join(temporary, "multi-turn"));
+  it("consumes legacy label notify after one report and ignores subsequent turns", async () => {
+    const f = fixture(join(temporary, "one-shot-legacy"));
     await f.notifications.finished(f.event, f.paseo);
+    expect(f.send).toHaveBeenCalledOnce();
+    expect(f.agents.working!.metadata?.[HANDOFF_REQUEST_METADATA]).toEqual({
+      requesterBotId: "lead", requesterAgentId: "asking", notify: false,
+    });
+
+    // User directly continues chatting with the worker bot: must not chain a completion update back to asking.
+    f.timeline.mockResolvedValue({ entries: [{ seqEnd: 3, turnId: "turn-2", item: { type: "assistant_message", text: "Direct user follow-up answer." } }] });
     await f.notifications.finished({ ...f.event, turnId: "turn-2" }, f.paseo);
+    expect(f.send).toHaveBeenCalledOnce();
+    await f.notifications.stop();
+  });
+
+  it("notifies once again when a follow-up request sets a new requestId, then stops", async () => {
+    const f = fixture(join(temporary, "follow-up-request"));
+    f.agents.working!.metadata = { [HANDOFF_REQUEST_METADATA]: { requesterBotId: "lead", requesterAgentId: "asking", notify: true, requestId: "req-1" } };
     await f.notifications.finished(f.event, f.paseo);
+    await f.notifications.finished({ ...f.event, turnId: "turn-unrequested" }, f.paseo);
+    expect(f.send).toHaveBeenCalledOnce();
+
+    f.agents.working!.metadata = { [HANDOFF_REQUEST_METADATA]: { requesterBotId: "lead", requesterAgentId: "asking", notify: true, requestId: "req-2" } };
+    f.timeline.mockResolvedValue({ entries: [{ seqEnd: 3, turnId: "turn-2", item: { type: "assistant_message", text: "Follow-up answer." } }] });
+    await f.notifications.finished({ ...f.event, turnId: "turn-2" }, f.paseo);
+    await f.notifications.finished({ ...f.event, turnId: "turn-3" }, f.paseo);
     expect(f.send).toHaveBeenCalledTimes(2);
+    expect(f.send.mock.calls[1]![1]).toContain("Follow-up answer.");
     expect(f.send.mock.calls[0]![2]).not.toEqual(f.send.mock.calls[1]![2]);
     await f.notifications.stop();
+  });
+
+  it("suppresses deferred and late completion updates once a request is dismissed inline", async () => {
+    const deferred = fixture(join(temporary, "dismiss-deferred"));
+    const req1 = { requesterBotId: "lead", requesterAgentId: "asking", notify: true, requestId: "req-inline-1" };
+    deferred.agents.working!.metadata = { [HANDOFF_REQUEST_METADATA]: req1 };
+    deferred.agents.asking!.status = "running";
+    await deferred.notifications.finished(deferred.event, deferred.paseo);
+    expect(deferred.send).not.toHaveBeenCalled();
+
+    await deferred.notifications.dismissBotRequest("working", "worker", req1);
+    deferred.agents.asking!.status = "idle";
+    await deferred.notifications.retry();
+    expect(deferred.send).not.toHaveBeenCalled();
+    await deferred.notifications.stop();
+
+    const late = fixture(join(temporary, "dismiss-late"));
+    const req2 = { requesterBotId: "lead", requesterAgentId: "asking", notify: true, requestId: "req-inline-2" };
+    late.agents.working!.metadata = { [HANDOFF_REQUEST_METADATA]: req2 };
+    await late.notifications.dismissBotRequest("working", "worker", req2);
+    await late.notifications.finished({ ...late.event, agent: { id: "working", metadata: { [HANDOFF_REQUEST_METADATA]: req2 } } }, late.paseo);
+    await late.notifications.retry();
+    expect(late.send).not.toHaveBeenCalled();
+    await late.notifications.stop();
   });
 
   it("routes a continued conversation to its new requesting chat", async () => {

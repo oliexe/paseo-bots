@@ -1,13 +1,26 @@
-import { describe, expect, it, vi } from "vitest";
+import { mkdir, mkdtemp, rm } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
+import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
+import { HandoffNotifications } from "../server/handoff-notifications";
 import { buildAgentConfig, EMPTY_LIBRARY } from "../shared/bot";
 import { fakeHost, makeBot } from "./helpers";
 import { ASKED_BY_LABEL, ASKED_IN_LABEL, HANDOFF_REQUEST_METADATA } from "../shared/handoff";
 
-const started: { botId: string; prompt: string; title: string; labels: Record<string, string> }[] = [];
+let temporary: string;
+beforeAll(async () => {
+  const root = process.env.HS_TEMP || join(homedir(), "Temp");
+  await mkdir(root, { recursive: true });
+  temporary = await mkdtemp(join(root, "bots-tools-tests-"));
+});
+afterAll(async () => { await rm(temporary, { recursive: true, force: true }); });
+
+const started: { botId: string; prompt: string; title: string; labels: Record<string, string>; metadata?: Record<string, unknown> }[] = [];
+let onStartChat: ((botId: string, input: { prompt: string; title: string; labels: Record<string, string>; metadata?: Record<string, unknown> }) => string | void) | null = null;
 vi.mock("../server/chats", () => ({
-  startChat: vi.fn(async (_host: unknown, _relay: unknown, bot: { id: string }, input: { prompt: string; title: string; labels: Record<string, string> }) => {
+  startChat: vi.fn(async (_host: unknown, _relay: unknown, bot: { id: string }, input: { prompt: string; title: string; labels: Record<string, string>; metadata?: Record<string, unknown> }) => {
     started.push({ botId: bot.id, ...input });
-    return "chat-new";
+    return onStartChat?.(bot.id, input) ?? "chat-new";
   }),
 }));
 
@@ -16,6 +29,9 @@ interface FakeChat {
   labels: Record<string, string>;
   title?: string;
   reply?: string;
+  turnId?: string;
+  stayRunningOnWait?: boolean;
+  onWaitFinish?: () => Promise<void> | void;
   pendingPermissions?: unknown[];
   archivedAt?: string;
   metadata?: Record<string, unknown>;
@@ -33,18 +49,19 @@ function fakePaseo(chats: Record<string, FakeChat>, append = vi.fn(async (_input
         send: (text: string, options: unknown) => send(id, text, options),
         waitForFinish: async () => {
           const chat = chats[id]!;
-          if (chat.status === "running") {
+          if (chat.status === "running" && !chat.stayRunningOnWait) {
             chat.status = "idle";
             chat.reply ??= "Done.";
+            await chat.onWaitFinish?.();
           }
-          return { status: "idle", final: null, error: null, lastMessage: chat.reply ?? null };
+          return { status: chat.status === "running" ? "timeout" : "idle", final: null, error: null, lastMessage: chat.reply ?? null };
         },
         timeline: {
           append,
           refetch: async () => ({
             entries: [
-              { item: { type: "user_message", text: "question" } },
-              ...(chats[id]?.reply ? [{ item: { type: "assistant_message", text: chats[id]!.reply } }] : []),
+              { seqEnd: 1, turnId: chats[id]?.turnId ?? "turn-1", item: { type: "user_message", text: "question" } },
+              ...(chats[id]?.reply ? [{ seqEnd: 2, turnId: chats[id]?.turnId ?? "turn-1", item: { type: "assistant_message", text: chats[id]!.reply } }] : []),
             ],
           }),
         },
@@ -165,7 +182,10 @@ describe("continuing a delegated conversation", () => {
     expect(f.send).toHaveBeenCalledWith("delegated", askPrompt("Lead", "Revise your previous answer"), {
       messageId: expect.stringMatching(/^bots-followup-/), activeTurnBehavior: "steer",
     });
-    expect(f.chats.delegated!.metadata).toEqual({ unrelated: "preserved", [HANDOFF_REQUEST_METADATA]: { requesterBotId: "lead", requesterAgentId: "requester", notify: true } });
+    expect(f.chats.delegated!.metadata).toEqual({
+      unrelated: "preserved",
+      [HANDOFF_REQUEST_METADATA]: { requesterBotId: "lead", requesterAgentId: "requester", notify: true, requestId: expect.any(String) },
+    });
     expect(f.append).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ requesterAgentId: "requester", targetAgentId: "delegated" }) }));
   });
 
@@ -173,7 +193,9 @@ describe("continuing a delegated conversation", () => {
     const { askBot } = await import("../server/tools/bots");
     const f = setup();
     await askBot.run({ bot: "worker", chat_id: "delegated", message: "Check again", wait: false, notify: false }, f.caller);
-    expect(f.chats.delegated!.metadata?.[HANDOFF_REQUEST_METADATA]).toEqual({ requesterBotId: "lead", requesterAgentId: "requester", notify: false });
+    expect(f.chats.delegated!.metadata?.[HANDOFF_REQUEST_METADATA]).toEqual({
+      requesterBotId: "lead", requesterAgentId: "requester", notify: false, requestId: expect.any(String),
+    });
   });
 
   it("waits for the follow-up's answer with the existing wait behavior", async () => {
@@ -233,5 +255,115 @@ describe("continuing a delegated conversation", () => {
     await first;
     await askBot.run({ bot: "worker", chat_id: "delegated", message: "Third", wait: false }, f.caller);
     expect(f.send).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe("ask_bot notification lifecycle integration", () => {
+  function setupIntegration(name: string, targetPatch: Partial<FakeChat> = {}) {
+    const scout = makeBot({ id: "bot-scout", name: "Scout" });
+    const inbox = makeBot({ id: "bot-inbox", name: "Inbox" });
+    const host = fakeHost([scout, inbox]);
+    const chats: Record<string, FakeChat> = {
+      "caller-chat": { status: "running", labels: { "paseo-bots.bot": "bot-scout" } },
+    };
+    const send = vi.fn(async (_id: string, _text: string, _options: unknown) => {});
+    const paseo = fakePaseo(chats, vi.fn(async () => {}), send);
+    host.attach(paseo);
+    const notifications = new HandoffNotifications(host, join(temporary, name));
+    const detach = host.attachHandoffs(notifications);
+    onStartChat = (botId, input) => {
+      chats["chat-new"] = {
+        status: "running",
+        labels: { "paseo-bots.bot": botId, ...input.labels },
+        metadata: input.metadata ? { ...input.metadata } : {},
+        reply: "Inline answer.",
+        ...targetPatch,
+      };
+      return "chat-new";
+    };
+    const caller = { bot: scout, agentId: "caller-chat", host, relay: null as never };
+    return { host, chats, send, paseo, notifications, caller, cleanup: async () => { onStartChat = null; detach(); await notifications.stop(); } };
+  }
+
+  it("does not replay a duplicate completion update on retry after wait:true returns an inline answer", async () => {
+    const f = setupIntegration("wait-inline", {
+      onWaitFinish: async () => {
+        // Simulate agent.turn.after firing while caller-chat is still running inside ask_bot.
+        await f.notifications.finished({ agent: { id: "chat-new", metadata: { ...f.chats["chat-new"]!.metadata } }, turnId: "turn-1", outcome: { kind: "completed" } }, f.paseo);
+      },
+    });
+    try {
+      const { askBot } = await import("../server/tools/bots");
+      const answer = await askBot.run({ bot: "inbox", message: "Check status", wait: true, notify: true }, f.caller);
+      expect(answer).toContain("Inline answer.");
+      expect(f.chats["chat-new"]!.metadata?.[HANDOFF_REQUEST_METADATA]).toMatchObject({ notify: false });
+
+      f.chats["caller-chat"]!.status = "idle";
+      await f.notifications.retry();
+      expect(f.send).not.toHaveBeenCalled();
+    } finally {
+      await f.cleanup();
+    }
+  });
+
+  it("notifies exactly once when wait:false or when wait:true times out before completion", async () => {
+    const { askBot } = await import("../server/tools/bots");
+
+    const asyncCase = setupIntegration("wait-false");
+    try {
+      const result = await askBot.run({ bot: "inbox", message: "Work async", wait: false, notify: true }, asyncCase.caller);
+      expect(result).toContain("Asked Inbox in chat chat-new");
+      asyncCase.chats["caller-chat"]!.status = "idle";
+      asyncCase.chats["chat-new"]!.status = "idle";
+      asyncCase.chats["chat-new"]!.reply = "Async result.";
+      await asyncCase.notifications.finished({ agent: { id: "chat-new", metadata: { ...asyncCase.chats["chat-new"]!.metadata } }, turnId: "turn-1", outcome: { kind: "completed" } }, asyncCase.paseo);
+      asyncCase.chats["chat-new"]!.turnId = "turn-2";
+      asyncCase.chats["chat-new"]!.reply = "User follow-up.";
+      await asyncCase.notifications.finished({ agent: { id: "chat-new", metadata: { ...asyncCase.chats["chat-new"]!.metadata } }, turnId: "turn-2", outcome: { kind: "completed" } }, asyncCase.paseo);
+      expect(asyncCase.send).toHaveBeenCalledOnce();
+      expect(asyncCase.send.mock.calls[0]![1]).toContain("Async result.");
+    } finally {
+      await asyncCase.cleanup();
+    }
+
+    const timeoutCase = setupIntegration("wait-timeout", { stayRunningOnWait: true });
+    try {
+      const result = await askBot.run({ bot: "inbox", message: "Slow task", wait: true, notify: true }, timeoutCase.caller);
+      expect(result).toContain("still working in chat chat-new");
+      timeoutCase.chats["caller-chat"]!.status = "idle";
+      timeoutCase.chats["chat-new"]!.status = "idle";
+      timeoutCase.chats["chat-new"]!.reply = "Finished after timeout.";
+      await timeoutCase.notifications.finished({ agent: { id: "chat-new", metadata: { ...timeoutCase.chats["chat-new"]!.metadata } }, turnId: "turn-1", outcome: { kind: "completed" } }, timeoutCase.paseo);
+      timeoutCase.chats["chat-new"]!.turnId = "turn-2";
+      await timeoutCase.notifications.finished({ agent: { id: "chat-new", metadata: { ...timeoutCase.chats["chat-new"]!.metadata } }, turnId: "turn-2", outcome: { kind: "completed" } }, timeoutCase.paseo);
+      expect(timeoutCase.send).toHaveBeenCalledOnce();
+      expect(timeoutCase.send.mock.calls[0]![1]).toContain("Finished after timeout.");
+    } finally {
+      await timeoutCase.cleanup();
+    }
+  });
+
+  it("re-arms one-shot notification when continueChat sends an explicit follow-up request", async () => {
+    const f = setupIntegration("continue-rearm");
+    try {
+      const { askBot } = await import("../server/tools/bots");
+      f.chats["caller-chat"]!.status = "idle";
+      f.chats.delegated = {
+        status: "idle",
+        labels: { "paseo-bots.bot": "bot-inbox", [ASKED_BY_LABEL]: "bot-scout", [ASKED_IN_LABEL]: "caller-chat", "paseo-bots.notify": "true" },
+        metadata: { [HANDOFF_REQUEST_METADATA]: { requesterBotId: "bot-scout", requesterAgentId: "caller-chat", notify: false, requestId: "req-old" } },
+        turnId: "turn-2",
+        reply: "Follow-up result.",
+      };
+      await askBot.run({ bot: "inbox", chat_id: "delegated", message: "Ask again", wait: false, notify: true }, f.caller);
+      f.send.mockClear();
+
+      await f.notifications.finished({ agent: { id: "delegated", metadata: { ...f.chats.delegated.metadata } }, turnId: "turn-2", outcome: { kind: "completed" } }, f.paseo);
+      await f.notifications.finished({ agent: { id: "delegated", metadata: { ...f.chats.delegated.metadata } }, turnId: "turn-3", outcome: { kind: "completed" } }, f.paseo);
+      expect(f.send).toHaveBeenCalledOnce();
+      expect(f.send).toHaveBeenCalledWith("caller-chat", expect.stringContaining("Follow-up result."), expect.anything());
+    } finally {
+      await f.cleanup();
+    }
   });
 });
