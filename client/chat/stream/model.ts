@@ -24,6 +24,7 @@ import { HANDOFF_CARD, HandoffCardSchema, handoffSearchText, type HandoffCard } 
 import { appSignIns } from "../../../shared/apps";
 import { proposalIdOf } from "../../../shared/proposals";
 import { extractToolSources } from "../../../shared/tool-results";
+import { foreignPluginCard, pluginItemSearchText, type PluginItemCard } from "./plugin-items";
 
 /** The fields of a projected timeline entry the stream reads. */
 export interface StreamEntry {
@@ -64,6 +65,7 @@ export type StreamRow =
   | (RowBase & { kind: "routine-run"; card: RoutineRunCard })
   | (RowBase & { kind: "interaction"; card: Interaction })
   | (RowBase & { kind: "handoff"; card: HandoffCard })
+  | (RowBase & { kind: "plugin-item"; card: PluginItemCard })
   | (RowBase & { kind: "genui"; language: "ui" | "app"; code: string; complete: boolean; fenceIndex: number; messageId?: string });
 
 export interface TurnFooterInfo {
@@ -270,7 +272,7 @@ export function buildRows(entries: readonly StreamEntry[], running: boolean): St
         break;
       case "plugin": {
         // genui's render_ui appends its own items; accept only the two known
-        // kinds at version 1, everything else (including other plugins) drops.
+        // kinds at version 1. Other plugins' items become read-only cards below.
         if (item.pluginId === "genui") {
           if (item.kind === GENUI_BLOCK_KIND && item.version === 1) {
             const data = GenUiBlockDataSchema.safeParse(item.data);
@@ -297,7 +299,19 @@ export function buildRows(entries: readonly StreamEntry[], running: boolean): St
           }
           break;
         }
-        if (item.pluginId !== PLUGIN_ID) break;
+        if (item.pluginId !== PLUGIN_ID) {
+          // Another plugin's card (Follow-up's "Needs you"): Paseo draws it with that plugin's
+          // renderer, which Bots can't reach, so show what it says instead of dropping it (#38).
+          const card = foreignPluginCard(item);
+          if (!card) break;
+          const key = `plugin:${card.pluginId}:${typeof item.id === "string" && item.id ? item.id : base.key}`;
+          // A plugin re-appends an item with the same id to update it; the newest copy wins, in place.
+          const earlier = rows.findIndex((row) => row.kind === "plugin-item" && row.key === key);
+          const row: StreamRow = { ...base, key, kind: "plugin-item", card };
+          if (earlier >= 0) rows[earlier] = { ...row, timestamp: rows[earlier]!.timestamp };
+          else rows.push(row);
+          break;
+        }
         if (item.kind === HANDOFF_CARD.kind) {
           if (item.version !== HANDOFF_CARD.version) break;
           const card = HandoffCardSchema.safeParse(item.data);
@@ -380,7 +394,7 @@ function category(row: StreamRow | null | undefined): Category | null {
 
 /** turn-membership.ts continuesTurn: canonical turn ids first, else a user message starts a turn. */
 /** Routine result cards arrive between turns and belong to none. */
-const standsAlone = (row: StreamRow) => row.kind === "routine-run" || row.kind === "interaction" || row.kind === "handoff";
+const standsAlone = (row: StreamRow) => row.kind === "routine-run" || row.kind === "interaction" || row.kind === "handoff" || row.kind === "plugin-item";
 
 function continuesTurn(previous: StreamRow | null, next: StreamRow | null): boolean {
   if (!previous || !next || standsAlone(previous) || standsAlone(next)) return false;
@@ -586,7 +600,7 @@ export function findRows(items: readonly StreamLayoutItem[], needle: string): nu
   if (!needle) return [];
   return items.flatMap((item, index) => {
     const row = item.row;
-    const text = row.kind === "user" ? `${row.text}\n${row.cardReply ?? ""}` : row.kind === "assistant" || row.kind === "speak" ? row.text : row.kind === "genui" ? row.code : row.kind === "interaction" ? interactionSearchText(row.card) : row.kind === "handoff" ? handoffSearchText(row.card) : "";
+    const text = row.kind === "user" ? `${row.text}\n${row.cardReply ?? ""}` : row.kind === "assistant" || row.kind === "speak" ? row.text : row.kind === "genui" ? row.code : row.kind === "interaction" ? interactionSearchText(row.card) : row.kind === "handoff" ? handoffSearchText(row.card) : row.kind === "plugin-item" ? pluginItemSearchText(row.card) : "";
     return text.toLowerCase().includes(needle) ? [index] : [];
   });
 }

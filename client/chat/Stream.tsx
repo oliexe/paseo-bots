@@ -75,6 +75,8 @@ export interface ChatStreamProps {
   typeVersion: number;
   onOpenChat?(chatId: string): void;
   onOpenBotChat?(botId: string, chatId: string): void;
+  /** Opens this chat in Paseo's own chat view; unset when the app can't navigate there. */
+  onOpenInPaseo?(): void;
   /** Set for bots on this host, whose approval cards can save commands. */
   botId?: string;
   /** How the bot's turns are read aloud. */
@@ -95,7 +97,7 @@ function isTurnRunning(chat: ChatState): boolean {
   return chat.agent?.status === "running" || chat.agent?.status === "initializing";
 }
 
-export function ChatStream({ colors, theme, chat, api, agentId, compact, platform, typeVersion, playAudio, onOpenChat, onOpenBotChat, botId, voice, findOpen = false, onCloseFind, onUseDraft, onQuote, onBookmark, bookmarkedRows, revealBookmark, onRevealComplete }: ChatStreamProps) {
+export function ChatStream({ colors, theme, chat, api, agentId, compact, platform, typeVersion, playAudio, onOpenChat, onOpenBotChat, onOpenInPaseo, botId, voice, findOpen = false, onCloseFind, onUseDraft, onQuote, onBookmark, bookmarkedRows, revealBookmark, onRevealComplete }: ChatStreamProps) {
   const t = useStrings(chatStrings);
   const toast = useToast();
   const sendBehavior = useSendBehavior();
@@ -322,6 +324,7 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
       },
       openChat: onOpenChat,
       openBotChat: onOpenBotChat,
+      openInPaseo: onOpenInPaseo,
       agentId,
       botId: botId ?? null,
       voice: canSpeak && voice ? voice.name : undefined,
@@ -333,7 +336,7 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
       bookmarkMessage: onBookmark,
       bookmarkedRows,
     }),
-    [colors, theme, platform, compact, cwd, onOpenChat, onOpenBotChat, agentId, botId, voice, sendToAgent, playAudio, findOpen, found, onUseDraft, onQuote, onBookmark, bookmarkedRows, bookmarkHighlight],
+    [colors, theme, platform, compact, cwd, onOpenChat, onOpenBotChat, onOpenInPaseo, agentId, botId, voice, sendToAgent, playAudio, findOpen, found, onUseDraft, onQuote, onBookmark, bookmarkedRows, bookmarkHighlight],
   );
 
   // A bot that reads its replies aloud reads each one as it finishes, while its chat is open.
