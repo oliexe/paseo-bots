@@ -143,7 +143,7 @@ const STATUS: Partial<Record<ReturnType<typeof chatBucket>, { label: "map.workin
 function BotCard({ colors, bot, lead, localHost, onPress }: { colors: Colors; bot: Bot; lead: boolean; localHost: LocalHost; onPress(): void }) {
   const t = useStrings(teamStrings);
   const host = useBotHost(bot.hostId, localHost);
-  const chats = useBotChats(host, bot.id);
+  const chats = useBotChats(host, bot);
   const status = STATUS[aggregateBuckets((chats.data ?? []).map(chatBucket))];
   const { hovered, hoverProps } = useHover();
   const agent = [bot.provider, bot.model].filter(Boolean).join(" · ");

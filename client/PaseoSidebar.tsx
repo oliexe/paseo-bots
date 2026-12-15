@@ -59,7 +59,7 @@ function LiveChats() {
 function PinnedBotRow({ theme, host: pluginHost, currentScreen, openScreen, bot, active }: PluginSidebarItemProps & { bot: Bot; active: boolean }) {
   const localHost: LocalHost = useMemo(() => ({ id: pluginHost.id, label: pluginHost.label }), [pluginHost.id, pluginHost.label]);
   const host = useBotHost(bot.hostId, localHost);
-  const chats = useBotChats(host, bot.id);
+  const chats = useBotChats(host, bot);
   const tokens = nativeTokens(theme.colors);
   const dark = tokens.dark;
   const avatarKey = JSON.stringify(bot.avatar);
