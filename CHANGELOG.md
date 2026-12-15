@@ -2,6 +2,13 @@
 
 Release Please writes this file from conventional commit messages (`feat:`, `fix:`, `perf:`, `docs:`).
 
+## [0.5.1](https://github.com/oliexe/paseo-bots/compare/v0.5.0...v0.5.1) (2026-12-15)
+
+
+### Bug fixes
+
+* keep bot chats live when the host stops sending timeline events ([#36](https://github.com/oliexe/paseo-bots/issues/36)) ([549a435](https://github.com/oliexe/paseo-bots/commit/549a435af3696ae9207c934214c9a1722cc8a1c2)), closes [#35](https://github.com/oliexe/paseo-bots/issues/35)
+
 ## [0.5.0](https://github.com/oliexe/paseo-bots/compare/v0.4.1...v0.5.0) (2026-12-13)
 
 
