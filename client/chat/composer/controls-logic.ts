@@ -221,6 +221,27 @@ export function resolveComposerControlShortcut(
   return null;
 }
 
+/**
+ * Turns a toolbar patch into an unsent draft override. Unlike a live chat, a draft starts from the
+ * bot's saved thinking level, so a model without thinking levels must clear it explicitly or the
+ * saved level would reach the new model when the chat starts.
+ */
+export function draftOverrideFromPatch(
+  patch: ChatConfigPatch,
+  models: readonly ProviderModelOption[],
+): ChatControlOverride {
+  const clearsThinking =
+    patch.modelId !== undefined &&
+    patch.thinkingOptionId === undefined &&
+    !(models.find((model) => model.id === patch.modelId)?.thinkingOptions?.length);
+  return {
+    ...(patch.modelId !== undefined ? { model: patch.modelId } : {}),
+    ...(patch.thinkingOptionId !== undefined ? { thinkingOptionId: patch.thinkingOptionId } : {}),
+    ...(clearsThinking ? { thinkingOptionId: null } : {}),
+    ...(patch.modeId !== undefined ? { modeId: patch.modeId } : {}),
+  };
+}
+
 /** Applies unsent draft toolbar overrides onto the bot config passed to `startBotChat`. */
 export function applyDraftOverrideToBot(bot: Bot, override: ChatControlOverride | null | undefined): Bot {
   if (!override) return bot;

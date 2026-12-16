@@ -22,6 +22,7 @@ import { CommandMenu } from "./composer/CommandMenu";
 import { ContextMeter } from "./composer/ContextMeter";
 import { AgentControls } from "./composer/AgentControls";
 import {
+  draftOverrideFromPatch,
   nextCycleId,
   resolveChatControls,
   resolveComposerControlShortcut,
@@ -619,11 +620,7 @@ function ChatComposer({
   const applyControlPatch = async (patch: ChatConfigPatch) => {
     if (!controls.canEdit || configuring) return;
     if (agentId === null) {
-      onDraftOverride?.({
-        ...(patch.modelId !== undefined ? { model: patch.modelId } : {}),
-        ...(patch.thinkingOptionId !== undefined ? { thinkingOptionId: patch.thinkingOptionId } : {}),
-        ...(patch.modeId !== undefined ? { modeId: patch.modeId } : {}),
-      });
+      onDraftOverride?.(draftOverrideFromPatch(patch, controls.models));
       return;
     }
     if (!onConfigureChat) return;

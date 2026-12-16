@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   applyDraftOverrideToBot,
+  draftOverrideFromPatch,
   modeIconName,
   modelSelectionPatch,
   nextCycleId,
@@ -137,6 +138,26 @@ describe("composer chat controls logic", () => {
       modelId: "claude-opus-5-5",
       thinkingOptionId: "medium",
     });
+  });
+
+  it("clears the saved thinking level in a draft when the new model has none", () => {
+    const models = entry.models!;
+    expect(draftOverrideFromPatch({ modelId: "gemini-pro-orchestrator-neon" }, models)).toEqual({
+      model: "gemini-pro-orchestrator-neon",
+      thinkingOptionId: null,
+    });
+    // A model with thinking levels keeps whatever modelSelectionPatch decided.
+    expect(draftOverrideFromPatch({ modelId: "claude-opus-5-5" }, models)).toEqual({ model: "claude-opus-5-5" });
+    expect(draftOverrideFromPatch({ modelId: "claude-opus-5-5", thinkingOptionId: "medium" }, models)).toEqual({
+      model: "claude-opus-5-5",
+      thinkingOptionId: "medium",
+    });
+    expect(draftOverrideFromPatch({ modeId: "plan" }, models)).toEqual({ modeId: "plan" });
+    // The bot's saved level never reaches a model without levels.
+    const bot = makeBot({ provider: "antigravity", model: "claude-opus-5-5", thinkingOptionId: "high" });
+    const started = applyDraftOverrideToBot(bot, draftOverrideFromPatch(modelSelectionPatch("gemini-pro-orchestrator-neon", "high", models), models));
+    expect(started.model).toBe("gemini-pro-orchestrator-neon");
+    expect(started.thinkingOptionId).toBeNull();
   });
 
   it("cycles options, picks mode icons, applies draft overrides, and resolves Paseo shortcuts", () => {
