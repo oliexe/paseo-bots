@@ -13,7 +13,7 @@ import { addImportedBots } from "../shared/library";
 import { autoRenameModelLabel, displayTitle, startBotChat, syncBotWorkspaceTitle } from "../shared/chat";
 import { moveKey } from "../shared/sidebar";
 import { chatTranscript } from "../shared/transcript";
-import { chatRenameRpc, chatSuggestTitleRpc, ensureBotHomeRpc, MAX_CHAT_TITLE_CHARS, mountRpc, exportBotRpc, importBotRpc, importTeamRpc, systemPromptRpc } from "../shared/rpc";
+import { chatConfigureRpc, chatRenameRpc, chatSuggestTitleRpc, ensureBotHomeRpc, MAX_CHAT_TITLE_CHARS, mountRpc, exportBotRpc, importBotRpc, importTeamRpc, systemPromptRpc } from "../shared/rpc";
 import { botFromPreset, newBot } from "../shared/templates";
 import { AvatarTheme } from "./Avatar";
 import { AutoRenameDialog, botMenuEntries, chatMenuEntries, ExportDialog, NewBotDialog, RenameDialog } from "./BotDialogs";
@@ -49,6 +49,7 @@ import { ui, useTypeScale } from "./typography";
 import { mergeBotEdit, type BotEdit } from "../shared/bot-edits";
 import { useSurfaceVisibility } from "./useSurfaceVisibility";
 import { useDraftStore } from "./chat/composer/drafts";
+import { applyDraftOverrideToBot, type ChatConfigPatch, type ChatControlOverride } from "./chat/composer/controls-logic";
 import { composerDraftKey, type ClientSlashCommandKind } from "./chat/composer/logic";
 import { beginDraftCreation } from "./chat/composer/draft-creation";
 
@@ -1018,24 +1019,30 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
   const ensureHome = useRpc(ensureBotHomeRpc);
   const compose = useRpc(systemPromptRpc);
   const mountServers = useRpc(mountRpc);
+  const configureRpc = useRpc(chatConfigureRpc);
+  const providers = useProviders(host);
   const queryClient = useQueryClient();
   const toast = useToast();
   const t = useStrings(surfaceStrings);
   const composerDrafts = useDraftStore();
+  const [draftOverride, setDraftOverride] = useState<ChatControlOverride>({});
+  const activeProviderId = chat.agent?.provider || bot.provider;
+  const providerEntry = providers.data?.find((entry) => entry.provider === activeProviderId) ?? null;
 
   const start = async (message: OutgoingMessage, title?: string) => {
     if (!host.api) throw new Error(t("surface.offline", { host: host.label }));
+    const effectiveBot = applyDraftOverrideToBot(bot, draftOverride);
     const release = beginDraftCreation(composerDrafts, composerDraftKey(host.key, bot.id, null));
     try {
       // The bot's folder holds its memory and skills even when it works elsewhere.
       const home = await ensureHome({ botId: bot.id });
-      const placement = bot.cwd ? { path: bot.cwd, projectRoot: null } : { path: home.path, projectRoot: home.root };
-      const { systemPrompt } = await compose({ bot, local: host.isLocal, message: message.text });
+      const placement = effectiveBot.cwd ? { path: effectiveBot.cwd, projectRoot: null } : { path: home.path, projectRoot: home.root };
+      const { systemPrompt } = await compose({ bot: effectiveBot, local: host.isLocal, message: message.text });
       // The plugin's tools and connected apps go through this host's relay, so only bots here get them.
       const agentId = newUuid();
-      const plugin = host.isLocal ? await mountServers({ botId: bot.id, agentId }) : {};
+      const plugin = host.isLocal ? await mountServers({ botId: effectiveBot.id, agentId }) : {};
       const id = await startBotChat(host.api, {
-        bot,
+        bot: effectiveBot,
         library,
         ...(host.isLocal ? { agentId } : {}),
         plugin,
@@ -1089,6 +1096,14 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
     onArchived(chatId, kind);
   };
 
+  const configureChat = async (patch: ChatConfigPatch) => {
+    const id = selection.chatId;
+    if (!id) return;
+    await configureRpc({ agentId: id, ...patch });
+    if (host.api) await host.api.agents.ref(id).refresh().catch(() => {});
+    void queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", host.key, bot.id] });
+  };
+
   return (
     <ChatPane
       colors={colors}
@@ -1107,6 +1122,10 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
       onBotMenu={onBotMenu}
       onTogglePanel={onTogglePanel}
       onStart={start}
+      providerEntry={providerEntry}
+      draftOverride={draftOverride}
+      onDraftOverride={(patch) => setDraftOverride((current) => ({ ...current, ...patch }))}
+      onConfigureChat={selection.chatId && host.isLocal ? configureChat : undefined}
       onClientCommand={selection.chatId ? runClientCommand : undefined}
       onOpenChat={onOpenChat}
       onOpenBotChat={onOpenBotChat}

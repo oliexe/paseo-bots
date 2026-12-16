@@ -1,6 +1,6 @@
 import type { PluginHookEvents, PluginServerContext } from "@getpaseo/plugin/server";
 import { replyNotification } from "../shared/notify";
-import { chatRenameRpc, chatSeenRpc, chatSuggestTitleRpc } from "../shared/rpc";
+import { chatConfigureRpc, chatRenameRpc, chatSeenRpc, chatSuggestTitleRpc } from "../shared/rpc";
 import type { EndedTurn } from "./activity";
 import { suggestChatTitle } from "./chat-title";
 import type { DaemonControl } from "./daemon-control";
@@ -22,7 +22,7 @@ export class ChatControls {
 
   constructor(
     private readonly host: BotsHost,
-    private readonly daemon: Pick<DaemonControl, "rename" | "clearAttention" | "deleteAgent">,
+    private readonly daemon: Pick<DaemonControl, "rename" | "clearAttention" | "deleteAgent" | "configureAgent">,
     private readonly notifier: Notifier | null,
     private readonly now: () => number = Date.now,
   ) {}
@@ -37,6 +37,15 @@ export class ChatControls {
       title: await suggestChatTitle({ host: this.host, paseo: context.paseo, daemon: this.daemon, agentId, override }),
     }));
     server.handle(chatSeenRpc, ({ agentIds, visible }) => this.seen(agentIds, visible));
+    server.handle(chatConfigureRpc, async ({ agentId, modelId, thinkingOptionId, modeId }) => {
+      if (!(await this.host.botIdOf(agentId))) throw new Error("Only bot chats can be configured here.");
+      await this.daemon.configureAgent(agentId, {
+        ...(modelId !== undefined ? { modelId } : {}),
+        ...(thinkingOptionId !== undefined ? { thinkingOptionId } : {}),
+        ...(modeId !== undefined ? { modeId } : {}),
+      });
+      return { ok: true };
+    });
   }
 
   async seen(agentIds: readonly string[], visible: boolean): Promise<{ cleared: number }> {

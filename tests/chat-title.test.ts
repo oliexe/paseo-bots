@@ -183,7 +183,7 @@ describe("chat title", () => {
   it("refuses suggest-title RPC for non-bot agents without creating an agent", async () => {
     const { paseo, create } = fakePaseo({ agent: { id: "other", cwd: "/tmp", labels: {} } });
     const host = fakeHost([makeBot()]);
-    const daemon = { rename: vi.fn(async () => {}), clearAttention: vi.fn(async () => {}), deleteAgent: vi.fn(async () => {}) };
+    const daemon = { rename: vi.fn(async () => {}), clearAttention: vi.fn(async () => {}), deleteAgent: vi.fn(async () => {}), configureAgent: vi.fn(async () => {}) };
     const handlers = new Map<string, (input: never, context: never) => unknown>();
     new ChatControls(host, daemon, null).register({
       handle: ((contract: { name: string }, handler: (input: never, context: never) => unknown) => handlers.set(contract.name, handler)) as never,

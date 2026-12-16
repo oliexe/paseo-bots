@@ -8,6 +8,12 @@ const execute = promisify(execFile);
 
 type DaemonClient = ReturnType<typeof createHostClient>;
 
+export interface ChatConfigPatch {
+  modelId?: string | null;
+  thinkingOptionId?: string | null;
+  modeId?: string;
+}
+
 /**
  * The local daemon's listen address, as the CLI resolves it for this plugin's
  * home (sockets included). No private runtime files or credentials are read.
@@ -73,6 +79,32 @@ export class DaemonControl {
   /** Deletes an agent for good; the plugin SDK's agent handle can only archive. */
   async deleteAgent(agentId: string): Promise<void> {
     await (await this.daemon()).deleteAgent(agentId);
+  }
+
+  /** Updates a live chat's model, thinking level or approval mode. */
+  async configureAgent(agentId: string, patch: ChatConfigPatch): Promise<void> {
+    const fields =
+      (patch.modelId !== undefined ? 1 : 0) +
+      (patch.thinkingOptionId !== undefined ? 1 : 0) +
+      (patch.modeId !== undefined ? 1 : 0);
+    if (fields === 0) return;
+    const daemon = await this.daemon();
+    if (fields > 1 && typeof daemon.applyAgentConfig === "function") {
+      try {
+        await daemon.applyAgentConfig(agentId, {
+          ...(patch.modelId !== undefined ? { modelId: patch.modelId } : {}),
+          ...(patch.thinkingOptionId !== undefined ? { thinkingOptionId: patch.thinkingOptionId } : {}),
+          ...(patch.modeId !== undefined ? { modeId: patch.modeId } : {}),
+        });
+        return;
+      } catch (error) {
+        const message = error instanceof Error ? error.message : String(error);
+        if (!/agentConfigApply|unsupported|unknown.*type/i.test(message)) throw error;
+      }
+    }
+    if (patch.modelId !== undefined) await daemon.setAgentModel(agentId, patch.modelId);
+    if (patch.thinkingOptionId !== undefined) await daemon.setAgentThinkingOption(agentId, patch.thinkingOptionId);
+    if (patch.modeId !== undefined) await daemon.setAgentMode(agentId, patch.modeId);
   }
 
   async stop(): Promise<void> {
