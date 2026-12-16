@@ -5,7 +5,8 @@ import { useEffect, useMemo } from "react";
 import { BOT_LABEL } from "../shared/bot";
 import { isBotWorkspace, type BotWorkspaceIdentity } from "../shared/chat";
 import { paseoToolsState, type PaseoToolsConfig } from "../shared/paseo-tools";
-import { listBotChats, type BotChat } from "./chat-directory";
+import { chatBucket } from "../shared/sidebar";
+import { listBotChats, listChatSubagents, type BotChat } from "./chat-directory";
 import { observeChatActivity } from "./chat-activity";
 import { tr } from "./i18n";
 import { surfaceStrings } from "./i18n/surface";
@@ -130,6 +131,22 @@ export function useBotChats(host: BotHost, bot: string | BotWorkspaceIdentity) {
   });
 }
 
+/** Child subagents spawned by a bot chat, including background ones hidden from Paseo's lists. */
+export function useChatSubagents(host: BotHost, chatId: string | null) {
+  return useQuery<PaseoAgent[]>({
+    queryKey: ["paseo-bots", "subagents", host.key, chatId],
+    enabled: !!host.api && !!chatId,
+    refetchInterval: (query) => {
+      const active = query.state.data?.some((agent) => {
+        const bucket = chatBucket(agent);
+        return bucket === "running" || bucket === "waiting" || bucket === "needs_input";
+      });
+      return active ? 5_000 : 15_000;
+    },
+    queryFn: ({ signal }) => listChatSubagents(host.api!, chatId!, signal),
+  });
+}
+
 /** Refetches chat lists shortly after any agent update, so chats routines start show up too. */
 export function useChatInvalidation() {
   const paseo = usePaseo();
@@ -144,6 +161,7 @@ export function useChatInvalidation() {
       timer = setTimeout(() => {
         timer = null;
         void queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats"] });
+        void queryClient.invalidateQueries({ queryKey: ["paseo-bots", "subagents"] });
       }, 500);
     });
     // The daemon only sends agent updates to sessions that subscribed through a list request.

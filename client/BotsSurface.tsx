@@ -1033,9 +1033,13 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
   const host = useBotHost(bot.hostId, localHost);
   const chat = useChat(host.api, selection.chatId, host.isLocal);
   const chatId = selection.chatId;
+  const openAgentInPaseo = useMemo(
+    () => (openAgent && host.online ? (agentId: string) => openAgent({ agentId, serverId: host.key }) : undefined),
+    [openAgent, host.online, host.key],
+  );
   const openInPaseo = useMemo(
-    () => (openAgent && host.online && chatId ? () => openAgent({ agentId: chatId, serverId: host.key }) : undefined),
-    [openAgent, host.online, host.key, chatId],
+    () => (openAgentInPaseo && chatId ? () => openAgentInPaseo(chatId) : undefined),
+    [openAgentInPaseo, chatId],
   );
   useChatSeen(selection.chatId, host.isLocal, visible, chat.agent?.requiresAttention === true, !chat.loading && !!chat.agent);
   const ensureHome = useRpc(ensureBotHomeRpc);
@@ -1164,6 +1168,7 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
       onOpenInPaseo={openInPaseo}
       drift={drift}
       onNewChat={onNewChat}
+      onOpenAgentInPaseo={openAgentInPaseo}
     />
   );
 }
