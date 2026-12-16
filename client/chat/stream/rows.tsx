@@ -10,6 +10,7 @@ import { buildToolCallPresentation, type TaskActivity, type TaskEntry, type Tool
 import { AttachmentPill } from "../../AttachmentPill";
 import { Markdown } from "../../Markdown";
 import { CONTENT_MAX_WIDTH, nativeTokens } from "../../native";
+import { StatusWaitingRing } from "../../BotSidebar";
 import { canSpeak } from "../../speech";
 import { scrollIntoView } from "../../web";
 import { content, contentLine, ui } from "../../typography";
@@ -443,16 +444,16 @@ const CompactionMarker = memo(function CompactionMarker({ colors, status, trigge
 // ---------------------------------------------------------------- turn footer
 
 /** agent-stream/turn-footer.tsx TurnFooterRow + slot: 13 below the turn, 24 high, 32 below. */
-function TurnFooterRow({ children }: { children: ReactNode }) {
+function TurnFooterRow({ children, marginTop = 13, paddingBottom = 32 }: { children: ReactNode; marginTop?: number; paddingBottom?: number }) {
   return (
-    <View style={{ width: "100%", maxWidth: CONTENT_MAX_WIDTH, alignSelf: "center", paddingHorizontal: 8, marginTop: 13 }}>
-      <View style={{ flexDirection: "row", alignItems: "center", alignSelf: "flex-start", minHeight: 24, paddingBottom: 32 }}>{children}</View>
+    <View style={{ width: "100%", maxWidth: CONTENT_MAX_WIDTH, alignSelf: "center", paddingHorizontal: 8, marginTop }}>
+      <View style={{ flexDirection: "row", alignItems: "center", alignSelf: "flex-start", minHeight: 24, paddingBottom }}>{children}</View>
     </View>
   );
 }
 
 /** Paseo's AssistantTurnFooter: copy, then "Worked for 2m 12s", swapping to the end time on hover or tap. */
-export const CompletedTurnFooter = memo(function CompletedTurnFooter({ colors, footer, voice }: { colors: Colors; footer: TurnFooterInfo; voice?: string | null }) {
+export const CompletedTurnFooter = memo(function CompletedTurnFooter({ colors, footer, voice, tightBottom = false }: { colors: Colors; footer: TurnFooterInfo; voice?: string | null; tightBottom?: boolean }) {
   const t = useStrings(chatStrings);
   const [hovered, setHovered] = useState(false);
   const [revealed, setRevealed] = useState(false);
@@ -475,7 +476,7 @@ export const CompletedTurnFooter = memo(function CompletedTurnFooter({ colors, f
   };
   const labelStyle = { color: colors.foregroundMuted, fontSize: METADATA_SIZE };
   return (
-    <TurnFooterRow>
+    <TurnFooterRow paddingBottom={tightBottom ? 6 : 32}>
       <View style={{ flexDirection: "row", alignItems: "center", gap: 8 }}>
         <CopyButton colors={colors} getContent={getContent} style={{ alignSelf: "center", marginLeft: -4 }} />
         {canSpeak && voice !== undefined && footer.copy ? <SpeakButton colors={colors} text={footer.copy} voice={voice} /> : null}
@@ -511,6 +512,20 @@ export function WorkingIndicator({ colors, startedAt }: { colors: Colors; starte
           <Spinner color={colors.foreground} size={14} />
         </View>
         {Number.isFinite(started) ? <LiveElapsed colors={colors} startedAt={started} /> : null}
+      </View>
+    </TurnFooterRow>
+  );
+}
+
+/** Shown after a turn ends while the agent is waiting on delegated subagents or background work. */
+export function WaitingIndicator({ colors, compactTop = false }: { colors: Colors; compactTop?: boolean }) {
+  const t = useStrings(chatStrings);
+  const tokens = nativeTokens(colors);
+  return (
+    <TurnFooterRow marginTop={compactTop ? 0 : 13}>
+      <View style={{ height: 24, flexDirection: "row", alignItems: "center", justifyContent: "flex-start", gap: 8 }}>
+        <StatusWaitingRing color={tokens.statusDotRunning} />
+        <Text style={{ color: colors.foregroundMuted, fontSize: METADATA_SIZE }}>{t("stream.waitingOnAgents")}</Text>
       </View>
     </TurnFooterRow>
   );

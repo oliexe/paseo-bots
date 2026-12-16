@@ -743,6 +743,7 @@ export function ChatStatusSlot({ colors, tokens, bucket }: { colors: Colors; tok
   const t = useStrings(surfaceStrings);
   let glyph: ReactNode;
   if (bucket === "running") glyph = <StatusRing color={tokens.statusDotRunning} />;
+  else if (bucket === "waiting") glyph = <StatusWaitingRing color={tokens.statusDotRunning} />;
   else if (bucket === "needs_input") glyph = <NeedsInputGlyph colors={colors} tokens={tokens} />;
   else if (bucket === "attention") glyph = <Dot color={tokens.statusDotSuccess} />;
   else if (bucket === "done") glyph = <Dot color={tokens.foregroundExtraMuted} opacity={0.3} />;
@@ -791,11 +792,15 @@ const RING_FRAME = 14;
 function StatusBadge({ colors, tokens, bucket, backdrop }: { colors: Colors; tokens: NativeTokens; bucket: ChatBucket; backdrop: string }) {
   const t = useStrings(surfaceStrings);
   if (bucket === "done") return null;
-  if (bucket === "running") {
+  if (bucket === "running" || bucket === "waiting") {
     const offset = BADGE_OFFSET - (RING_FRAME - BADGE_SIZE) / 2;
     return (
       <View accessibilityLabel={t(`sidebar.status.${bucket}`)} style={{ position: "absolute", right: offset, bottom: offset }}>
-        <StatusRing color={tokens.statusDotRunning} backdrop={backdrop} />
+        {bucket === "running" ? (
+          <StatusRing color={tokens.statusDotRunning} backdrop={backdrop} />
+        ) : (
+          <StatusWaitingRing color={tokens.statusDotRunning} backdrop={backdrop} />
+        )}
       </View>
     );
   }
@@ -867,6 +872,15 @@ function StatusRing({ color, backdrop }: { color: string; backdrop?: string }) {
         <View style={{ ...circle, borderColor: "transparent", borderTopColor: color, opacity: 0.9 }} />
       </Animated.View>
       <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }} />
+    </View>
+  );
+}
+
+/** Paseo's StatusWaitingRing: a static 12pt dashed ring in a 14pt frame knocking out `backdrop`. */
+export function StatusWaitingRing({ color, backdrop }: { color: string; backdrop?: string }) {
+  return (
+    <View style={{ width: RING_FRAME, height: RING_FRAME, borderRadius: RING_FRAME / 2, alignItems: "center", justifyContent: "center", backgroundColor: backdrop }}>
+      <Icon name="CircleDashed" size={12} color={color} />
     </View>
   );
 }

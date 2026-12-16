@@ -29,7 +29,7 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
 });
 vi.mock("../client/chat/Permission", () => ({ PermissionCard: "PermissionCard" }));
 vi.mock("../client/chat/FindBar", () => ({ FindBar: "FindBar" }));
-vi.mock("../client/chat/stream/rows", () => ({ CompletedTurnFooter: "CompletedTurnFooter", RowContent: "RowContent", RowFrame: "RowFrame", WorkingIndicator: "WorkingIndicator" }));
+vi.mock("../client/chat/stream/rows", () => ({ CompletedTurnFooter: "CompletedTurnFooter", RowContent: "RowContent", RowFrame: "RowFrame", WaitingIndicator: "WaitingIndicator", WorkingIndicator: "WorkingIndicator" }));
 vi.mock("../client/chat/stream/ui", () => ({ SecondaryButton: "SecondaryButton" }));
 vi.mock("../client/native", () => ({ CONTENT_MAX_WIDTH: 800, nativeTokens: () => ({ dark: true }) }));
 vi.mock("../client/typography", () => ({ ui: (size: number) => size }));

@@ -3,42 +3,60 @@
 // utils/sidebar-agent-state.ts, hooks/sidebar-workspaces-view-model.ts).
 
 /** Paseo's sidebar status buckets, most urgent first. */
-export type ChatBucket = "needs_input" | "failed" | "running" | "attention" | "done";
+export type ChatBucket = "needs_input" | "failed" | "running" | "waiting" | "attention" | "done";
 
 export interface ChatBucketInput {
   status: string;
   pendingPermissions?: readonly unknown[] | null;
   requiresAttention?: boolean | null;
   attentionReason?: string | null;
+  waitingOn?: number | null;
+  backgroundWork?: { count?: number | null; runningCount?: number | null } | null;
 }
 
-/** deriveAgentStateBucket: permission beats error beats running; initializing is not running. */
+/** Matches Paseo's getAgentWaitingOn count across `waitingOn` and `backgroundWork`. */
+export function agentWaitingOn(agent: Pick<ChatBucketInput, "waitingOn" | "backgroundWork"> | null | undefined): number {
+  const candidates = [agent?.waitingOn, agent?.backgroundWork?.runningCount, agent?.backgroundWork?.count];
+  for (const value of candidates) {
+    if (typeof value === "number" && Number.isFinite(value) && value > 0) return Math.floor(value);
+  }
+  return 0;
+}
+
+/** deriveAgentStateBucket: permission beats error beats running beats waiting; initializing is not running. */
 export function chatBucket(agent: ChatBucketInput): ChatBucket {
   if ((agent.pendingPermissions?.length ?? 0) > 0 || agent.attentionReason === "permission") return "needs_input";
   if (agent.status === "error" || agent.attentionReason === "error") return "failed";
   if (agent.status === "running") return "running";
+  if (agentWaitingOn(agent) > 0) return "waiting";
   if (agent.requiresAttention) return "attention";
   return "done";
 }
 
 /**
  * Collapsed-group priority (STATUS_BUCKET_PRIORITY): unlike the listing order,
- * running outranks attention so a working bot keeps its ring.
+ * active work (running / waiting) outranks attention so a busy bot keeps its ring.
  */
-const AGGREGATE_PRIORITY: readonly ChatBucket[] = ["needs_input", "failed", "running", "attention", "done"];
+export const BUCKET_PRIORITY: readonly ChatBucket[] = ["needs_input", "failed", "running", "waiting", "attention", "done"];
+
+export function bucketRank(bucket: ChatBucket): number {
+  const rank = BUCKET_PRIORITY.indexOf(bucket);
+  return rank === -1 ? BUCKET_PRIORITY.length : rank;
+}
 
 export function aggregateBuckets(buckets: Iterable<ChatBucket>): ChatBucket {
-  let best = AGGREGATE_PRIORITY.length - 1;
+  let best = BUCKET_PRIORITY.length - 1;
   for (const bucket of buckets) {
-    const rank = AGGREGATE_PRIORITY.indexOf(bucket);
-    if (rank !== -1 && rank < best) best = rank;
+    const rank = bucketRank(bucket);
+    if (rank < best) best = rank;
   }
-  return AGGREGATE_PRIORITY[best] ?? "done";
+  return BUCKET_PRIORITY[best] ?? "done";
 }
 
 export const BUCKET_LABELS: Record<ChatBucket, string> = {
   needs_input: "Needs input",
   failed: "Failed",
+  waiting: "Waiting",
   attention: "Ready to review",
   running: "Working",
   done: "Done",

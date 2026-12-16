@@ -18,6 +18,7 @@ import {
 import type { ComposerAttachment } from "../../shared/attachments";
 import type { BotVoice } from "../../shared/bot";
 import { bookmarkMatchesRow, type MessageBookmark } from "../../shared/bookmarks";
+import { agentWaitingOn } from "../../shared/sidebar";
 import { CONTENT_MAX_WIDTH, nativeTokens } from "../native";
 import { sentAttachments } from "../sent-attachments";
 import { canSpeak, speak, stopSpeaking } from "../speech";
@@ -26,7 +27,7 @@ import type { ChatState } from "../useChat";
 import { PermissionCard } from "./Permission";
 import { FindBar } from "./FindBar";
 import { buildRows, chatKeyboardDismissMode, findRows, groupToolRows, layoutStream, retainLayout, type StreamEntry, type StreamLayout, type StreamLayoutItem, type StreamRow } from "./stream/model";
-import { CompletedTurnFooter, RowContent, RowFrame, WorkingIndicator, type RowContext } from "./stream/rows";
+import { CompletedTurnFooter, RowContent, RowFrame, WaitingIndicator, WorkingIndicator, type RowContext } from "./stream/rows";
 import { SecondaryButton } from "./stream/ui";
 import { useSendBehavior } from "./composer/storage";
 import { sendCardText } from "./composer/card-send";
@@ -106,6 +107,7 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
     [api, agentId, sendBehavior],
   );
   const running = isTurnRunning(chat);
+  const waitingOn = agentWaitingOn(chat.agent);
   const inverted = platform !== "web";
   const list = useRef<NativeFlatList<StreamLayoutItem>>(null);
   const scrollRetry = useRef<{ timer: ReturnType<typeof setTimeout> | null; attempts: number }>({ timer: null, attempts: 0 });
@@ -378,7 +380,14 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
 
   const auxiliary = (
     <View>
-      {running ? <WorkingIndicator colors={colors} startedAt={chat.agent?.activeTurn?.startedAt} /> : layout.auxiliaryFooter ? <CompletedTurnFooter colors={colors} footer={layout.auxiliaryFooter} voice={context.voice} /> : null}
+      {running ? (
+        <WorkingIndicator colors={colors} startedAt={chat.agent?.activeTurn?.startedAt} />
+      ) : (
+        <>
+          {layout.auxiliaryFooter ? <CompletedTurnFooter colors={colors} footer={layout.auxiliaryFooter} voice={context.voice} tightBottom={waitingOn > 0} /> : null}
+          {waitingOn > 0 ? <WaitingIndicator colors={colors} compactTop={Boolean(layout.auxiliaryFooter)} /> : null}
+        </>
+      )}
       {permissions.length > 0 ? (
         <View style={{ width: "100%", maxWidth: CONTENT_MAX_WIDTH, alignSelf: "center", paddingHorizontal: 8 }}>
           <View style={{ gap: 12 }}>
