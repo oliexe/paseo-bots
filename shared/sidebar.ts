@@ -115,3 +115,18 @@ export function moveKey(keys: readonly string[], key: string, delta: -1 | 1): st
   next[target] = key;
   return next;
 }
+
+/**
+ * Moves `key` to `targetIndex` within `keys` (the full unpinned order).
+ * Returns null when `key` is missing, `targetIndex` is not an integer, or the move is a no-op.
+ */
+export function reorderKey(keys: readonly string[], key: string, targetIndex: number): string[] | null {
+  const from = keys.indexOf(key);
+  if (from === -1 || !Number.isInteger(targetIndex)) return null;
+  const clamped = Math.max(0, Math.min(keys.length - 1, targetIndex));
+  if (from === clamped) return null;
+  const next = [...keys];
+  next.splice(from, 1);
+  next.splice(clamped, 0, key);
+  return next;
+}

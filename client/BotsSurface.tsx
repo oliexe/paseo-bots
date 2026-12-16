@@ -673,6 +673,9 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       onNewBot={() => setCreating(true)}
       onBotMenu={openBotMenu}
       onChatMenu={openChatMenu}
+      onReorderChats={(botId, order) =>
+        updateUi((current) => ({ ...current, chatOrder: { ...current.chatOrder, [botId]: order } }))
+      }
       onDisplayMenu={openDisplayMenu}
       onEditTeam={setEditingTeam}
       onTeamMap={() => routed ? openScreen!(teamMapScreen()) : setTeamMap(true)}
