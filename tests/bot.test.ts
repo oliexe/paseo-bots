@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { pixelAvatar, SPRITE_NAMES, SPRITE_SIZE } from "../shared/avatar";
-import { botProblems, botSettings, buildAgentConfig, defaultModelId, EMPTY_LIBRARY, migrateV2, promptSections, formatPairs, joinArgs, parseMcpJson, parsePairs, splitArgs, type Bot, type Library, type LibraryMcpServer } from "../shared/bot";
+import { botProblems, botSettings, buildAgentConfig, defaultModel, defaultModelId, EMPTY_LIBRARY, migrateV2, promptSections, formatPairs, joinArgs, parseMcpJson, parsePairs, splitArgs, type Bot, type Library, type LibraryMcpServer } from "../shared/bot";
 import { BOT_TEMPLATES } from "../shared/templates";
 import { relativeTime } from "../shared/time";
 
@@ -242,6 +242,15 @@ describe("args", () => {
   it("splits on whitespace and keeps quoted segments together", () => {
     expect(splitArgs(`-y @scope/pkg --dir "/tmp/my folder" ''`)).toEqual(["-y", "@scope/pkg", "--dir", "/tmp/my folder", ""]);
     expect(splitArgs(joinArgs(["a b", "c", ""]))).toEqual(["a b", "c", ""]);
+  });
+});
+
+describe("defaultModel", () => {
+  it("says whether the provider marked the model it falls back to", () => {
+    expect(defaultModel([{ id: "a" }, { id: "b", isDefault: true }])).toEqual({ model: { id: "b", isDefault: true }, marked: true });
+    // OMP lists models without marking one, so Default is the first selectable one, unmarked.
+    expect(defaultModel([{ id: "lite", isSelectable: false }, { id: "flash" }, { id: "pro" }])).toEqual({ model: { id: "flash" }, marked: false });
+    expect(defaultModel([{ id: "a", isSelectable: false }])).toBeNull();
   });
 });
 
