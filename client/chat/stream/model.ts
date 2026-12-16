@@ -344,6 +344,25 @@ export function buildRows(entries: readonly StreamEntry[], running: boolean): St
   return rows;
 }
 
+export type AgentStepsLevel = "simple" | "standard" | "detailed";
+export const DEFAULT_AGENT_STEPS_LEVEL: AgentStepsLevel = "standard";
+
+export function parseAgentStepsLevel(raw: string | null | undefined): AgentStepsLevel {
+  return raw === "simple" || raw === "standard" || raw === "detailed" ? raw : DEFAULT_AGENT_STEPS_LEVEL;
+}
+
+function isBackgroundToolRow(row: StreamRow): row is ToolStreamRow {
+  return (
+    row.kind === "tool" &&
+    !row.error &&
+    row.detail.type !== "plan" &&
+    !proposalIdOf(row) &&
+    !appSignIns(row).length &&
+    !interactionIdOf(row) &&
+    !extractToolSources(row.detail, row.name).length
+  );
+}
+
 /** Fold only successful, consecutive background steps. Requests, sources and errors stay visible. */
 export function groupToolRows(rows: readonly StreamRow[]): StreamRow[] {
   const grouped: StreamRow[] = [];
@@ -354,13 +373,34 @@ export function groupToolRows(rows: readonly StreamRow[]): StreamRow[] {
     pending = [];
   };
   for (const row of rows) {
-    const eligible = row.kind === "tool" && row.status === "completed" && !row.error && row.detail.type !== "plan" && !proposalIdOf(row) && !appSignIns(row).length && !extractToolSources(row.detail, row.name).length;
-    if (!eligible) { flush(); grouped.push(row); continue; }
+    if (!isBackgroundToolRow(row) || row.status !== "completed") { flush(); grouped.push(row); continue; }
     if (pending.length && pending[0]!.turnId !== row.turnId) flush();
     pending.push(row);
   }
   flush();
   return grouped;
+}
+
+/**
+ * Shapes built rows according to the user's Agent steps verbosity:
+ * - `detailed`: every thought, task change, and tool call stays individual
+ * - `standard`: consecutive completed background tool calls fold into `tool-group` (default)
+ * - `simple`: hides thoughts, task updates, and running/completed non-actionable background tools
+ *   (relying on `WorkingIndicator` for active turn status) while preserving failed tools,
+ *   plan approvals, proposals, app sign-ins, un-restored card fallbacks, sources, and replies.
+ */
+export function applyAgentStepsLevel(
+  rows: readonly StreamRow[],
+  level: AgentStepsLevel = DEFAULT_AGENT_STEPS_LEVEL,
+): StreamRow[] {
+  if (level === "detailed") return [...rows];
+  if (level === "standard") return groupToolRows(rows);
+  return rows.filter(
+    (row) =>
+      row.kind !== "thought" &&
+      row.kind !== "todo" &&
+      !(isBackgroundToolRow(row) && (row.status === "completed" || row.status === "running")),
+  );
 }
 
 // ---------------------------------------------------------------- turns

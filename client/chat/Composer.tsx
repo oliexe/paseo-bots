@@ -18,6 +18,7 @@ import { measureAnchor, useMenu, type MenuEntry } from "../ui/Menu";
 import { decodeUtf8, domNode, focusWithRetries, listenForFileDrop, listenForImagePaste, pickFileHandles, surfaceIsVisible, type FileHandle } from "../web";
 import { content, ui } from "../typography";
 import type { ChatPaneProps, OutgoingMessage } from "../ChatPane";
+import type { AgentStepsLevel } from "./stream/model";
 import { CommandMenu } from "./composer/CommandMenu";
 import { ContextMeter } from "./composer/ContextMeter";
 import { AgentControls } from "./composer/AgentControls";
@@ -103,6 +104,8 @@ interface ComposerProps {
   onDraftOverride?(patch: ChatControlOverride): void;
   /** Updates model, thinking level or approval mode on a live local bot chat. */
   onConfigureChat?(patch: ChatConfigPatch): Promise<void>;
+  stepsLevel?: AgentStepsLevel;
+  onStepsLevelChange?(level: AgentStepsLevel): void;
   onStart(message: OutgoingMessage): Promise<void>;
   onClientCommand?(kind: ClientSlashCommandKind): Promise<void>;
 }
@@ -144,6 +147,8 @@ function ChatComposer({
   draftOverride,
   onDraftOverride,
   onConfigureChat,
+  stepsLevel,
+  onStepsLevelChange,
   onStart,
   onClientCommand,
   draftKey,
@@ -779,12 +784,15 @@ function ChatComposer({
             <View style={{ flexShrink: 0, flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", marginHorizontal: -6 }}>
               <View style={{ minWidth: 0, flexShrink: 1, flexGrow: 1, flexDirection: "row", alignItems: "flex-end" }}>
                 <AttachButton colors={colors} anchorRef={attachRef} iconSize={buttonIconSize} disabled={!host.api || creationPending} onPress={() => void openAttachMenu()} />
-                {showControls ? (
+                {showControls || (stepsLevel && onStepsLevelChange) ? (
                   <AgentControls
                     colors={colors}
                     hostId={host.isLocal ? undefined : host.key}
                     compact={layout.compact}
                     controls={controls}
+                    showAgentControls={showControls}
+                    stepsLevel={stepsLevel}
+                    onStepsLevelChange={onStepsLevelChange}
                     busy={configuring}
                     openModelRef={openModelRef}
                     onPatch={(patch) => void applyControlPatch(patch)}

@@ -65,6 +65,15 @@ export const chatStrings = defineStrings({
           readOnlyOtherHost: "Live changes require Bots on the bot's host",
           readOnlyClosed: "Closed chats can't be reconfigured",
         },
+        steps: {
+          title: "Agent steps",
+          simple: "Simple",
+          standard: "Standard",
+          detailed: "Detailed",
+          simpleHint: "Conversation and results",
+          standardHint: "Fold completed steps",
+          detailedHint: "Every thought and tool",
+        },
       },
       commandMenu: {
         loading: "Loading...",
@@ -449,6 +458,15 @@ export const chatStrings = defineStrings({
           updateError: "无法更新聊天设置：{{error}}",
           readOnlyOtherHost: "实时更改需要在该机器人所在主机上安装 Bots",
           readOnlyClosed: "已关闭的聊天无法更改设置",
+        },
+        steps: {
+          title: "工作过程",
+          simple: "简洁",
+          standard: "标准",
+          detailed: "详细",
+          simpleHint: "仅保留对话和结果",
+          standardHint: "折叠已完成的步骤",
+          detailedHint: "显示每条思考和工具调用",
         },
       },
       commandMenu: {
