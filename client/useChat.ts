@@ -91,6 +91,18 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+interface ScopedChatState {
+  api: PaseoApi | null;
+  agentId: string | null;
+  state: ChatState;
+}
+
+function initialChatState(api: PaseoApi | null, agentId: string | null): ChatState {
+  if (!api || !agentId) return EMPTY;
+  const cached = cachedChat(api, agentId);
+  return cached ? { ...EMPTY, entries: cached.entries, agent: cached.agent, hasOlder: cached.hasOlder } : { ...EMPTY, loading: true };
+}
+
 /**
  * Live chat state for one agent, synced the way Paseo's timeline sync does it:
  * the tail page once, then only what's new ("after" the end cursor) on each live
@@ -100,18 +112,24 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
   const restore = useRpc(interactionRestoreRpc);
   const restoreRef = useRef(restore);
   restoreRef.current = restore;
-  const [state, setState] = useState<ChatState>(EMPTY);
-  const actions = useRef<{ loadOlder(): void; retry(): void }>({ loadOlder: noop, retry: noop });
+  const [scoped, setScoped] = useState<ScopedChatState>(() => ({ api, agentId, state: initialChatState(api, agentId) }));
+  const actions = useRef<{ api: PaseoApi | null; agentId: string | null; loadOlder(): void; retry(): void }>({ api: null, agentId: null, loadOlder: noop, retry: noop });
 
   useEffect(() => {
+    const setState = (next: ChatState | ((current: ChatState) => ChatState)) => {
+      setScoped((prev) => {
+        const base = prev.api === api && prev.agentId === agentId ? prev.state : initialChatState(api, agentId);
+        return { api, agentId, state: typeof next === "function" ? next(base) : next };
+      });
+    };
     if (!api || !agentId) {
-      setState(EMPTY);
-      actions.current = { loadOlder: noop, retry: noop };
+      setScoped({ api, agentId, state: EMPTY });
+      actions.current = { api: null, agentId: null, loadOlder: noop, retry: noop };
       return;
     }
     // A chat seen before shows what it showed then while the tail sync refreshes it.
     const cached = cachedChat(api, agentId);
-    setState(cached ? { ...EMPTY, entries: cached.entries, agent: cached.agent, hasOlder: cached.hasOlder } : { ...EMPTY, loading: true });
+    setScoped({ api, agentId, state: initialChatState(api, agentId) });
     const handle = api.agents.ref(agentId);
     let disposed = false;
     let endCursor: Cursor | null = cached?.endCursor ?? null;
@@ -287,7 +305,7 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
       setState((current) => ({ ...current, retrying: true }));
       void sync("tail");
     };
-    actions.current = { loadOlder, retry };
+    actions.current = { api, agentId, loadOlder, retry };
 
     let stopTimeline: (() => void) | null = null;
     let resubscribe: ReturnType<typeof setTimeout> | null = null;
@@ -340,7 +358,12 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
     };
   }, [api, agentId, restoreCards]);
 
-  const loadOlder = useCallback(() => actions.current.loadOlder(), []);
-  const retry = useCallback(() => actions.current.retry(), []);
+  const loadOlder = useCallback(() => {
+    if (actions.current.api === api && actions.current.agentId === agentId) actions.current.loadOlder();
+  }, [api, agentId]);
+  const retry = useCallback(() => {
+    if (actions.current.api === api && actions.current.agentId === agentId) actions.current.retry();
+  }, [api, agentId]);
+  const state = scoped.api === api && scoped.agentId === agentId ? scoped.state : initialChatState(api, agentId);
   return { ...state, loadOlder, retry };
 }

@@ -194,6 +194,67 @@ describe("switching back to a chat", () => {
     expect(state.entries.map((e) => e.item)).toMatchObject([{ text: "hello" }, { text: "hi there" }]);
     await act(async () => release());
   });
+
+  it("never returns the previous chat's entries on the first render frame after switching chats", async () => {
+    const entriesA = [entry(1, "user_message", "prompt A")];
+    const entriesB = [entry(1, "user_message", "prompt B")];
+    let releaseB!: () => void;
+    let pauseB = true;
+    const handleFor = (id: string) => ({
+      current: () => null,
+      subscribe: () => () => {},
+      refresh: async () => null,
+      timeline: {
+        subscribe: () => () => {},
+        refetch: vi.fn(async () => {
+          if (id === "chat-b" && pauseB) await new Promise<void>((resolve) => { releaseB = resolve; });
+          const list = id === "chat-a" ? entriesA : entriesB;
+          return { entries: list, epoch: "e", startCursor: { epoch: "e", seq: 1 }, endCursor: { epoch: "e", seq: 1 }, hasOlder: false, hasNewer: false, reset: false, staleCursor: false, gap: false, error: null, agent: null };
+        }),
+      },
+    });
+    const handles = new Map<string, ReturnType<typeof handleFor>>();
+    const api = {
+      agents: {
+        ref: (id: string) => {
+          let h = handles.get(id);
+          if (!h) handles.set(id, (h = handleFor(id)));
+          return h;
+        },
+      },
+    } as unknown as PaseoApi;
+
+    const renders: Array<{ id: string | null; loading: boolean; texts: string[] }> = [];
+    function Harness({ id }: { id: string | null }) {
+      const state = useChat(api, id);
+      renders.push({
+        id,
+        loading: state.loading,
+        texts: state.entries.map((e) => String((e.item as { text?: string }).text ?? "")),
+      });
+      return null;
+    }
+
+    await act(async () => { root = create(<Harness id="chat-a" />); });
+    expect(renders.at(-1)).toEqual({ id: "chat-a", loading: false, texts: ["prompt A"] });
+
+    renders.length = 0;
+    await act(async () => root!.update(<Harness id="chat-b" />));
+    // The synchronous first render for uncached chat-b must never leak chat-a's entries.
+    expect(renders[0]).toEqual({ id: "chat-b", loading: true, texts: [] });
+    pauseB = false;
+    await act(async () => releaseB());
+    expect(renders.at(-1)).toEqual({ id: "chat-b", loading: false, texts: ["prompt B"] });
+
+    renders.length = 0;
+    await act(async () => root!.update(<Harness id="chat-a" />));
+    // Switching back to cached chat-a must show chat-a synchronously on render 0 (no chat-b leak, no spinner).
+    expect(renders[0]).toEqual({ id: "chat-a", loading: false, texts: ["prompt A"] });
+
+    renders.length = 0;
+    await act(async () => root!.update(<Harness id={null} />));
+    expect(renders[0]).toEqual({ id: null, loading: false, texts: [] });
+  });
 });
 
 describe("a host that stops delivering live events (#35)", () => {

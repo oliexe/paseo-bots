@@ -106,6 +106,7 @@ const web = Platform.OS === "web";
 
 interface WebListNode {
   scrollHeight: number;
+  clientHeight?: number;
   firstElementChild: unknown;
   scroll(options: { top: number; behavior: "smooth" | "instant" }): void;
 }
@@ -130,6 +131,113 @@ export function watchWebListSize(list: WebList, changed: () => void): () => void
   observer.observe(node);
   if (node.firstElementChild) observer.observe(node.firstElementChild);
   return () => { disposed = true; observer.disconnect(); };
+}
+
+/**
+ * Align a forward web list at the bottom and keep pulling it down across initial
+ * layout measurements until height settles for `frames` consecutive rAF ticks (or
+ * `maxWaitMs` elapses), so the UI can stay hidden until landed at the end.
+ */
+export function settleWebListAtEnd(
+  list: WebList,
+  onSettled: () => void,
+  options?: { frames?: number; maxWaitMs?: number },
+): () => void {
+  const frames = options?.frames ?? 2;
+  const maxWaitMs = options?.maxWaitMs ?? 200;
+  if (!web || !list) {
+    onSettled();
+    return () => {};
+  }
+  const node = list.getScrollableNode() as WebListNode | null;
+  if (!node) {
+    onSettled();
+    return () => {};
+  }
+  node.scroll({ top: node.scrollHeight, behavior: "instant" });
+  const globals = globalThis as {
+    requestAnimationFrame?: (callback: () => void) => number;
+    cancelAnimationFrame?: (id: number) => void;
+  };
+  const raf = globals.requestAnimationFrame;
+  const caf = globals.cancelAnimationFrame;
+  if (typeof raf !== "function") {
+    onSettled();
+    return () => {};
+  }
+  let disposed = false;
+  let settled = false;
+  let rafId: number | null = null;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let lastHeight = node.scrollHeight;
+  let lastViewport = node.clientHeight ?? 0;
+  let stableFrames = 0;
+
+  let observer: ResizeObserverLike | null = null;
+  const cleanup = () => {
+    if (timer !== null) {
+      clearTimeout(timer);
+      timer = null;
+    }
+    if (rafId !== null && typeof caf === "function") {
+      caf(rafId);
+      rafId = null;
+    }
+    observer?.disconnect();
+  };
+
+  const finish = () => {
+    if (settled || disposed) return;
+    settled = true;
+    cleanup();
+    node.scroll({ top: node.scrollHeight, behavior: "instant" });
+    onSettled();
+  };
+
+  observer = ResizeObserverCtor
+    ? new ResizeObserverCtor(() => {
+        if (disposed || settled) return;
+        const height = node.scrollHeight;
+        const viewport = node.clientHeight ?? 0;
+        if (height !== lastHeight || viewport !== lastViewport) {
+          lastHeight = height;
+          lastViewport = viewport;
+          stableFrames = 0;
+        }
+        node.scroll({ top: height, behavior: "instant" });
+      })
+    : null;
+  observer?.observe(node);
+  if (node.firstElementChild) observer?.observe(node.firstElementChild);
+
+  const tick = () => {
+    rafId = null;
+    if (disposed || settled) return;
+    const height = node.scrollHeight;
+    const viewport = node.clientHeight ?? 0;
+    const measured = height > 0 && (typeof node.clientHeight !== "number" || node.clientHeight > 0);
+    if (measured && height === lastHeight && viewport === lastViewport) {
+      stableFrames += 1;
+    } else {
+      lastHeight = height;
+      lastViewport = viewport;
+      stableFrames = 0;
+    }
+    node.scroll({ top: height, behavior: "instant" });
+    if (stableFrames >= frames) {
+      finish();
+      return;
+    }
+    rafId = raf(tick);
+  };
+
+  timer = setTimeout(finish, maxWaitMs);
+  rafId = raf(tick);
+
+  return () => {
+    disposed = true;
+    cleanup();
+  };
 }
 
 interface SidebarNode extends SurfaceElement {
