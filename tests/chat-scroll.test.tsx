@@ -8,6 +8,10 @@ const mocked = vi.hoisted(() => ({
   measuredEnd: vi.fn(),
   resize: null as (() => void) | null,
   disconnect: vi.fn(),
+  deferSettle: false,
+  pendingSettle: null as (() => void) | null,
+  stopSettle: vi.fn(),
+  settleCalls: 0,
 }));
 vi.mock("react-native", () => ({
   Platform: { OS: "web" }, View: "View", Text: "Text", Pressable: "Pressable", ActivityIndicator: "ActivityIndicator",
@@ -36,11 +40,21 @@ vi.mock("../client/web", () => ({
   readWebStorage: () => null,
   scrollWebListToEnd: mocked.measuredEnd,
   watchWebListSize: (_list: unknown, changed: () => void) => { mocked.resize = changed; changed(); return mocked.disconnect; },
+  settleWebListAtEnd: (list: unknown, onSettled: () => void) => {
+    mocked.settleCalls += 1;
+    mocked.measuredEnd(list);
+    if (mocked.deferSettle) {
+      mocked.pendingSettle = onSettled;
+      return mocked.stopSettle;
+    }
+    onSettled();
+    return mocked.stopSettle;
+  },
 }));
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: ReactTestRenderer | undefined;
-beforeEach(() => { vi.clearAllMocks(); mocked.resize = null; });
+beforeEach(() => { vi.clearAllMocks(); mocked.resize = null; mocked.deferSettle = false; mocked.pendingSettle = null; mocked.settleCalls = 0; });
 afterEach(async () => { if (root) await act(async () => root!.unmount()); root = undefined; });
 
 const entries = [
@@ -176,5 +190,65 @@ describe("opening chat scroll position", () => {
     const nativeView = await mount({ platform: "ios", chat: { ...baseChat, entries: makeEntries(35) } });
     expect(nativeView.list().initialNumToRender).toBe(12);
     expect(nativeView.list().maxToRenderPerBatch).toBeUndefined();
+  });
+
+  it("hides a cached web chat until initial bottom scroll settles, without flashing a loading spinner", async () => {
+    mocked.deferSettle = true;
+    const view = await mount();
+    expect(mocked.settleCalls).toBe(1);
+    expect(view.list().style.opacity).toBe(0);
+    expect(root!.root.findAllByType("ActivityIndicator" as never)).toHaveLength(0);
+    expect(root!.root.findAllByProps({ accessibilityLabel: "Scroll to bottom" })).toHaveLength(0);
+
+    await act(async () => { mocked.pendingSettle?.(); });
+    expect(view.list().style.opacity).toBe(1);
+    expect(mocked.stopSettle).toHaveBeenCalledOnce();
+  });
+
+  it("keeps the loading overlay up while an uncached web chat settles at the bottom", async () => {
+    mocked.deferSettle = true;
+    const baseChat = { agent: null, error: null, hasOlder: false, loadingOlder: false, retrying: false, loadOlder: vi.fn(), retry: vi.fn() };
+    const view = await mount({ chat: { ...baseChat, entries: [], loading: true } });
+    expect(root!.root.findAllByType("ActivityIndicator" as never).length).toBeGreaterThan(0);
+
+    await view.update({ chat: { ...baseChat, entries, loading: false } });
+    expect(mocked.settleCalls).toBe(1);
+    expect(view.list().style.opacity).toBe(0);
+    expect(root!.root.findAllByType("ActivityIndicator" as never).length).toBeGreaterThan(0);
+
+    await act(async () => { mocked.pendingSettle?.(); });
+    expect(view.list().style.opacity).toBe(1);
+    expect(root!.root.findAllByType("ActivityIndicator" as never)).toHaveLength(0);
+  });
+
+  it("reveals immediately on user scroll or bookmark jump instead of holding opacity at 0", async () => {
+    mocked.deferSettle = true;
+    const view = await mount();
+    expect(view.list().style.opacity).toBe(0);
+    await act(async () => { view.surface().onWheel(); });
+    expect(view.list().style.opacity).toBe(1);
+    expect(mocked.stopSettle).toHaveBeenCalledOnce();
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+
+    mocked.settleCalls = 0;
+    const bookmark = { botId: "bot", hostId: "host", chatId: "chat", rowKey: "e1", role: "user" as const, messageAt: 0, chatTitle: "chat", createdAt: new Date(0).toISOString() };
+    const bookmarkedView = await mount({ revealBookmark: bookmark });
+    expect(bookmarkedView.list().style.opacity).toBe(1);
+    expect(mocked.settleCalls).toBe(0);
+  });
+
+  it("leaves empty web chats and native inverted lists visible without waiting to settle", async () => {
+    mocked.deferSettle = true;
+    const emptyChat = { entries: [], agent: null, loading: false, error: null, hasOlder: false, loadingOlder: false, retrying: false, loadOlder: vi.fn(), retry: vi.fn() };
+    const emptyWeb = await mount({ chat: emptyChat });
+    expect(emptyWeb.list().style.opacity).toBe(1);
+    expect(mocked.settleCalls).toBe(0);
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+
+    const nativeView = await mount({ platform: "ios" });
+    expect(nativeView.list().style.opacity).toBe(1);
+    expect(mocked.settleCalls).toBe(0);
   });
 });

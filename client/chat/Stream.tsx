@@ -1,7 +1,7 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PaseoApi } from "../paseo";
 import { FlatList, Icon, useToast } from "@getpaseo/plugin/client/ui";
-import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import {
   ActivityIndicator,
   Animated,
@@ -31,7 +31,7 @@ import { SecondaryButton } from "./stream/ui";
 import { useSendBehavior } from "./composer/storage";
 import { sendCardText } from "./composer/card-send";
 import { tooltip } from "../ui/Tooltip";
-import { scrollWebListToEnd, watchWebListSize } from "../web";
+import { scrollWebListToEnd, settleWebListAtEnd, watchWebListSize } from "../web";
 import { useStrings } from "../i18n";
 import { chatStrings } from "../i18n/chat";
 
@@ -128,10 +128,21 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
   // scrollToEnd can therefore emit a scroll away from the eventual bottom.
   // Keep following those measurements until the reader deliberately scrolls.
   const initialFollow = useRef(!inverted);
+  // Keep forward web lists hidden until initial bottom scroll settles (just like
+  // Paseo's reveal gate) so the user never sees a top-to-bottom jump flash.
+  const [webRevealed, setWebRevealed] = useState(() => inverted || !!revealBookmark);
+  const hadLoadingSpinner = useRef(chat.loading);
+  if (chat.loading) hadLoadingSpinner.current = true;
+  const hasData = data.length > 0;
   const metrics = useRef({ offset: 0, content: 0, viewport: 0 });
   /** Set while an older page loads on web, so content added above doesn't move the reader. */
   const olderAnchor = useRef(false);
   const lastKey = useRef<string | null>(null);
+
+  const stopInitialFollow = () => {
+    initialFollow.current = false;
+    setWebRevealed(true);
+  };
 
   const updateNearBottom = (value: boolean) => {
     nearBottomRef.current = value;
@@ -190,12 +201,27 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
     if (!inverted && nearBottomRef.current) scrollWebListToEnd(list.current);
   };
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (inverted || chat.loading) return;
     return watchWebListSize(list.current, () => {
       if (initialFollow.current || nearBottomRef.current) scrollWebListToEnd(list.current);
     });
   }, [inverted, chat.loading]);
+
+  useLayoutEffect(() => {
+    if (inverted || webRevealed || chat.loading) return;
+    if (!initialFollow.current || !hasData) {
+      setWebRevealed(true);
+      return;
+    }
+    const finish = () => setWebRevealed(true);
+    if (typeof settleWebListAtEnd !== "function") {
+      scrollWebListToEnd(list.current);
+      finish();
+      return;
+    }
+    return settleWebListAtEnd(list.current, finish);
+  }, [inverted, webRevealed, chat.loading, hasData]);
 
   useEffect(() => {
     if (!chat.loadingOlder) {
@@ -227,7 +253,7 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
   const reveal = (itemIndex: number) => {
     const item = layout.items[itemIndex];
     if (!item) return;
-    initialFollow.current = false;
+    stopInitialFollow();
     updateNearBottom(false);
     olderAnchor.current = false;
     if (scrollRetry.current.timer) clearTimeout(scrollRetry.current.timer);
@@ -377,11 +403,11 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
     <View
       style={{ flex: 1, backgroundColor: colors.surface0 }}
       {...(platform === "web" ? {
-        onWheel: () => { initialFollow.current = false; },
-        onTouchStart: () => { initialFollow.current = false; },
-        onPointerDown: () => { initialFollow.current = false; },
+        onWheel: stopInitialFollow,
+        onTouchStart: stopInitialFollow,
+        onPointerDown: stopInitialFollow,
         onKeyDown: (event: { key?: string; nativeEvent?: { key?: string } }) => {
-          if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key ?? event.nativeEvent?.key ?? "")) initialFollow.current = false;
+          if (["ArrowUp", "ArrowDown", "PageUp", "PageDown", "Home", "End", " "].includes(event.key ?? event.nativeEvent?.key ?? "")) stopInitialFollow();
         },
       } : {})}
     >
@@ -412,7 +438,7 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
         renderItem={renderItem}
         ListHeaderComponent={inverted ? auxiliary : olderSpinner}
         ListFooterComponent={inverted ? olderSpinner : auxiliary}
-        style={{ flex: 1 }}
+        style={{ flex: 1, opacity: webRevealed ? 1 : 0 }}
         contentContainerStyle={{ flexGrow: 1, paddingHorizontal: compact ? 12 : 16, ...(inverted ? { paddingVertical: 0 } : { paddingTop: 16, paddingBottom: 16 }) }}
         onScroll={onScroll}
         scrollEventThrottle={16}
@@ -435,10 +461,10 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
         keyboardDismissMode={chatKeyboardDismissMode(platform)}
         showsVerticalScrollIndicator
       />
-      <ScrollToBottomButton colors={colors} visible={!nearBottom && data.length > 0} onPress={() => scrollToBottom(true)} />
+      <ScrollToBottomButton colors={colors} visible={webRevealed && !nearBottom && data.length > 0} onPress={() => scrollToBottom(true)} />
       {chat.error && !chat.loading ? <SyncErrorCallout colors={colors} retrying={chat.retrying} onRetry={chat.retry} /> : null}
       {chat.agent?.archivedAt ? <ArchivedCallout colors={colors} compact={compact} /> : null}
-      {chat.loading ? (
+      {chat.loading || (!inverted && hadLoadingSpinner.current && !webRevealed && hasData) ? (
         <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.surface0, alignItems: "center", justifyContent: "center", zIndex: 40 }}>
           <ActivityIndicator size="large" color={colors.foregroundMuted} />
         </View>
