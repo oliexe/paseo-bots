@@ -2,6 +2,15 @@
 
 Release Please writes this file from conventional commit messages (`feat:`, `fix:`, `perf:`, `docs:`).
 
+## [0.6.1](https://github.com/oliexe/paseo-bots/compare/v0.6.0...v0.6.1) (2026-12-16)
+
+
+### Bug fixes
+
+* autocomplete inline skill slash commands in the bot composer ([#53](https://github.com/oliexe/paseo-bots/issues/53)) ([bd9ebb8](https://github.com/oliexe/paseo-bots/commit/bd9ebb8870b790a4cb970be362481c0704d7915f))
+* name the model "Default" resolves to and flag providers without one ([#60](https://github.com/oliexe/paseo-bots/issues/60)) ([6a8c796](https://github.com/oliexe/paseo-bots/commit/6a8c7962f03058022e3fee29008d943669cd6643)), closes [#55](https://github.com/oliexe/paseo-bots/issues/55)
+* open web bot chats directly at the bottom without top-to-bottom scroll flash ([#59](https://github.com/oliexe/paseo-bots/issues/59)) ([306da8a](https://github.com/oliexe/paseo-bots/commit/306da8ad16b633d4f6755006b77e03a513c34b2e))
+
 ## [0.6.0](https://github.com/oliexe/paseo-bots/compare/v0.5.2...v0.6.0) (2026-12-15)
 
 
