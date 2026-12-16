@@ -831,6 +831,13 @@ const COMPACT_WIDTH = 720;
 const UI_FONT = "system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, Helvetica, Arial, sans-serif";
 
 
+/** Current browser viewport width, or null off the web. */
+export function webViewportWidth(): number | null {
+  return web && typeof window !== "undefined" && typeof window.innerWidth === "number" && window.innerWidth > 0
+    ? window.innerWidth
+    : null;
+}
+
 export function webTooltipsShown(): boolean {
   return web && typeof window !== "undefined" && window.innerWidth >= COMPACT_WIDTH;
 }

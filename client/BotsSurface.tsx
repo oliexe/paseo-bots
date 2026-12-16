@@ -5,7 +5,7 @@ import { useRpc } from "@getpaseo/plugin/client";
 import { copyText, Icon, SettingsAction, SettingsCard, useToast } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
-import { ActivityIndicator, BackHandler, type LayoutRectangle, Platform, Pressable, Text, View } from "react-native";
+import { ActivityIndicator, BackHandler, Dimensions, type LayoutRectangle, Platform, Pressable, Text, View } from "react-native";
 import { randomSeed } from "../shared/avatar";
 import { applyDefaults, DEFAULT_AUTO_RENAME, DEFAULT_BOT_DEFAULTS, DEFAULT_BOT_LIST_UI, EMPTY_LIBRARY, newBotId, newGroupId, presetFromBot, pushHistory, type Bot, type BotGroup, type BotListUi, type Library } from "../shared/bot";
 import { saveTeam, tabOf, teamTabs, withoutBot } from "../shared/groups";
@@ -33,7 +33,8 @@ import { TeamSheet } from "./teams/TeamSheet";
 import { TeamFileDialog } from "./teams/TeamFileDialog";
 import { TeamTabsRow, TeamTabSwitcher } from "./teams/TeamTabs";
 import { ResizeHandle, SlideOver } from "./ui/Columns";
-import { hasTouchScreen } from "./web";
+import { hasTouchScreen, webViewportWidth } from "./web";
+import { readCachedSurfaceWidth, rememberSurfaceWidth } from "./surface-width";
 import { fitColumns, isStacked, isTouchLayout } from "../shared/layout";
 import { confirmDialog, errorText, nativeTokens } from "./native";
 import { measureAnchor, MenuProvider, useMenu } from "./ui/Menu";
@@ -66,20 +67,36 @@ interface BotsSurfaceProps extends Omit<PluginScreenProps, "openScreen"> {
   openScreen?(input: PluginOpenScreenInput): void;
 }
 
+function currentViewportWidth(): number | null {
+  const webWidth = webViewportWidth();
+  if (webWidth !== null) return webWidth;
+  const nativeWidth = Dimensions?.get?.("window")?.width;
+  return typeof nativeWidth === "number" && nativeWidth > 0 ? nativeWidth : null;
+}
+
 export function BotsSurface(props: BotsSurfaceProps) {
   const { colors } = props.theme;
   useTooltipTheme(colors);
   // Narrow surfaces stack like phones; the width decides, so the first frame waits for it.
-  const [width, setWidth] = useState(0);
+  // Reusing the last measured width for the same viewport avoids a blank flash across route switches.
+  const [width, setWidth] = useState(() => readCachedSurfaceWidth(currentViewportWidth()));
   const stacked = isStacked(props.layout.compact, width);
   const layout = useMemo(() => ({ ...props.layout, compact: stacked }), [props.layout, stacked]);
   const ready = props.layout.compact || width > 0;
   return (
-    <View style={{ flex: 1, backgroundColor: colors.surface0 }} onLayout={(event) => setWidth(event.nativeEvent.layout.width)}>
+    <View
+      style={{ flex: 1, backgroundColor: colors.surface0 }}
+      onLayout={(event) => {
+        const measured = event.nativeEvent.layout.width;
+        if (measured <= 0) return;
+        rememberSurfaceWidth(measured, currentViewportWidth());
+        setWidth((current) => (current === measured ? current : measured));
+      }}
+    >
       {ready ? (
         <MenuProvider colors={colors} compact={stacked}>
           <AvatarTheme dark={nativeTokens(colors).dark}>
-            <BotsSurfaceContent {...props} layout={layout} hostCompact={props.layout.compact} />
+            <BotsSurfaceContent {...props} layout={layout} hostCompact={props.layout.compact} measuredWidth={width} />
           </AvatarTheme>
         </MenuProvider>
       ) : null}
@@ -88,7 +105,7 @@ export function BotsSurface(props: BotsSurfaceProps) {
 }
 
 
-function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = "bots", openScreen, hostCompact }: BotsSurfaceProps & { hostCompact: boolean }) {
+function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = "bots", openScreen, hostCompact, measuredWidth }: BotsSurfaceProps & { hostCompact: boolean; measuredWidth: number }) {
   const { colors } = theme;
   const { settings, latest, commit } = useBotSettings();
   const toast = useToast();
@@ -145,7 +162,6 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   const keyboardHeight = useKeyboardHeight();
   /** The home indicator on phones; the keyboard covers it while it's up. */
   const bottomInset = keyboardHeight > 0 ? 0 : homeIndicatorInset();
-  const [surfaceWidth, setSurfaceWidth] = useState(0);
   /** Widths while a resize handle is being dragged; saved to the list UI on release. */
   const [dragWidths, setDragWidths] = useState<{ list?: number; panel?: number }>({});
   // Re-renders the whole surface when platform accessibility text scaling changes.
@@ -295,7 +311,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
 
   const listUi = uiOverride ?? settings.values.ui ?? DEFAULT_BOT_LIST_UI;
   const columns = fitColumns(
-    surfaceWidth || 1600,
+    measuredWidth || 1600,
     dragWidths.list ?? listUi.listWidth,
     panel.open && selection ? (dragWidths.panel ?? listUi.panelWidth) : null,
   );
@@ -802,7 +818,6 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       ref={surfaceVisibility.ref}
       collapsable={false}
       style={{ flex: 1, backgroundColor: colors.surface0, paddingBottom: keyboardHeight }}
-      onLayout={(event) => setSurfaceWidth(event.nativeEvent.layout.width)}
     >
       {routed ? (
         <View ref={paneRef} collapsable={false} style={{ flex: 1 }}>
