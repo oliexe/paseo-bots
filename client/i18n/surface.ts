@@ -144,6 +144,10 @@ export const surfaceStrings = defineStrings({
         historyChanged: "Chat history changed while refreshing. Retry to load it again.",
         historyStuck: "Chat history did not advance while refreshing.",
         restoreCardsError: "Could not restore saved cards: {{error}}",
+        driftProvider: "This chat runs on {{from}}. New chats use {{to}}.",
+        driftSetup: "This chat started before the bot's soul, skills or tools changed. New chats use the current settings.",
+        driftBoth: "This chat runs on {{from}} with earlier settings. New chats use {{to}} and the current soul, skills and tools.",
+        driftDismiss: "Dismiss",
       },
       newBot: {
         title: "New bot",
@@ -396,6 +400,10 @@ export const surfaceStrings = defineStrings({
         historyChanged: "刷新时聊天历史发生了变化。请重试以重新加载。",
         historyStuck: "刷新时聊天历史没有前进。",
         restoreCardsError: "无法恢复已保存的卡片：{{error}}",
+        driftProvider: "此聊天使用 {{from}}。新聊天将使用 {{to}}。",
+        driftSetup: "此聊天开始于机器人的灵魂、技能或工具更改之前。新聊天将使用当前设置。",
+        driftBoth: "此聊天使用 {{from}} 和之前的设置。新聊天将使用 {{to}} 以及当前的灵魂、技能和工具。",
+        driftDismiss: "关闭",
       },
       newBot: {
         title: "新建机器人",

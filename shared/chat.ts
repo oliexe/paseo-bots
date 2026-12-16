@@ -194,6 +194,46 @@ export interface StartChatInput {
  * Starts a chat (a thread in the bot's workspace) with the bot's configuration
  * and sends the first message. Used by the app and by the routine scheduler.
  */
+/** Fingerprint of the bot setup a chat was started with (see `botSetupFingerprint`). */
+export const SETUP_LABEL = "paseo-bots.setup";
+
+/**
+ * A short fingerprint of the bot settings a chat takes only when it starts: the soul and memory in
+ * its system prompt, its skills, MCP servers and tool grants. Model, thinking level and mode are
+ * left out because an open chat shows them and can change them itself.
+ */
+export function botSetupFingerprint(bot: Pick<Bot, "soul" | "memory" | "skillIds" | "mcpServerIds" | "alwaysAllow">): string {
+  const sorted = (values: readonly string[]) => [...values].sort();
+  const text = JSON.stringify([bot.soul.trim(), bot.memory, sorted(bot.skillIds), sorted(bot.mcpServerIds), sorted(bot.alwaysAllow)]);
+  // FNV-1a: enough to notice a change, short enough for a label.
+  let hash = 0x811c9dc5;
+  for (let index = 0; index < text.length; index++) {
+    hash ^= text.charCodeAt(index);
+    hash = Math.imul(hash, 0x01000193);
+  }
+  return (hash >>> 0).toString(16).padStart(8, "0");
+}
+
+/** How an open chat differs from its bot's current settings, which only new chats pick up. */
+export interface ChatSettingsDrift {
+  /** The chat runs on another provider than the bot now uses. */
+  provider: boolean;
+  /** The soul, memory, skills, MCP servers or tool grants changed since the chat started. */
+  setup: boolean;
+}
+
+/** Null while the chat matches, or for chats started before the setup label existed and on the same provider. */
+export function chatSettingsDrift(
+  bot: Pick<Bot, "provider" | "soul" | "memory" | "skillIds" | "mcpServerIds" | "alwaysAllow">,
+  agent: { provider?: string | null; labels?: Readonly<Record<string, string>> | null } | null | undefined,
+): ChatSettingsDrift | null {
+  if (!agent) return null;
+  const provider = !!agent.provider && agent.provider !== bot.provider;
+  const started = agent.labels?.[SETUP_LABEL];
+  const setup = !!started && started !== botSetupFingerprint(bot);
+  return provider || setup ? { provider, setup } : null;
+}
+
 export async function startBotChat(api: ChatApi, input: StartChatInput): Promise<string> {
   const { bot } = input;
   const model = bot.model ?? (await resolveDefaultModel(api, bot.provider));
@@ -201,7 +241,7 @@ export async function startBotChat(api: ChatApi, input: StartChatInput): Promise
   const agent = await workspace.agents.create({
     ...(input.agentId ? { agentId: input.agentId } : {}),
     config: buildAgentConfig(bot, input.library, model, input.systemPrompt, input.plugin),
-    labels: { [BOT_LABEL]: bot.id, ...input.labels },
+    labels: { [BOT_LABEL]: bot.id, [SETUP_LABEL]: botSetupFingerprint(bot), ...input.labels },
     ...(input.metadata ? { metadata: input.metadata } : {}),
     prompt: input.prompt,
     ...(input.title ? { title: input.title.slice(0, MAX_TITLE_CHARS) } : {}),

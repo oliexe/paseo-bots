@@ -10,7 +10,7 @@ import { randomSeed } from "../shared/avatar";
 import { applyDefaults, DEFAULT_AUTO_RENAME, DEFAULT_BOT_DEFAULTS, DEFAULT_BOT_LIST_UI, EMPTY_LIBRARY, newBotId, newGroupId, presetFromBot, pushHistory, type Bot, type BotGroup, type BotListUi, type Library } from "../shared/bot";
 import { saveTeam, tabOf, teamTabs, withoutBot } from "../shared/groups";
 import { addImportedBots } from "../shared/library";
-import { autoRenameModelLabel, displayTitle, startBotChat, syncBotWorkspaceTitle } from "../shared/chat";
+import { autoRenameModelLabel, chatSettingsDrift, displayTitle, formatProviderModel, startBotChat, syncBotWorkspaceTitle } from "../shared/chat";
 import { moveKey } from "../shared/sidebar";
 import { chatTranscript } from "../shared/transcript";
 import { chatConfigureRpc, chatRenameRpc, chatSuggestTitleRpc, ensureBotHomeRpc, MAX_CHAT_TITLE_CHARS, mountRpc, exportBotRpc, importBotRpc, importTeamRpc, systemPromptRpc } from "../shared/rpc";
@@ -18,7 +18,7 @@ import { botFromPreset, newBot } from "../shared/templates";
 import { AvatarTheme } from "./Avatar";
 import { AutoRenameDialog, botMenuEntries, chatMenuEntries, ExportDialog, NewBotDialog, RenameDialog } from "./BotDialogs";
 import { BotSidebar, type ChatMenuContext, type MenuSource, type Selection } from "./BotSidebar";
-import { ChatPane, type OutgoingMessage } from "./ChatPane";
+import { ChatPane, type ChatDriftNotice, type OutgoingMessage } from "./ChatPane";
 import { playAudioDataUrl } from "./plugin-client";
 import { useBotHost, useChatInvalidation, useHostResolver, useProviders, type LocalHost } from "./data";
 import { takeIntent } from "./intent";
@@ -733,6 +733,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       }}
       onOpenChat={(chatId) => select({ botId: selectedBot.id, chatId })}
       onOpenBotChat={(botId, chatId) => select({ botId, chatId })}
+      onNewChat={() => select({ botId: selectedBot.id, chatId: null })}
       openAgent={navigation?.openAgent}
     />
   ) : null;
@@ -1022,11 +1023,13 @@ interface SelectedChatProps {
   onArchived(chatId: string, kind: ClientSlashCommandKind): void;
   onOpenChat(chatId: string): void;
   onOpenBotChat?(botId: string, chatId: string): void;
+  /** Opens a new chat draft for this bot. */
+  onNewChat(): void;
   /** Paseo's navigation to an agent's own chat view; unset where the app can't navigate. */
   openAgent?: PluginHostNavigationActions["openAgent"];
 }
 
-function SelectedChat({ visible, colors, theme, bot, library, selection, selectionIdentity, localHost, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onArchived, onOpenChat, onOpenBotChat, openAgent }: SelectedChatProps) {
+function SelectedChat({ visible, colors, theme, bot, library, selection, selectionIdentity, localHost, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onArchived, onOpenChat, onOpenBotChat, onNewChat, openAgent }: SelectedChatProps) {
   const host = useBotHost(bot.hostId, localHost);
   const chat = useChat(host.api, selection.chatId, host.isLocal);
   const chatId = selection.chatId;
@@ -1047,6 +1050,16 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
   const [draftOverride, setDraftOverride] = useState<ChatControlOverride>({});
   const activeProviderId = chat.agent?.provider || bot.provider;
   const providerEntry = providers.data?.find((entry) => entry.provider === activeProviderId) ?? null;
+  // Settings only a new chat picks up (provider, soul, skills, tools) changed since this one started (#54).
+  const drift = useMemo<ChatDriftNotice | null>(() => {
+    const found = selection.chatId ? chatSettingsDrift(bot, chat.agent) : null;
+    if (!found || !chat.agent) return null;
+    return {
+      ...found,
+      from: formatProviderModel(chat.agent.provider, chat.agent.model, providers.data),
+      to: formatProviderModel(bot.provider, bot.model, providers.data),
+    };
+  }, [selection.chatId, bot, chat.agent, providers.data]);
 
   const start = async (message: OutgoingMessage, title?: string) => {
     if (!host.api) throw new Error(t("surface.offline", { host: host.label }));
@@ -1149,6 +1162,8 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
       onOpenChat={onOpenChat}
       onOpenBotChat={onOpenBotChat}
       onOpenInPaseo={openInPaseo}
+      drift={drift}
+      onNewChat={onNewChat}
     />
   );
 }
