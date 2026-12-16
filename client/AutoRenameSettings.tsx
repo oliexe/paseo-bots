@@ -1,5 +1,6 @@
+import type { PluginTheme } from "@getpaseo/plugin";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { SettingsCard, SettingsInput, SettingsSection, SettingsSelect } from "@getpaseo/plugin/client/ui";
+import { SettingsCard, SettingsInput, SettingsSection } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
 import { DEFAULT_AUTO_RENAME, type AutoRename, type Bot } from "../shared/bot";
@@ -8,9 +9,13 @@ import { useBotHost, useProviders } from "./data";
 import { useStrings } from "./i18n";
 import { surfaceStrings } from "./i18n/surface";
 import { ui, useTypeScale } from "./typography";
+import { SelectRow } from "./ui/Select";
 import { useBotSettings } from "./useBotSettings";
 
+type Colors = PluginTheme["colors"];
+
 export function AutoRenameSettings({
+  colors,
   localHost,
   value,
   onChange,
@@ -18,6 +23,7 @@ export function AutoRenameSettings({
   title,
   trailing,
 }: {
+  colors: Colors;
   localHost: { id: string; label: string };
   value: AutoRename;
   onChange(patch: Partial<AutoRename>): void;
@@ -42,7 +48,9 @@ export function AutoRenameSettings({
   return (
     <SettingsSection title={title ?? t("autoRename.title")} info={t("autoRename.info")} trailing={trailing}>
       <SettingsCard>
-        <SettingsSelect
+        <SelectRow
+          colors={colors}
+          inModal
           label={t("autoRename.engine")}
           value={value.engine}
           options={[
@@ -53,7 +61,9 @@ export function AutoRenameSettings({
         />
         {value.engine === "paseo" ? (
           <>
-            <SettingsSelect
+            <SelectRow
+              colors={colors}
+              inModal
               label={t("defaults.provider")}
               hint={providerHint}
               value={value.provider}
@@ -61,7 +71,9 @@ export function AutoRenameSettings({
               onValueChange={(provider) => onChange({ provider, model: null })}
             />
             {provider ? (
-              <SettingsSelect
+              <SelectRow
+                colors={colors}
+                inModal
                 label={t("defaults.model")}
                 value={value.model ?? ""}
                 options={[{ label: defaultModelLabel, value: "" }, ...models.map((entry) => ({ label: entry.label, value: entry.id }))]}
@@ -71,7 +83,9 @@ export function AutoRenameSettings({
           </>
         ) : (
           <>
-            <SettingsSelect
+            <SelectRow
+              colors={colors}
+              inModal
               label={t("autoRename.cliTool")}
               value={value.cli}
               options={[
@@ -150,7 +164,7 @@ export function BotsAutoRenameSettingsScreen({ theme, host }: PluginSurfaceProps
 
   return (
     <View style={{ gap: 16 }}>
-      <AutoRenameSettings localHost={localHost} value={current} onChange={update} />
+      <AutoRenameSettings colors={theme.colors} localHost={localHost} value={current} onChange={update} />
     </View>
   );
 }

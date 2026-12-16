@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { Icon, Modal } from "@getpaseo/plugin/client/ui";
+import { Icon, Modal, ScrollView } from "@getpaseo/plugin/client/ui";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ActivityIndicator, Platform, Pressable, Text, View, type LayoutRectangle } from "react-native";
 import { nativeTokens, useHover } from "../native";
@@ -14,6 +14,11 @@ import { surfaceStrings } from "../i18n/surface";
 // surface1 card with a borderAccent frame, radius 8 and shadow md.
 
 type Colors = PluginTheme["colors"];
+
+const VIEWPORT_MARGIN = 8;
+const ANCHOR_GAP = 4;
+const POPOVER_BORDER = 2;
+const MIN_SIDE_SPACE = 160;
 
 export type MenuEntry =
   | {
@@ -40,17 +45,112 @@ export interface MenuSpec {
   align?: "start" | "end";
   /** Native widths: 220 for project menus, 260 for workspace menus. */
   width?: number;
+  /** Maximum height of the desktop popover before it scrolls (still clamped to the viewport). */
+  maxHeight?: number;
   /** Sheet title on compact, e.g. "Bot actions". */
   title: string;
   entries: MenuEntry[];
 }
 
+export interface PopoverLayout {
+  left: number;
+  top: number;
+  width: number;
+  maxHeight: number;
+  visibleHeight: number;
+  scrollable: boolean;
+}
+
+/** Positions a desktop menu popover within `origin` and caps its height so long lists scroll. */
+export function computePopoverLayout({
+  anchor,
+  origin,
+  width: requestedWidth,
+  align = "start",
+  contentHeight,
+  maxHeight: requestedMaxHeight,
+}: {
+  anchor: LayoutRectangle;
+  origin: LayoutRectangle;
+  width: number;
+  align?: "start" | "end";
+  contentHeight: number;
+  maxHeight?: number;
+}): PopoverLayout {
+  const width = origin.width > 0 ? Math.min(requestedWidth, Math.max(0, origin.width - VIEWPORT_MARGIN * 2)) : requestedWidth;
+  const relX = anchor.x - origin.x;
+  const relY = anchor.y - origin.y;
+  const rawLeft = align === "end" ? relX + anchor.width - width : relX;
+  const left = origin.width > 0 ? Math.max(VIEWPORT_MARGIN, Math.min(rawLeft, origin.width - width - VIEWPORT_MARGIN)) : Math.max(VIEWPORT_MARGIN, rawLeft);
+
+  const totalHeight = contentHeight + POPOVER_BORDER;
+  const belowTop = relY + anchor.height + ANCHOR_GAP;
+  const cap = (available: number) => Math.max(0, requestedMaxHeight !== undefined ? Math.min(requestedMaxHeight, available) : available);
+
+  if (origin.height <= 0) {
+    const maxHeight = Math.max(POPOVER_BORDER, requestedMaxHeight ?? totalHeight);
+    const visibleHeight = contentHeight > 0 ? Math.min(totalHeight, maxHeight) : 0;
+    return {
+      left,
+      top: Math.max(VIEWPORT_MARGIN, belowTop),
+      width,
+      maxHeight,
+      visibleHeight,
+      scrollable: contentHeight > 0 && totalHeight > maxHeight,
+    };
+  }
+
+  const viewportMax = Math.max(POPOVER_BORDER, origin.height - VIEWPORT_MARGIN * 2);
+  const spaceBelow = Math.max(0, origin.height - VIEWPORT_MARGIN - belowTop);
+  const spaceAbove = Math.max(0, relY - ANCHOR_GAP - VIEWPORT_MARGIN);
+  const belowCap = cap(spaceBelow);
+  const aboveCap = cap(spaceAbove);
+  const viewportCap = cap(viewportMax);
+
+  if (contentHeight <= 0) {
+    return {
+      left,
+      top: Math.max(VIEWPORT_MARGIN, belowTop),
+      width,
+      maxHeight: Math.max(POPOVER_BORDER, belowCap, aboveCap, viewportCap),
+      visibleHeight: 0,
+      scrollable: false,
+    };
+  }
+
+  if (totalHeight <= belowCap) {
+    return { left, top: belowTop, width, maxHeight: belowCap, visibleHeight: totalHeight, scrollable: false };
+  }
+  if (totalHeight <= aboveCap) {
+    const top = Math.max(VIEWPORT_MARGIN, relY - ANCHOR_GAP - totalHeight);
+    return { left, top, width, maxHeight: aboveCap, visibleHeight: totalHeight, scrollable: false };
+  }
+
+  if (Math.max(belowCap, aboveCap) >= MIN_SIDE_SPACE || viewportCap < MIN_SIDE_SPACE) {
+    if (belowCap >= aboveCap) {
+      const maxHeight = Math.max(POPOVER_BORDER, belowCap);
+      const visibleHeight = Math.min(totalHeight, maxHeight);
+      return { left, top: belowTop, width, maxHeight, visibleHeight, scrollable: totalHeight > maxHeight };
+    }
+    const maxHeight = Math.max(POPOVER_BORDER, aboveCap);
+    const visibleHeight = Math.min(totalHeight, maxHeight);
+    const top = Math.max(VIEWPORT_MARGIN, relY - ANCHOR_GAP - visibleHeight);
+    return { left, top, width, maxHeight, visibleHeight, scrollable: totalHeight > maxHeight };
+  }
+
+  const maxHeight = Math.max(POPOVER_BORDER, viewportCap);
+  const visibleHeight = Math.min(totalHeight, maxHeight);
+  const top = Math.max(VIEWPORT_MARGIN, Math.min(belowTop, origin.height - VIEWPORT_MARGIN - visibleHeight));
+  return { left, top, width, maxHeight, visibleHeight, scrollable: totalHeight > maxHeight };
+}
+
 interface MenuApi {
+  provided: boolean;
   open(spec: MenuSpec): void;
   close(): void;
 }
 
-const MenuContext = createContext<MenuApi>({ open: () => {}, close: () => {} });
+const MenuContext = createContext<MenuApi>({ provided: false, open: () => {}, close: () => {} });
 
 export function useMenu(): MenuApi {
   return useContext(MenuContext);
@@ -86,16 +186,18 @@ const dom = globalThis as unknown as {
 
 export function MenuProvider({ colors, compact, children }: { colors: Colors; compact: boolean; children: ReactNode }) {
   const [spec, setSpec] = useState<MenuSpec | null>(null);
+  const [openId, setOpenId] = useState(0);
   const [origin, setOrigin] = useState<LayoutRectangle>({ x: 0, y: 0, width: 0, height: 0 });
   const root = useRef<View>(null);
   const close = useCallback(() => setSpec(null), []);
   const open = useCallback((next: MenuSpec) => {
     void measureAnchor(root).then((rect) => {
       if (rect) setOrigin(rect);
+      setOpenId((id) => id + 1);
       setSpec(next);
     });
   }, []);
-  const api = useMemo(() => ({ open, close }), [open, close]);
+  const api = useMemo(() => ({ provided: true, open, close }), [open, close]);
 
   useEffect(() => {
     if (!spec || Platform.OS !== "web" || !dom.addEventListener) return;
@@ -113,12 +215,12 @@ export function MenuProvider({ colors, compact, children }: { colors: Colors; co
     <MenuContext.Provider value={api}>
       <View ref={root} collapsable={false} style={{ flex: 1 }}>
         {children}
-        {spec && !compact ? <Popover colors={colors} spec={spec} origin={origin} onClose={close} /> : null}
+        {spec && !compact ? <Popover key={openId} colors={colors} spec={spec} origin={origin} onClose={close} /> : null}
       </View>
       {spec && compact ? (
         <Modal title={spec.title} open onOpenChange={(value) => !value && close()}>
           <Modal.Content contentContainerStyle={{ padding: 8, gap: 0 }}>
-            <Entries colors={colors} entries={spec.entries} compact onClose={close} />
+            <MenuEntries colors={colors} entries={spec.entries} compact onClose={close} />
           </Modal.Content>
         </Modal>
       ) : null}
@@ -129,26 +231,28 @@ export function MenuProvider({ colors, compact, children }: { colors: Colors; co
 function Popover({ colors, spec, origin, onClose }: { colors: Colors; spec: MenuSpec; origin: LayoutRectangle; onClose(): void }) {
   const tokens = nativeTokens(colors);
   const t = useStrings(surfaceStrings);
-  const [height, setHeight] = useState(0);
-  const width = spec.width ?? 220;
-  const anchor = { ...spec.anchor, x: spec.anchor.x - origin.x, y: spec.anchor.y - origin.y };
-  const rawLeft = spec.align === "end" ? anchor.x + anchor.width - width : anchor.x;
-  const left = Math.max(8, Math.min(rawLeft, origin.width - width - 8));
-  const below = anchor.y + anchor.height + 4;
-  const top = height && below + height > origin.height - 8 ? Math.max(8, anchor.y - height - 4) : below;
+  const [contentHeight, setContentHeight] = useState(0);
+  const layout = computePopoverLayout({
+    anchor: spec.anchor,
+    origin,
+    width: spec.width ?? 220,
+    align: spec.align,
+    contentHeight,
+    maxHeight: spec.maxHeight,
+  });
+  const scrollViewportHeight = Math.max(0, layout.maxHeight - POPOVER_BORDER);
   return (
     <View style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0, zIndex: 1000 }}>
       <Pressable accessibilityLabel={t("menus.close")} onPress={onClose} style={{ position: "absolute", top: 0, left: 0, right: 0, bottom: 0 }} />
       <View
         accessibilityRole="menu"
-        onLayout={(event) => setHeight(event.nativeEvent.layout.height)}
         style={{
           position: "absolute",
-          top,
-          left,
-          width,
-          opacity: height ? 1 : 0,
-          paddingVertical: 4,
+          top: layout.top,
+          left: layout.left,
+          width: layout.width,
+          maxHeight: layout.maxHeight,
+          opacity: contentHeight ? 1 : 0,
           backgroundColor: colors.surface1,
           borderWidth: 1,
           borderColor: tokens.borderAccent,
@@ -160,13 +264,34 @@ function Popover({ colors, spec, origin, onClose }: { colors: Colors; spec: Menu
           elevation: 8,
         }}
       >
-        <Entries colors={colors} entries={spec.entries} compact={false} onClose={onClose} />
+        <ScrollView
+          bounces={false}
+          nestedScrollEnabled
+          keyboardShouldPersistTaps="handled"
+          showsVerticalScrollIndicator={layout.scrollable}
+          style={{
+            flexGrow: 0,
+            flexShrink: 1,
+            minHeight: 0,
+            ...(layout.scrollable ? { height: scrollViewportHeight } : {}),
+          }}
+        >
+          <View
+            onLayout={(event) => {
+              const next = Math.ceil(event.nativeEvent.layout.height);
+              if (next > 0 && next !== contentHeight) setContentHeight(next);
+            }}
+            style={{ paddingVertical: 4 }}
+          >
+            <MenuEntries colors={colors} entries={spec.entries} compact={false} onClose={onClose} />
+          </View>
+        </ScrollView>
       </View>
     </View>
   );
 }
 
-function Entries({ colors, entries, compact, onClose }: { colors: Colors; entries: MenuEntry[]; compact: boolean; onClose(): void }) {
+export function MenuEntries({ colors, entries, compact, onClose }: { colors: Colors; entries: MenuEntry[]; compact: boolean; onClose(): void }) {
   const tokens = nativeTokens(colors);
   return (
     <>
@@ -232,7 +357,7 @@ function MenuRow({ colors, entry, compact, onClose }: { colors: Colors; entry: E
         </Text>
       ) : null}
       {entry.selected ? (
-        <View style={{ marginLeft: "auto", width: 16, alignItems: "center", justifyContent: "center" }}>
+        <View style={{ marginLeft: "auto", width: 16, flexShrink: 0, alignItems: "center", justifyContent: "center" }}>
           <Icon name="Check" size={16} color={colors.foregroundMuted} />
         </View>
       ) : null}

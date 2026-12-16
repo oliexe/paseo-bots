@@ -1,6 +1,6 @@
 import type { PluginOpenScreenInput, PluginScreenProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
-import { ScrollView, SettingsCard, SettingsInput, SettingsRow, SettingsSection, SettingsSelect, type SettingsInputHandle } from "@getpaseo/plugin/client/ui";
+import { ScrollView, SettingsCard, SettingsInput, SettingsRow, SettingsSection, type SettingsInputHandle } from "@getpaseo/plugin/client/ui";
 import { useQuery } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
 import { EMPTY_LIBRARY, pushHistory, type Bot } from "../shared/bot";
@@ -10,6 +10,7 @@ import { AvatarTheme } from "./Avatar";
 import { errorText, nativeTokens } from "./native";
 import { RoutinesSection } from "./panel/RoutinesSection";
 import { MenuProvider } from "./ui/Menu";
+import { SelectRow } from "./ui/Select";
 import { useBotSettings } from "./useBotSettings";
 import { PAGE_STYLE } from "./library/parts";
 import { tr, useStrings } from "./i18n";
@@ -54,7 +55,7 @@ function RoutinesContent({ theme, host, openScreen, params }: PluginScreenProps 
         <SettingsRow label={t("routines.overview")} hint={t("routines.overviewHint", { total: routines.length, enabled: routines.filter((routine) => routine.enabled).length, running })} />
         {status.error || status.data?.error ? <SettingsRow label={t("routines.scheduler")} error={status.data?.error ?? errorText(status.error)} /> : null}
         <SettingsInput ref={searchInput} label={t("routines.find")} initialValue={query} onChangeText={setQuery} placeholder={t("routines.findPlaceholder")} />
-        {matches.length ? <SettingsSelect label={t("routines.bot")} value={bot?.id ?? ""} options={matches.map((entry) => ({ label: t("routines.botOption", { name: entry.name, count: entry.routines.length }), value: entry.id }))} onValueChange={setSelected} /> : <SettingsRow label={bots.length ? t("routines.noMatches") : t("routines.noBots")} hint={bots.length ? t("routines.noMatchesHint") : t("routines.noBotsHint")} />}
+        {matches.length ? <SelectRow colors={colors} label={t("routines.bot")} value={bot?.id ?? ""} options={matches.map((entry) => ({ label: t("routines.botOption", { name: entry.name, count: entry.routines.length }), value: entry.id }))} onValueChange={setSelected} /> : <SettingsRow label={bots.length ? t("routines.noMatches") : t("routines.noBots")} hint={bots.length ? t("routines.noMatchesHint") : t("routines.noBotsHint")} />}
       </SettingsCard>
     </SettingsSection>
     {bot ? <RoutinesSection key={bot.id} colors={colors} bot={bot} localHost={host} history={settings.values.history} library={settings.values.library ?? EMPTY_LIBRARY} groups={settings.values.groups ?? []} onPatch={patch} flush={async () => { if (!await pending.current) throw new Error(tr(surfaceStrings, "routines.saveError")); }} onRestore={() => {}} onSetup={() => {}} onOpenChat={(chatId) => openScreen({ screenId: "bot-chat", params: { botId: bot.id, chatId, title: bot.name } })} /> : null}

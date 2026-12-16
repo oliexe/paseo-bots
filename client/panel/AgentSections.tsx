@@ -1,5 +1,5 @@
 import { useHosts, useRpc } from "@getpaseo/plugin/client";
-import { Modal, SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, useToast } from "@getpaseo/plugin/client/ui";
+import { Modal, SettingsAction, SettingsCard, SettingsRow, SettingsSection, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { APPS_MCP_NAME } from "../../shared/apps";
@@ -10,6 +10,7 @@ import { useAgentProfiles, useBotHost, useHostWorkspaces, usePaseoTools, useProv
 import { errorText } from "../native";
 import type { PanelProps } from "./BotPanel";
 import { AdvancedToggle, CardNote, DrillRow, InputField, SectionMeta, StatusBadge, TextAreaField } from "./controls";
+import { SelectRow } from "../ui/Select";
 import { AppsPicker } from "./AppsPicker";
 import { LibraryPicker } from "./LibraryPicker";
 import { useStrings } from "../i18n";
@@ -59,7 +60,8 @@ function FolderSection({ colors, bot, localHost, onPatch }: PanelProps) {
   return (
     <SettingsSection title={t("access.folder.title")} info={t("access.folder.info")}>
       <SettingsCard>
-        <SettingsSelect
+        <SelectRow
+          colors={colors}
           label={t("access.folder.label")}
           value={folderValue}
           options={options}
@@ -196,7 +198,8 @@ export function ModelSection({ colors, bot, localHost, onPatch }: PanelProps) {
     <>
       <SettingsSection title={t("model.agentTitle")} info={t("model.agentInfo")}>
         <SettingsCard>
-          <SettingsSelect
+          <SelectRow
+            colors={colors}
             label={t("model.provider")}
             value={bot.provider || providerPlaceholder}
             disabled={providers.isLoading}
@@ -206,7 +209,8 @@ export function ModelSection({ colors, bot, localHost, onPatch }: PanelProps) {
               onPatch({ provider: value, model: null, modeId: entry?.defaultModeId ?? null, thinkingOptionId: null });
             }}
           />
-          <SettingsSelect
+          <SelectRow
+            colors={colors}
             label={t("model.model")}
             hint={provider && !bot.model && fallback && !fallback.marked ? t("model.noMarkedDefault", { provider: provider.label ?? provider.provider }) : undefined}
             value={provider ? (bot.model ?? "") : t("common.chooseProviderFirst")}
@@ -215,7 +219,8 @@ export function ModelSection({ colors, bot, localHost, onPatch }: PanelProps) {
             onValueChange={(value) => onPatch({ model: value || null, thinkingOptionId: null })}
           />
           {thinking.length > 0 ? (
-            <SettingsSelect
+            <SelectRow
+              colors={colors}
               label={t("model.thinking")}
               value={bot.thinkingOptionId ?? ""}
               options={[{ label: t("common.default"), value: "" }, ...thinking.map((option) => ({ label: option.label, value: option.id }))]}
@@ -229,7 +234,8 @@ export function ModelSection({ colors, bot, localHost, onPatch }: PanelProps) {
       {advanced ? (
         <SettingsSection title={t("model.whereTitle")} info={t("model.whereInfo")}>
           <SettingsCard>
-            <SettingsSelect
+            <SelectRow
+              colors={colors}
               label={t("model.host")}
               hint={host.isLocal ? t("model.thisHost") : undefined}
               error={host.online ? null : t("model.hostOffline", { host: host.label })}
@@ -243,7 +249,8 @@ export function ModelSection({ colors, bot, localHost, onPatch }: PanelProps) {
               onValueChange={(value) => onPatch({ hostId: value || null, provider: "", model: null, modeId: null, thinkingOptionId: null, cwd: value ? bot.cwd : null })}
             />
             {(profiles.data ?? []).length > 0 ? (
-              <SettingsSelect
+              <SelectRow
+                colors={colors}
                 label={t("model.profile")}
                 hint={t("model.profileHint")}
                 value={profile?.id ?? t("model.custom")}
@@ -274,7 +281,8 @@ export function PermissionsSection({ colors, bot, localHost, onPatch }: PanelPro
     <>
       <SettingsSection title={t("permissions.approvalTitle")} info={t("permissions.approvalInfo")}>
         <SettingsCard>
-          <SettingsSelect
+          <SelectRow
+            colors={colors}
             label={t("permissions.mode")}
             hint={provider ? (current?.description ? `${current.label}: ${current.description}` : undefined) : t("permissions.pickProvider")}
             value={provider ? (bot.modeId ?? "") : t("common.chooseProviderFirst")}
@@ -287,7 +295,8 @@ export function PermissionsSection({ colors, bot, localHost, onPatch }: PanelPro
       {host.isLocal ? (
         <SettingsSection title={t("permissions.otherBotsTitle")} info={t("permissions.otherBotsInfo")}>
           <SettingsCard>
-            <SettingsSelect
+            <SelectRow
+              colors={colors}
               label={t("permissions.contactBots")}
               hint={bot.contactBots === "ask" ? t("permissions.contactAskHint") : bot.contactBots === "allow" ? t("permissions.contactAllowHint") : t("permissions.contactOffHint")}
               value={bot.contactBots}

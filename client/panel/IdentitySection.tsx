@@ -1,4 +1,4 @@
-import { Modal, SettingsAction, SettingsCard, SettingsInput, SettingsRow, SettingsSection, SettingsSelect, SettingsSwitch, useToast, type SettingsInputHandle } from "@getpaseo/plugin/client/ui";
+import { Modal, SettingsAction, SettingsCard, SettingsInput, SettingsRow, SettingsSection, SettingsSwitch, useToast, type SettingsInputHandle } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
 import { randomSeed } from "../../shared/avatar";
 import { avatarStyle, AVATAR_STYLE_OPTIONS } from "../../shared/avatar-options";
@@ -11,6 +11,7 @@ import { canSpeak, speak, useVoices } from "../speech";
 import { canPickFiles } from "../web";
 import { Button, DrillRow, InputField, SheetActions, TextAreaField } from "./controls";
 import { ColourRow, pickPicture, PictureSource } from "./picture";
+import { SelectRow } from "../ui/Select";
 import { tr, useStrings } from "../i18n";
 import { panelStrings } from "../i18n/panel";
 
@@ -67,7 +68,7 @@ export function IdentitySection({ colors, bot, onPatch }: PanelProps) {
           />
         </SettingsCard>
       </SettingsSection>
-      {canSpeak ? <VoiceSection bot={bot} onPatch={onPatch} /> : null}
+      {canSpeak ? <VoiceSection colors={colors} bot={bot} onPatch={onPatch} /> : null}
     </>
   );
 }
@@ -101,7 +102,9 @@ function AvatarEditor({ colors, bot, setAvatar, onClose }: { colors: PanelProps[
           <SettingsRow label={t("identity.picture")} hint={pictureHint(bot)}>
             <Avatar avatar={bot.avatar} size={56} dark={nativeTokens(colors).dark} />
           </SettingsRow>
-          <SettingsSelect
+          <SelectRow
+            colors={colors}
+            inModal
             label={t("identity.style")}
             value={bot.avatar.imageUrl ? "custom" : avatarStyle(bot.avatar.style)}
             options={[...AVATAR_STYLE_OPTIONS.map(({ label, value }) => ({ label, value })), ...(bot.avatar.imageUrl ? [{ label: t("identity.customPicture"), value: "custom" }] : [])]}
@@ -113,7 +116,9 @@ function AvatarEditor({ colors, bot, setAvatar, onClose }: { colors: PanelProps[
             <ColourRow colors={colors} value={bot.avatar.palette} onChange={(palette) => setAvatar({ palette })} />
             <AvatarSeed seed={bot.avatar.seed} onChange={(seed) => setAvatar({ seed })} />
           </> : null}
-          {bot.avatar.imageUrl || !(avatarStyle(bot.avatar.style) in FRAMELESS) ? <SettingsSelect
+          {bot.avatar.imageUrl || !(avatarStyle(bot.avatar.style) in FRAMELESS) ? <SelectRow
+            colors={colors}
+            inModal
             label={t("identity.shape")}
             value={bot.avatar.shape}
             options={[
@@ -145,7 +150,7 @@ function AvatarSeed({ seed, onChange }: { seed: string; onChange(seed: string): 
 }
 
 /** The device voice a bot's replies are read in, and whether finished replies are read out. */
-function VoiceSection({ bot, onPatch }: Pick<PanelProps, "bot" | "onPatch">) {
+function VoiceSection({ colors, bot, onPatch }: Pick<PanelProps, "colors" | "bot" | "onPatch">) {
   const voices = useVoices();
   const setVoice = (patch: Partial<BotVoice>) => onPatch({ voice: { ...bot.voice, ...patch } });
   const missing = bot.voice.name !== null && voices.length > 0 && !voices.some((voice) => voice.name === bot.voice.name);
@@ -153,7 +158,8 @@ function VoiceSection({ bot, onPatch }: Pick<PanelProps, "bot" | "onPatch">) {
   return (
     <SettingsSection title={t("identity.voiceTitle")} info={t("identity.voiceInfo")}>
       <SettingsCard>
-        <SettingsSelect
+        <SelectRow
+          colors={colors}
           label={t("identity.voice")}
           hint={missing ? t("identity.voiceMissing", { voice: bot.voice.name ?? "" }) : undefined}
           value={bot.voice.name ?? ""}
