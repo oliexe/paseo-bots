@@ -649,10 +649,21 @@ export function toolGrants(entries: readonly string[]): { kind: "mcp"; server: s
   });
 }
 
+/**
+ * The model "Default" starts a chat with: the provider's marked default, else its first
+ * selectable model (what Paseo's own model picker falls back to). `marked` is false in the
+ * fallback case, so the UI can say the provider named no default of its own.
+ */
+export function defaultModel<T extends { id: string; isDefault?: boolean; isSelectable?: boolean }>(models: readonly T[]): { model: T; marked: boolean } | null {
+  const selectable = models.filter((model) => model.isSelectable !== false);
+  const marked = selectable.find((model) => model.isDefault);
+  if (marked) return { model: marked, marked: true };
+  return selectable[0] ? { model: selectable[0], marked: false } : null;
+}
+
 /** The model a provider uses when none is chosen: its marked default, else its first selectable one. */
 export function defaultModelId(models: readonly { id: string; isDefault?: boolean; isSelectable?: boolean }[]): string | null {
-  const selectable = models.filter((model) => model.isSelectable !== false);
-  return (selectable.find((model) => model.isDefault) ?? selectable[0])?.id ?? null;
+  return defaultModel(models)?.model.id ?? null;
 }
 
 /** Problems that block saving. `isLocalHost` is whether the bot runs on the storing host. */

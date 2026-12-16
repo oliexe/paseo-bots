@@ -3,7 +3,7 @@ import { Modal, SettingsAction, SettingsCard, SettingsRow, SettingsSection, Sett
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
 import { APPS_MCP_NAME } from "../../shared/apps";
-import { botMcpServers, toolGrants } from "../../shared/bot";
+import { botMcpServers, defaultModel, toolGrants } from "../../shared/bot";
 import { TOOLS_MCP_NAME } from "../../shared/bot-tools";
 import { commandListRpc, commandRemoveRpc } from "../../shared/rpc";
 import { useAgentProfiles, useBotHost, useHostWorkspaces, usePaseoTools, useProviders } from "../data";
@@ -183,7 +183,9 @@ export function ModelSection({ colors, bot, localHost, onPatch }: PanelProps) {
   const provider = providers.data?.find((entry) => entry.provider === bot.provider);
   const models = (provider?.models ?? []).filter((model) => model.isSelectable !== false);
   const model = models.find((entry) => entry.id === bot.model);
-  const thinking = model?.thinkingOptions ?? models.find((entry) => entry.isDefault)?.thinkingOptions ?? [];
+  // What "Default" starts with, so the picker can name it instead of a bare "Default".
+  const fallback = defaultModel(models);
+  const thinking = (model ?? fallback?.model)?.thinkingOptions ?? [];
   const profile = (profiles.data ?? []).find((entry) => entry.provider === bot.provider && (entry.model ?? null) === bot.model);
   const t = useStrings(panelStrings);
   const providerPlaceholder = providers.isLoading ? t("model.loading") : t("model.chooseProvider");
@@ -206,9 +208,10 @@ export function ModelSection({ colors, bot, localHost, onPatch }: PanelProps) {
           />
           <SettingsSelect
             label={t("model.model")}
+            hint={provider && !bot.model && fallback && !fallback.marked ? t("model.noMarkedDefault", { provider: provider.label ?? provider.provider }) : undefined}
             value={provider ? (bot.model ?? "") : t("common.chooseProviderFirst")}
             disabled={!provider}
-            options={provider ? [{ label: t("common.default"), value: "" }, ...models.map((entry) => ({ label: entry.label, value: entry.id }))] : []}
+            options={provider ? [{ label: fallback ? t("common.defaultModel", { model: fallback.model.label }) : t("common.default"), value: "" }, ...models.map((entry) => ({ label: entry.label, value: entry.id }))] : []}
             onValueChange={(value) => onPatch({ model: value || null, thinkingOptionId: null })}
           />
           {thinking.length > 0 ? (
