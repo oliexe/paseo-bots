@@ -2,6 +2,14 @@
 
 Release Please writes this file from conventional commit messages (`feat:`, `fix:`, `perf:`, `docs:`).
 
+## [0.6.2](https://github.com/oliexe/paseo-bots/compare/v0.6.1...v0.6.2) (2026-12-16)
+
+
+### Bug fixes
+
+* make provider, model and other long selects scrollable on desktop and mobile ([#64](https://github.com/oliexe/paseo-bots/issues/64)) ([b7bf6a3](https://github.com/oliexe/paseo-bots/commit/b7bf6a37a05adbdfacb845de9ebc34da5829ca6f))
+* prevent sidebar blank flash when switching bot chats ([#63](https://github.com/oliexe/paseo-bots/issues/63)) ([0262f86](https://github.com/oliexe/paseo-bots/commit/0262f862820e7a51a3ce481f8949e73599bb2ecf))
+
 ## [0.6.1](https://github.com/oliexe/paseo-bots/compare/v0.6.0...v0.6.1) (2026-12-16)
 
 
