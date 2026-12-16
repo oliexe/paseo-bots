@@ -301,4 +301,13 @@ describe("Composer inline skill slash commands", () => {
 
     expect(menuItems()).toEqual(["/compact", "/review"]);
   });
+
+  it("stays closed inline when no skill matches, so paths typed mid-sentence don't open an empty menu", async () => {
+    const { typeText } = await mountComposer();
+
+    await typeText("look in /tmp");
+
+    expect(menuItems()).toEqual([]);
+    expect(root!.root.findAll((node) => node.props.children === "No results found.")).toHaveLength(0);
+  });
 });

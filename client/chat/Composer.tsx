@@ -541,6 +541,8 @@ function ChatComposer({ colors, bot, host, agentId, running, layout, keyboardOpe
       : [];
   const localCommands: readonly SlashCommand[] = [...clientCommands, ...(host.isLocal ? PLUGIN_COMMANDS : [])];
   const commandList = commandsVisible && slash ? filterCommands(commandsAt(slash.position, localCommands, providerCommands), slash.query) : [];
+  // A "/" mid-sentence is often a path or a ratio, not a skill: open the menu there only when a skill matches.
+  const menuVisible = commandsVisible && !(slash?.position === "inline" && commandState?.agentId === agentId && !commandState.error && commandList.length === 0);
   const selectCommand = (command: SlashCommand) => {
     if (command.clientKind && command.execution === "immediate" && agentId && host.api && onClientCommand && !loading && !hasAttachments) {
       void runClientCommand(command as ClientSlashCommand);
@@ -571,7 +573,7 @@ function ChatComposer({ colors, bot, host, agentId, running, layout, keyboardOpe
       if (key.key === "ArrowUp") return consume(() => setActiveCommand((index) => (index - 1 + count) % count));
       if ((key.key === "Enter" && !key.shiftKey) || key.key === "Tab") return consume(() => selectCommand(commandList[Math.min(activeCommand, count - 1)]!));
     }
-    if (commandsVisible && key.key === "Escape") return consume(() => setCommandsDismissed(true));
+    if (menuVisible && key.key === "Escape") return consume(() => setCommandsDismissed(true));
     // Paseo's Escape shortcut interrupts the agent.
     if (key.key === "Escape" && canInterrupt) return consume(() => void stop());
     const action = resolveEnterKey(key, { submitOnEnter: desktopWeb, running, canQueue });
@@ -605,7 +607,7 @@ function ChatComposer({ colors, bot, host, agentId, running, layout, keyboardOpe
           </Text>
         ) : null}
         <View style={{ position: "relative", width: "100%", flexShrink: 1 }}>
-          {commandsVisible ? (
+          {menuVisible ? (
             <CommandMenu
               colors={colors}
               commands={commandList}
