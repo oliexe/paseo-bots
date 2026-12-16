@@ -5,6 +5,7 @@ import {
   applyCommand,
   CLIENT_SLASH_COMMANDS,
   commandQuery,
+  commandsAt,
   composerDraftKey,
   contextUsage,
   enqueue,
@@ -209,11 +210,33 @@ describe("slash commands", () => {
     { name: "pr-comments", description: "PR", argumentHint: "" },
     { name: "clear", description: "Clear", argumentHint: "" },
   ];
-  it("only triggers for a lone /word", () => {
-    expect(commandQuery("/")).toBe("");
-    expect(commandQuery("/Re")).toBe("re");
-    expect(commandQuery("/review now")).toBeNull();
-    expect(commandQuery("hello /x")).toBeNull();
+  const at = (text: string, cursor = text.length) => commandQuery(text, cursor);
+  it("finds the /word before the cursor at the start or after whitespace", () => {
+    expect(at("/")).toEqual({ start: 0, end: 1, query: "", position: "start" });
+    expect(at("/Re")?.query).toBe("Re");
+    expect(at("/review now")).toBeNull();
+    expect(at("/review ")).toBeNull();
+    expect(at("a/b")).toBeNull();
+    expect(at("/review /co")).toEqual({ start: 8, end: 11, query: "co", position: "inline" });
+    expect(at("fix this /sk please", 12)).toEqual({ start: 9, end: 12, query: "sk", position: "inline" });
+  });
+
+  it("offers only provider skills inline, and local plus provider commands at the start", () => {
+    const local = [{ name: "clear", description: "", argumentHint: "", kind: "command" as const }, { name: "learn", description: "", argumentHint: "", kind: "command" as const }];
+    const provider = [
+      { name: "review", description: "", argumentHint: "", kind: "skill" as const },
+      { name: "compact", description: "", argumentHint: "", kind: "command" as const },
+      { name: "learn", description: "", argumentHint: "", kind: "skill" as const },
+    ];
+    expect(commandsAt("start", local, provider).map((command) => command.name)).toEqual(["clear", "learn", "review", "compact"]);
+    expect(commandsAt("inline", local, provider).map((command) => command.name)).toEqual(["review", "learn"]);
+  });
+
+  it("replaces only the typed /word and returns the caret after it", () => {
+    expect(applyCommand("/re", at("/re")!, commands[0]!)).toEqual({ text: "/review ", cursor: 8 });
+    expect(applyCommand("/review /co", at("/review /co")!, commands[1]!)).toEqual({ text: "/review /compact ", cursor: 17 });
+    const text = "fix this /re please";
+    expect(applyCommand(text, at(text, 12)!, commands[0]!)).toEqual({ text: "fix this /review please", cursor: 16 });
   });
 
   it("ranks exact matches before prefix and substring matches across names and aliases", () => {
@@ -227,7 +250,6 @@ describe("slash commands", () => {
       { name: "new-feature", description: "Feature", argumentHint: "" },
     ];
     expect(filterCommands(withPrefixCollision, "new").map((command) => command.name)).toEqual(["clear", "new-feature"]);
-    expect(applyCommand(commands[0]!)).toBe("/review ");
   });
 
   it("resolves Paseo built-in client slash commands and guards", () => {

@@ -62,6 +62,7 @@ export interface DomElement {
   removeEventListener(type: string, listener: (event: DomEvent) => void): void;
   appendChild?(node: unknown): void;
   focus?(): void;
+  setSelectionRange?(start: number, end: number): void;
 }
 interface DomImage {
   src: string;

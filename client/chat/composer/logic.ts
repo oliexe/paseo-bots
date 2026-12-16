@@ -341,10 +341,28 @@ export function resolveClientSlashCommand({ text, hasAttachments }: { text: stri
   return CLIENT_SLASH_COMMAND_BY_NAME.get(name) ?? null;
 }
 
-/** The partial command name while the draft is a lone `/word` being typed, else null. */
-export function commandQuery(text: string): string | null {
-  const match = /^\/([^\s/]*)$/.exec(text);
-  return match ? match[1]!.toLowerCase() : null;
+/** The `/word` being typed before the cursor: `start` at the draft's beginning, `inline` after whitespace elsewhere. */
+export interface SlashCommandRange {
+  start: number;
+  end: number;
+  query: string;
+  position: "start" | "inline";
+}
+
+/** The slash command typed just before the cursor, else null (Paseo's findActiveSlashCommand). */
+export function commandQuery(text: string, cursor: number): SlashCommandRange | null {
+  const before = text.slice(0, Math.max(0, Math.min(cursor, text.length)));
+  // Only the nearest slash can match: any earlier one would have this slash in its query.
+  const start = before.lastIndexOf("/");
+  if (start < 0 || (start > 0 && !/\s/.test(before[start - 1]!))) return null;
+  const query = before.slice(start + 1);
+  if (/[\s"']/.test(query)) return null;
+  return { start, end: before.length, query, position: start === 0 ? "start" : "inline" };
+}
+
+/** Inline slashes only offer provider skills (Paseo's filterInlineSkillCommandEntries); the start also gets local commands. */
+export function commandsAt(position: SlashCommandRange["position"], local: readonly SlashCommand[], provider: readonly SlashCommand[]): SlashCommand[] {
+  return position === "inline" ? provider.filter((command) => command.kind === "skill") : withPluginCommands(local, provider);
 }
 
 /** The plugin's own commands first; a provider command with the same name or alias is hidden (Paseo's mergeSlashCommandSources). */
@@ -373,6 +391,9 @@ export function filterCommands(commands: readonly SlashCommand[], query: string,
   return [...exact.sort(byName), ...prefix.sort(byName), ...contains.sort(byName)].slice(0, limit);
 }
 
-export function applyCommand(command: SlashCommand): string {
-  return `/${command.name} `;
+/** Replaces just the typed `/word`, keeping the text around it; a trailing space is added only at the end of the draft. */
+export function applyCommand(text: string, range: SlashCommandRange, command: SlashCommand): { text: string; cursor: number } {
+  const after = text.slice(range.end);
+  const inserted = `/${command.name}${after ? "" : " "}`;
+  return { text: text.slice(0, range.start) + inserted + after, cursor: range.start + inserted.length };
 }
