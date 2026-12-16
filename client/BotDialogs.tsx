@@ -76,7 +76,7 @@ export function NewBotDialog({
             </SettingsCard>
           </SettingsSection>
         ) : null}
-        {editingDefaults ? <NewBotDefaults localHost={localHost} defaults={draftDefaults} trailing={<SectionLink colors={colors} label={t("common.done")} icon="Check" onPress={() => setEditingDefaults(false)} />} onChange={(patch) => {
+        {editingDefaults ? <NewBotDefaults colors={colors} localHost={localHost} defaults={draftDefaults} trailing={<SectionLink colors={colors} label={t("common.done")} icon="Check" onPress={() => setEditingDefaults(false)} />} onChange={(patch) => {
           defaultsRef.current = { ...defaultsRef.current, ...patch };
           setDraftDefaults(defaultsRef.current);
           onDefaultsChange(patch);
@@ -300,6 +300,7 @@ export function RenameDialog({ colors, title, initialValue, placeholder, submitL
               {autoRename && editingModel ? (
                 <View style={{ padding: 12, borderRadius: 10, borderWidth: 1, borderColor: colors.border, backgroundColor: colors.surface1, gap: 10 }}>
                   <AutoRenameSettings
+                    colors={colors}
                     localHost={autoRename.localHost}
                     value={modelDraft}
                     bot={autoRename.bot}
@@ -567,7 +568,7 @@ export function ExportDialog({ colors, bot, onClose }: { colors: Colors; bot: Bo
 
 // ------------------------------------------------------------------ auto-rename
 
-export function AutoRenameDialog({ localHost, initial, onSave, onClose }: { localHost: LocalHost; initial: AutoRename; onSave(value: AutoRename): void; onClose(): void }) {
+export function AutoRenameDialog({ colors, localHost, initial, onSave, onClose }: { colors: Colors; localHost: LocalHost; initial: AutoRename; onSave(value: AutoRename): void; onClose(): void }) {
   const t = useStrings(surfaceStrings);
   const [draft, setDraft] = useState(initial);
   return (
@@ -582,7 +583,7 @@ export function AutoRenameDialog({ localHost, initial, onSave, onClose }: { loca
       }}
     >
       <Modal.Content>
-        <AutoRenameSettings localHost={localHost} value={draft} onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))} />
+        <AutoRenameSettings colors={colors} localHost={localHost} value={draft} onChange={(patch) => setDraft((current) => ({ ...current, ...patch }))} />
       </Modal.Content>
     </Modal>
   );

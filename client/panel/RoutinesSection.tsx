@@ -1,5 +1,5 @@
 import { useRpc } from "@getpaseo/plugin/client";
-import { copyText, Modal, SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSelect, useToast } from "@getpaseo/plugin/client/ui";
+import { copyText, Modal, SettingsAction, SettingsCard, SettingsRow, SettingsSection, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useRef, useState } from "react";
 import { View } from "react-native";
@@ -11,6 +11,7 @@ import { relativeTime } from "../../shared/time";
 import { useBotChats, useBotHost, type BotHost } from "../data";
 import { confirmDialog, errorText } from "../native";
 import { useMenu } from "../ui/Menu";
+import { SelectRow } from "../ui/Select";
 import { Alert, type BadgeVariant, Button, CardNote, DrillRow, InputField, KebabButton, PressableRow, RowText, SectionLink, SheetFooter, StatusBadge, TextAreaField } from "./controls";
 import type { PanelProps } from "./BotPanel";
 import { RoutineStopRequests, routineStopNotice, visibleRoutineRuns } from "./routine-runs";
@@ -374,7 +375,9 @@ function RoutineForm({ colors, bot, host, hostTimeZone, routine, onCancel, onSub
         </View>
         <SettingsSection title={t("routines.form.cadenceTitle")} info={t("routines.form.cadenceInfo")}>
           <SettingsCard>
-            <SettingsSelect
+            <SelectRow
+              colors={colors}
+              inModal
               label={t("routines.form.repeats")}
               value={presetValue}
               options={[...CRON_PRESETS.map((preset) => ({ label: preset.label, value: preset.id })), { label: t("routines.form.customCron"), value: CUSTOM_CRON }, { label: t("routines.form.interval"), value: INTERVAL }, { label: t("routines.form.once"), value: ONCE }, { label: t("routines.form.webhook"), value: WEBHOOK }]}
@@ -436,7 +439,7 @@ function RoutineForm({ colors, bot, host, hostTimeZone, routine, onCancel, onSub
         </SettingsSection>
         <SettingsSection title={t("routines.form.resultsTitle")} info={t("routines.form.resultsInfo")}>
           <SettingsCard>
-            <SettingsSelect label={t("routines.form.postTo")} value={resultsChatId ?? OWN_CHAT} options={resultOptions} onValueChange={(value) => setResultsChatId(value === OWN_CHAT ? null : value)} />
+            <SelectRow colors={colors} inModal label={t("routines.form.postTo")} value={resultsChatId ?? OWN_CHAT} options={resultOptions} onValueChange={(value) => setResultsChatId(value === OWN_CHAT ? null : value)} />
           </SettingsCard>
         </SettingsSection>
         <SheetFooter>

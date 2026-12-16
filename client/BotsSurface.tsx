@@ -924,6 +924,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       ) : null}
       {autoRenameSettings ? (
         <AutoRenameDialog
+          colors={colors}
           localHost={localHost}
           initial={(settings.status === "ready" ? settings.values.autoRename : undefined) ?? DEFAULT_AUTO_RENAME}
           onSave={(autoRename) => void commit((values) => ({ ...values, autoRename }))}

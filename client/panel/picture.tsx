@@ -1,10 +1,11 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { SettingsAction, SettingsInput, SettingsSelect, type SettingsInputHandle } from "@getpaseo/plugin/client/ui";
+import { SettingsAction, SettingsInput, type SettingsInputHandle } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
 import { PALETTE_COUNT } from "../../shared/pixel";
 import { pickFileHandles, squareImage } from "../web";
 import { tr, useStrings } from "../i18n";
 import { panelStrings } from "../i18n/panel";
+import { SelectRow } from "../ui/Select";
 
 // The picture controls bot avatars and team logos share.
 
@@ -26,7 +27,7 @@ export async function pickPicture(): Promise<string | null> {
 /** The generated picture's colour: automatic, or one of the palettes. */
 export function ColourRow({ colors, value, onChange }: { colors: Colors; value: number | null; onChange(palette: number | null): void }) {
   const t = useStrings(panelStrings);
-  return <SettingsSelect label={t("picture.colour")} value={value === null ? "automatic" : String(value)} options={[
+  return <SelectRow colors={colors} inModal label={t("picture.colour")} value={value === null ? "automatic" : String(value)} options={[
     { label: t("picture.automatic"), value: "automatic" },
     ...Array.from({ length: PALETTE_COUNT }, (_, index) => ({ label: t("picture.colourN", { n: index + 1 }), value: String(index) })),
   ]} onValueChange={(next) => onChange(next === "automatic" ? null : Number(next))} />;
