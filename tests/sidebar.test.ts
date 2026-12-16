@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { pixelAvatar } from "../shared/avatar";
 import { darkBackground } from "../shared/pixel";
 import { botSettings, BotListUiSchema, DEFAULT_BOT_LIST_UI } from "../shared/bot";
-import { aggregateBuckets, applyStoredOrdering, chatBucket, moveKey, orderChats } from "../shared/sidebar";
+import { aggregateBuckets, applyStoredOrdering, chatBucket, moveKey, orderChats, reorderKey } from "../shared/sidebar";
 
 describe("chatBucket", () => {
   const base = { status: "idle", pendingPermissions: [], requiresAttention: false, attentionReason: null };
@@ -66,6 +66,30 @@ describe("moveKey", () => {
     expect(moveKey(["a", "b", "c"], "b", 1)).toEqual(["a", "c", "b"]);
     expect(moveKey(["a", "b"], "a", -1)).toBeNull();
     expect(moveKey(["a", "b"], "z", 1)).toBeNull();
+  });
+});
+
+describe("reorderKey", () => {
+  it("moves an item to an arbitrary index without mutating the input", () => {
+    const keys = ["a", "b", "c", "d"];
+    expect(reorderKey(keys, "a", 2)).toEqual(["b", "c", "a", "d"]);
+    expect(reorderKey(keys, "d", 1)).toEqual(["a", "d", "b", "c"]);
+    expect(reorderKey(keys, "a", 99)).toEqual(["b", "c", "d", "a"]);
+    expect(reorderKey(keys, "c", -5)).toEqual(["c", "a", "b", "d"]);
+    expect(keys).toEqual(["a", "b", "c", "d"]);
+  });
+
+  it("preserves hidden siblings past the sidebar group limit", () => {
+    const full = Array.from({ length: 24 }, (_, i) => `c${i}`);
+    const next = reorderKey(full, "c1", 19)!;
+    expect(next.slice(18)).toEqual(["c19", "c1", "c20", "c21", "c22", "c23"]);
+  });
+
+  it("returns null on no-op, missing keys or invalid indices", () => {
+    expect(reorderKey(["a", "b", "c"], "b", 1)).toBeNull();
+    expect(reorderKey(["a", "b", "c"], "missing", 0)).toBeNull();
+    expect(reorderKey(["a", "b", "c"], "a", 1.5)).toBeNull();
+    expect(reorderKey(["a"], "a", 0)).toBeNull();
   });
 });
 
