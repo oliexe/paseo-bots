@@ -3,6 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { createHostClient } from "@getpaseo/client/node";
+import type { ChatConfigPatch } from "../shared/rpc";
 
 const execute = promisify(execFile);
 
@@ -73,6 +74,28 @@ export class DaemonControl {
   /** Deletes an agent for good; the plugin SDK's agent handle can only archive. */
   async deleteAgent(agentId: string): Promise<void> {
     await (await this.daemon()).deleteAgent(agentId);
+  }
+
+  /** Updates a live chat's model, thinking level or approval mode. */
+  async configureAgent(agentId: string, patch: ChatConfigPatch): Promise<void> {
+    const fields =
+      (patch.modelId !== undefined ? 1 : 0) +
+      (patch.thinkingOptionId !== undefined ? 1 : 0) +
+      (patch.modeId !== undefined ? 1 : 0);
+    if (fields === 0) return;
+    const daemon = await this.daemon();
+    const supportsApply = daemon.getLastServerInfoMessage()?.features?.agentConfigApply === true;
+    if (fields > 1 && supportsApply && typeof daemon.applyAgentConfig === "function") {
+      await daemon.applyAgentConfig(agentId, {
+        ...(patch.modelId !== undefined ? { modelId: patch.modelId } : {}),
+        ...(patch.thinkingOptionId !== undefined ? { thinkingOptionId: patch.thinkingOptionId } : {}),
+        ...(patch.modeId !== undefined ? { modeId: patch.modeId } : {}),
+      });
+      return;
+    }
+    if (patch.modelId !== undefined) await daemon.setAgentModel(agentId, patch.modelId);
+    if (patch.thinkingOptionId !== undefined) await daemon.setAgentThinkingOption(agentId, patch.thinkingOptionId);
+    if (patch.modeId !== undefined) await daemon.setAgentMode(agentId, patch.modeId);
   }
 
   async stop(): Promise<void> {

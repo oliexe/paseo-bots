@@ -12,6 +12,7 @@ import { ChatStream } from "./chat/Stream";
 import { BookmarksSheet, useMessageBookmarks } from "./chat/Bookmarks";
 import { pendingBookmarkReveal, requestBookmarkReveal, takeBookmarkReveal } from "./chat/bookmark-reveal";
 import { insertDraftText, useDraftStore } from "./chat/composer/drafts";
+import type { ChatConfigPatch, ChatControlOverride, ProviderCatalogEntry } from "./chat/composer/controls-logic";
 import { composerDraftKey, type ClientSlashCommandKind } from "./chat/composer/logic";
 import type { BotHost } from "./data";
 import { errorText, nativeTokens } from "./native";
@@ -47,6 +48,13 @@ export interface ChatPaneProps {
   onTogglePanel(): void;
   /** Creates the chat with its first message. */
   onStart(message: OutgoingMessage): Promise<void>;
+  /** Provider catalog entry for this chat's provider (models, thinking options, modes). */
+  providerEntry?: ProviderCatalogEntry | null;
+  /** Unsent per-draft overrides when `chatId === null`. */
+  draftOverride?: ChatControlOverride;
+  onDraftOverride?(patch: ChatControlOverride): void;
+  /** Updates model, thinking level or approval mode on a live local bot chat. */
+  onConfigureChat?(patch: ChatConfigPatch): Promise<void>;
   /** Executes a built-in Paseo client slash command (e.g. /clear, /exit). */
   onClientCommand?(kind: ClientSlashCommandKind): Promise<void>;
   /** Shows another chat of this bot (a routine run's own chat). */
@@ -63,7 +71,7 @@ export interface OutgoingMessage {
   attachments: ReturnType<typeof toWire>["attachments"];
 }
 
-export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo }: ChatPaneProps) {
+export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, providerEntry, draftOverride, onDraftOverride, onConfigureChat, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo }: ChatPaneProps) {
   const t = useStrings(surfaceStrings);
   const running = chat.agent?.status === "running" || chat.agent?.status === "initializing";
   const empty = chat.entries.length === 0 && !chat.loading && !chat.error && (chat.agent?.pendingPermissions.length ?? 0) === 0;
@@ -123,7 +131,22 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
           revealBookmark={revealBookmark} onRevealComplete={() => setRevealBookmark(null)}
           {...(host.isLocal ? { botId: bot.id } : {})} />
       )}
-      <Composer colors={colors} bot={bot} host={host} agentId={chatId} agent={chat.agent} running={running} layout={layout} keyboardOpen={keyboardOpen} onStart={onStart} onClientCommand={onClientCommand} />
+      <Composer
+        colors={colors}
+        bot={bot}
+        host={host}
+        agentId={chatId}
+        agent={chat.agent}
+        providerEntry={providerEntry}
+        draftOverride={draftOverride}
+        onDraftOverride={onDraftOverride}
+        onConfigureChat={onConfigureChat}
+        running={running}
+        layout={layout}
+        keyboardOpen={keyboardOpen}
+        onStart={onStart}
+        onClientCommand={onClientCommand}
+      />
       {bookmarksOpen ? <BookmarksSheet colors={colors} botName={bot.name} bookmarks={saved.bookmarks} onOpen={openBookmark} onRemove={(bookmark) => void saved.change(bookmark, false)} onClose={() => setBookmarksOpen(false)} /> : null}
     </View>
   );

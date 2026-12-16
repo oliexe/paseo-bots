@@ -20,6 +20,23 @@ import { content, ui } from "../typography";
 import type { ChatPaneProps, OutgoingMessage } from "../ChatPane";
 import { CommandMenu } from "./composer/CommandMenu";
 import { ContextMeter } from "./composer/ContextMeter";
+import { AgentControls } from "./composer/AgentControls";
+import {
+  draftOverrideFromPatch,
+  nextCycleId,
+  resolveChatControls,
+  resolveComposerControlShortcut,
+  type ChatConfigPatch,
+  type ChatControlOverride,
+  type ProviderCatalogEntry,
+} from "./composer/controls-logic";
+import {
+  COMPOSER_ACTION_SCOPE,
+  COMPOSER_ACTIONS,
+  hasPluginShortcuts,
+  useBotActionHandler,
+  useBotActionScope,
+} from "./composer/shortcuts";
 import { queueMessage, requeueFront, takeQueuedMessage, useDraftAttachmentPending, useDraftCreationPending, useDraftStore, useQueue, useQueuePaused } from "./composer/drafts";
 import { listenForDraftMutation, mutateDraft } from "./composer/draft-mutations";
 import { beginDraftAttachments, draftCreationGuard, isDraftAttachmentPending, isDraftCreationPending } from "./composer/draft-creation";
@@ -79,6 +96,13 @@ interface ComposerProps {
   keyboardOpen: boolean;
   /** The chat's live agent snapshot: pending permissions (stop), last usage (context meter). */
   agent?: PaseoAgent | null;
+  /** Provider catalog entry for this chat's provider (models, thinking options, modes). */
+  providerEntry?: ProviderCatalogEntry | null;
+  /** Unsent per-draft overrides when `agentId === null`. */
+  draftOverride?: ChatControlOverride;
+  onDraftOverride?(patch: ChatControlOverride): void;
+  /** Updates model, thinking level or approval mode on a live local bot chat. */
+  onConfigureChat?(patch: ChatConfigPatch): Promise<void>;
   onStart(message: OutgoingMessage): Promise<void>;
   onClientCommand?(kind: ClientSlashCommandKind): Promise<void>;
 }
@@ -107,7 +131,23 @@ const commandCache = new Map<string, Promise<{ commands: SlashCommand[]; error: 
 // send error above a surface1 card with a borderAccent frame, radius 16; attachment tray,
 // auto-growing input, then a toolbar with "Add attachment" on the left and the context
 // meter and send/stop button on the right.
-function ChatComposer({ colors, bot, host, agentId, running, layout, keyboardOpen, agent, onStart, onClientCommand, draftKey }: ComposerProps & { draftKey: string }) {
+function ChatComposer({
+  colors,
+  bot,
+  host,
+  agentId,
+  running,
+  layout,
+  keyboardOpen,
+  agent,
+  providerEntry,
+  draftOverride,
+  onDraftOverride,
+  onConfigureChat,
+  onStart,
+  onClientCommand,
+  draftKey,
+}: ComposerProps & { draftKey: string }) {
   const t = useStrings(chatStrings);
   const toast = useToast();
   const menu = useMenu();
@@ -135,6 +175,10 @@ function ChatComposer({ colors, bot, host, agentId, running, layout, keyboardOpe
   const [commandState, setCommandState] = useState<{ agentId: string; commands: SlashCommand[]; error: string | null } | null>(null);
   const [activeCommand, setActiveCommand] = useState(0);
   const [commandsDismissed, setCommandsDismissed] = useState(false);
+  const [configuring, setConfiguring] = useState(false);
+  const [inputFocused, setInputFocused] = useState(false);
+
+  const openModelRef = useRef<(() => void) | null>(null);
 
   const inputRef = useRef<NativeTextInput>(null);
   const outerRef = useRef<View>(null);
@@ -557,11 +601,71 @@ function ChatComposer({ colors, bot, host, agentId, running, layout, keyboardOpe
     focusInput();
   };
 
+  // ------------------------------------------------------------ controls & shortcuts
+
+  const showControls = providerEntry !== undefined || Boolean(agent);
+  const controls = useMemo(
+    () =>
+      resolveChatControls({
+        bot,
+        agent,
+        providerEntry,
+        draftOverride,
+        isLocal: host.isLocal,
+        fallbackModelLabel: t("composer.controls.defaultModel"),
+      }),
+    [bot, agent, providerEntry, draftOverride, host.isLocal, t],
+  );
+
+  const applyControlPatch = async (patch: ChatConfigPatch) => {
+    if (!controls.canEdit || configuring) return;
+    if (agentId === null) {
+      onDraftOverride?.(draftOverrideFromPatch(patch, controls.models));
+      return;
+    }
+    if (!onConfigureChat) return;
+    setConfiguring(true);
+    try {
+      await onConfigureChat(patch);
+    } catch (error) {
+      toast.error(t("composer.controls.updateError", { error: errorText(error) }));
+    } finally {
+      if (mounted.current) setConfiguring(false);
+    }
+  };
+
+  const cycleThinking = () => {
+    const next = nextCycleId(controls.thinkingOptions, controls.thinkingOptionId);
+    if (next) void applyControlPatch({ thinkingOptionId: next });
+  };
+
+  const cycleMode = () => {
+    const next = nextCycleId(controls.modes, controls.modeId);
+    if (next) void applyControlPatch({ modeId: next });
+  };
+
+  const shortcutScope = useBotActionScope(COMPOSER_ACTION_SCOPE, { active: showControls && controls.canEdit && inputFocused });
+  useBotActionHandler(
+    COMPOSER_ACTIONS.modelToggle,
+    () => openModelRef.current?.(),
+    { enabled: showControls && controls.canEdit && !configuring && controls.models.length > 0, scope: shortcutScope },
+  );
+  useBotActionHandler(
+    COMPOSER_ACTIONS.effortCycle,
+    cycleThinking,
+    { enabled: showControls && controls.canEdit && !configuring && controls.thinkingOptions.length >= 2, scope: shortcutScope },
+  );
+  useBotActionHandler(
+    COMPOSER_ACTIONS.modeCycle,
+    cycleMode,
+    { enabled: showControls && controls.canEdit && !configuring && controls.modes.length >= 2, scope: shortcutScope },
+  );
+
   // ------------------------------------------------------------ keys
 
   const onKeyPress = (event: { nativeEvent: unknown; preventDefault?: () => void }) => {
     if (layout.platform !== "web") return;
-    const key = event.nativeEvent as ComposerKeyEvent;
+    const key = event.nativeEvent as ComposerKeyEvent & { code?: string; altKey?: boolean; defaultPrevented?: boolean };
     if (isImeComposing(key)) return;
     const consume = (effect: () => void) => {
       event.preventDefault?.();
@@ -576,6 +680,11 @@ function ChatComposer({ colors, bot, host, agentId, running, layout, keyboardOpe
     if (menuVisible && key.key === "Escape") return consume(() => setCommandsDismissed(true));
     // Paseo's Escape shortcut interrupts the agent.
     if (key.key === "Escape" && canInterrupt) return consume(() => void stop());
+    if (!hasPluginShortcuts && showControls && controls.canEdit && !configuring) {
+      const shortcut = resolveComposerControlShortcut(key);
+      if (shortcut === "model" && controls.models.length > 0) return consume(() => openModelRef.current?.());
+      if (shortcut === "effort" && controls.thinkingOptions.length >= 2) return consume(cycleThinking);
+    }
     const action = resolveEnterKey(key, { submitOnEnter: desktopWeb, running, canQueue });
     // While a send or upload is in flight Enter falls through to a newline, like Paseo.
     if (!action || sendDisabled || loading) return;
@@ -653,6 +762,8 @@ function ChatComposer({ colors, bot, host, agentId, running, layout, keyboardOpe
               value={text}
               onChangeText={updateText}
               onSelectionChange={(event) => setCursor(event.nativeEvent.selection.end)}
+              onFocus={() => setInputFocused(true)}
+              onBlur={() => setInputFocused(false)}
               placeholder={placeholder}
               placeholderTextColor={placeholderColor(colors)}
               multiline
@@ -668,6 +779,17 @@ function ChatComposer({ colors, bot, host, agentId, running, layout, keyboardOpe
             <View style={{ flexShrink: 0, flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", marginHorizontal: -6 }}>
               <View style={{ minWidth: 0, flexShrink: 1, flexGrow: 1, flexDirection: "row", alignItems: "flex-end" }}>
                 <AttachButton colors={colors} anchorRef={attachRef} iconSize={buttonIconSize} disabled={!host.api || creationPending} onPress={() => void openAttachMenu()} />
+                {showControls ? (
+                  <AgentControls
+                    colors={colors}
+                    hostId={host.isLocal ? undefined : host.key}
+                    compact={layout.compact}
+                    controls={controls}
+                    busy={configuring}
+                    openModelRef={openModelRef}
+                    onPatch={(patch) => void applyControlPatch(patch)}
+                  />
+                ) : null}
               </View>
               <View style={{ flexShrink: 0, flexDirection: "row", alignItems: "center", gap: 4 }}>
                 {agentId ? (

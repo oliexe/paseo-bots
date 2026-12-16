@@ -14,6 +14,7 @@ import { INTERACTION_CARD, InteractionIdSchema, InteractionSchema, interactionId
 import { HandoffCard } from "./client/chat/stream/HandoffCard";
 import { HANDOFF_CARD, HandoffCardSchema } from "./shared/handoff";
 import { requestIntent } from "./client/intent";
+import { COMPOSER_ACTION_SCOPE, COMPOSER_ACTIONS } from "./client/chat/composer/shortcuts";
 import { RoutinesScreen } from "./client/RoutinesScreen";
 import { PaseoBotsSidebar } from "./client/PaseoSidebar";
 import { BackBar } from "./client/library/parts";
@@ -104,6 +105,38 @@ export default function contribute(client: PluginClientContext) {
       openScreen({ screenId: BOTS_SCREEN });
     },
   });
+  if (typeof client.addAction === "function") {
+    client.addAction({
+      id: COMPOSER_ACTIONS.modelToggle,
+      title: navStrings.message("commands.toggleModelPicker"),
+      icon: "Sparkles",
+      context: "global",
+    });
+    client.addAction({
+      id: COMPOSER_ACTIONS.effortCycle,
+      title: navStrings.message("commands.cycleEffort"),
+      icon: "Brain",
+      context: "global",
+    });
+    client.addAction({
+      id: COMPOSER_ACTIONS.modeCycle,
+      title: navStrings.message("commands.cycleMode"),
+      icon: "Shield",
+      context: "global",
+    });
+  }
+  if (typeof client.addKeybinding === "function") {
+    client.addKeybinding({
+      action: COMPOSER_ACTIONS.modelToggle,
+      combo: "Mod+/",
+      when: { scope: COMPOSER_ACTION_SCOPE },
+    });
+    client.addKeybinding({
+      action: COMPOSER_ACTIONS.effortCycle,
+      combo: "Mod+Shift+/",
+      when: { scope: COMPOSER_ACTION_SCOPE },
+    });
+  }
   // Bot chats opened in Paseo's own agent view get the same /learn and skill cards.
   client.addSlashCommand({
     ...LEARN_COMMAND,

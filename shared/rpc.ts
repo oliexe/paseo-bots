@@ -411,3 +411,21 @@ export const chatSeenRpc = defineRpc({
   input: z.object({ agentIds: z.array(AgentId).max(100), visible: z.boolean().default(true) }),
   output: z.object({ cleared: z.number() }),
 });
+
+/** Changes a live bot chat's model, thinking level or approval mode on this host. */
+export const chatConfigureRpc = defineRpc({
+  name: "bots.chat.configure",
+  input: z
+    .object({
+      agentId: AgentId,
+      modelId: z.string().trim().min(1).max(200).optional(),
+      thinkingOptionId: z.string().trim().min(1).max(200).optional(),
+      modeId: z.string().trim().min(1).max(200).optional(),
+    })
+    .refine((value) => value.modelId !== undefined || value.thinkingOptionId !== undefined || value.modeId !== undefined, {
+      message: "Provide at least one field to update.",
+    }),
+  output: z.object({ ok: z.boolean() }),
+});
+
+export type ChatConfigPatch = Omit<z.infer<typeof chatConfigureRpc.input>, "agentId">;

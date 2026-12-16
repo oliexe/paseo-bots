@@ -16,6 +16,9 @@ export const navStrings = defineStrings({
       commands: {
         openBots: "Open Bots",
         newBot: "New bot",
+        toggleModelPicker: "Toggle model picker",
+        cycleEffort: "Cycle thinking level",
+        cycleMode: "Cycle approval mode",
       },
       learn: {
         description: "Save what the bot just did as a skill",
@@ -36,6 +39,9 @@ export const navStrings = defineStrings({
       commands: {
         openBots: "打开机器人",
         newBot: "新建机器人",
+        toggleModelPicker: "切换模型选择器",
+        cycleEffort: "切换思考强度",
+        cycleMode: "切换审批模式",
       },
       learn: {
         description: "把机器人刚才做的事保存为技能",

@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { ChatControls } from "../server/chat-controls";
+import { DaemonControl } from "../server/daemon-control";
 import { isSilentReply, replyExcerpt, replyNotification } from "../shared/notify";
 import { fakeHost, makeBot } from "./helpers";
 
@@ -58,7 +59,7 @@ function controls(now = { t: 1_000 }) {
   const bot = makeBot({ id: "bot-1", name: "Inbox" });
   const host = fakeHost([bot]);
   vi.spyOn(host, "botIdOf").mockImplementation(async (id) => (id.startsWith("chat") ? "bot-1" : null));
-  const daemon = { rename: vi.fn(async () => {}), clearAttention: vi.fn(async () => {}), deleteAgent: vi.fn(async () => {}) };
+  const daemon = { rename: vi.fn(async () => {}), clearAttention: vi.fn(async () => {}), deleteAgent: vi.fn(async () => {}), configureAgent: vi.fn(async () => {}) };
   const notifier = { send: vi.fn(async () => ({ status: "sent" as const, notificationId: "n" })) };
   return { host, daemon, notifier, now, chats: new ChatControls(host, daemon, notifier, () => now.t) };
 }
@@ -113,6 +114,56 @@ describe("chat controls", () => {
     await expect(handlers.get("bots.chat.rename")!({ agentId: "chat-1", title: "Q1 research" } as never)).resolves.toEqual({ ok: true });
     expect(daemon.rename).toHaveBeenCalledWith("chat-1", "Q1 research");
     await expect(handlers.get("bots.chat.rename")!({ agentId: "other", title: "x" } as never)).rejects.toThrow(/bot chats/);
+  });
+
+  it("configures bot chats and refuses other agents", async () => {
+    const { chats, daemon } = controls();
+    const handlers = new Map<string, (input: never) => unknown>();
+    chats.register({ handle: ((contract: { name: string }, handler: (input: never) => unknown) => handlers.set(contract.name, handler)) as never });
+    await expect(
+      handlers.get("bots.chat.configure")!({ agentId: "chat-1", modelId: "gemini-4-neon", thinkingOptionId: "high" } as never),
+    ).resolves.toEqual({ ok: true });
+    expect(daemon.configureAgent).toHaveBeenCalledWith("chat-1", { modelId: "gemini-4-neon", thinkingOptionId: "high" });
+    await expect(
+      handlers.get("bots.chat.configure")!({ agentId: "other", modeId: "auto" } as never),
+    ).rejects.toThrow(/bot chats/);
+  });
+});
+
+describe("DaemonControl.configureAgent", () => {
+  it("gates applyAgentConfig on agentConfigApply capability and uses single-field setters otherwise", async () => {
+    let serverInfo: { features?: { agentConfigApply?: boolean } } | null = { features: { agentConfigApply: true } };
+    const fakeDaemon = {
+      getLastServerInfoMessage: vi.fn(() => serverInfo),
+      setAgentModel: vi.fn(async () => {}),
+      setAgentThinkingOption: vi.fn(async () => {}),
+      setAgentMode: vi.fn(async () => {}),
+      applyAgentConfig: vi.fn(async () => {}),
+      close: vi.fn(async () => {}),
+    };
+    const control = new DaemonControl(async () => fakeDaemon as never);
+
+    await control.configureAgent("chat-1", { modeId: "plan" });
+    expect(fakeDaemon.setAgentMode).toHaveBeenCalledWith("chat-1", "plan");
+    expect(fakeDaemon.applyAgentConfig).not.toHaveBeenCalled();
+
+    await control.configureAgent("chat-1", { modelId: "opus", thinkingOptionId: "medium" });
+    expect(fakeDaemon.applyAgentConfig).toHaveBeenCalledWith("chat-1", { modelId: "opus", thinkingOptionId: "medium" });
+    expect(fakeDaemon.setAgentModel).not.toHaveBeenCalled();
+
+    serverInfo = { features: { agentConfigApply: false } };
+    await control.configureAgent("chat-1", { modelId: "neon", thinkingOptionId: "low" });
+    expect(fakeDaemon.applyAgentConfig).toHaveBeenCalledTimes(1);
+    expect(fakeDaemon.setAgentModel).toHaveBeenCalledWith("chat-1", "neon");
+    expect(fakeDaemon.setAgentThinkingOption).toHaveBeenCalledWith("chat-1", "low");
+
+    serverInfo = null;
+    await control.configureAgent("chat-1", { modelId: "flash", modeId: "auto" });
+    expect(fakeDaemon.applyAgentConfig).toHaveBeenCalledTimes(1);
+    expect(fakeDaemon.setAgentModel).toHaveBeenCalledWith("chat-1", "flash");
+    expect(fakeDaemon.setAgentMode).toHaveBeenCalledWith("chat-1", "auto");
+
+    await control.stop();
   });
 });
 
