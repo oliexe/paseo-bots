@@ -86,6 +86,29 @@ afterEach(() => {
 });
 
 describe("listenForSidebarChatReorder", () => {
+  it("never starts a drag when the pointer moves with no button held (a missed pointerup)", async () => {
+    const harness = createHarness();
+    const { listenForSidebarChatReorder } = await import("../client/web");
+    const states: SidebarChatDragState[] = [];
+    const onDrop = vi.fn();
+
+    const dispose = listenForSidebarChatReorder(harness.groupNode, harness.scrollList, {
+      enabled: true,
+      onStateChange: (state) => states.push(state),
+      onDrop,
+    });
+
+    harness.emitGroup("pointerdown", { button: 0, pointerId: 3, clientX: 40, clientY: 15, target: harness.rows[0]!.row });
+    harness.emitWindow("pointermove", { pointerId: 3, buttons: 0, clientX: 90, clientY: 105, preventDefault: vi.fn() });
+    harness.emitWindow("pointermove", { pointerId: 3, clientX: 90, clientY: 105, preventDefault: vi.fn() });
+    harness.emitWindow("pointerup", { pointerId: 3, clientX: 40, clientY: 105 });
+
+    expect(states).toEqual([]);
+    expect(onDrop).not.toHaveBeenCalled();
+    for (const entry of harness.rows) expect(entry.style).toEqual({});
+    dispose();
+  });
+
   it("ignores movements smaller than 5px and leaves row styles untouched", async () => {
     const harness = createHarness();
     const { listenForSidebarChatReorder } = await import("../client/web");

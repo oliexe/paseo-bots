@@ -362,6 +362,8 @@ function BotGroup(props: GroupProps) {
   siblingsRef.current = siblings;
   const onReorderRef = useRef(onReorderChats);
   onReorderRef.current = onReorderChats;
+  /** The order the dragged rows were measured in; a drop is dropped if chats came or went meanwhile. */
+  const dragSiblingsRef = useRef<string[] | null>(null);
   const canDrag = isOpen && !loading && listUi.chatSort === "manual" && ordered.length > 1;
   const dragActive = dragState.draggedChatId !== null;
 
@@ -372,8 +374,14 @@ function BotGroup(props: GroupProps) {
     }
     return listenForSidebarChatReorder(groupRef.current, listRef.current, {
       enabled: true,
-      onStateChange: setDragState,
+      onStateChange: (state) => {
+        if (state.draggedChatId !== null) dragSiblingsRef.current = siblingsRef.current;
+        setDragState(state);
+      },
       onDrop: (chatId, targetIndex) => {
+        const started = dragSiblingsRef.current;
+        dragSiblingsRef.current = null;
+        if (!started || started.join("\n") !== siblingsRef.current.join("\n")) return;
         const next = reorderKey(siblingsRef.current, chatId, targetIndex);
         if (!next) return;
         capturePosition.current();

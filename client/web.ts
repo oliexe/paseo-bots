@@ -966,6 +966,8 @@ interface DragGroupElement extends DomElement {
 }
 interface DragPointerEvent {
   button?: number;
+  /** Pressed buttons; 0 means none (undefined when the event doesn't say). */
+  buttons?: number;
   pointerId?: number;
   pointerType?: string;
   clientX: number;
@@ -1266,6 +1268,11 @@ export function listenForSidebarChatReorder(
   const onPointerMove = (raw: unknown) => {
     const event = raw as DragPointerEvent;
     if (!session || (event.pointerId ?? 0) !== session.pointerId) return;
+    // A release outside the window can be missed; never drag with no button held.
+    if (event.buttons === 0) {
+      cleanupSession(true);
+      return;
+    }
     session.lastY = event.clientY;
     if (!session.active) {
       if (Math.hypot(event.clientX - session.startX, event.clientY - session.startY) < DRAG_THRESHOLD_PX) return;
