@@ -3,16 +3,11 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { createHostClient } from "@getpaseo/client/node";
+import type { ChatConfigPatch } from "../shared/rpc";
 
 const execute = promisify(execFile);
 
 type DaemonClient = ReturnType<typeof createHostClient>;
-
-export interface ChatConfigPatch {
-  modelId?: string | null;
-  thinkingOptionId?: string | null;
-  modeId?: string;
-}
 
 /**
  * The local daemon's listen address, as the CLI resolves it for this plugin's
@@ -89,18 +84,14 @@ export class DaemonControl {
       (patch.modeId !== undefined ? 1 : 0);
     if (fields === 0) return;
     const daemon = await this.daemon();
-    if (fields > 1 && typeof daemon.applyAgentConfig === "function") {
-      try {
-        await daemon.applyAgentConfig(agentId, {
-          ...(patch.modelId !== undefined ? { modelId: patch.modelId } : {}),
-          ...(patch.thinkingOptionId !== undefined ? { thinkingOptionId: patch.thinkingOptionId } : {}),
-          ...(patch.modeId !== undefined ? { modeId: patch.modeId } : {}),
-        });
-        return;
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (!/agentConfigApply|unsupported|unknown.*type/i.test(message)) throw error;
-      }
+    const supportsApply = daemon.getLastServerInfoMessage()?.features?.agentConfigApply === true;
+    if (fields > 1 && supportsApply && typeof daemon.applyAgentConfig === "function") {
+      await daemon.applyAgentConfig(agentId, {
+        ...(patch.modelId !== undefined ? { modelId: patch.modelId } : {}),
+        ...(patch.thinkingOptionId !== undefined ? { thinkingOptionId: patch.thinkingOptionId } : {}),
+        ...(patch.modeId !== undefined ? { modeId: patch.modeId } : {}),
+      });
+      return;
     }
     if (patch.modelId !== undefined) await daemon.setAgentModel(agentId, patch.modelId);
     if (patch.thinkingOptionId !== undefined) await daemon.setAgentThinkingOption(agentId, patch.thinkingOptionId);

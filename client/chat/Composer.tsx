@@ -32,6 +32,7 @@ import {
 import {
   COMPOSER_ACTION_SCOPE,
   COMPOSER_ACTIONS,
+  hasPluginShortcuts,
   useBotActionHandler,
   useBotActionScope,
 } from "./composer/shortcuts";
@@ -174,9 +175,9 @@ function ChatComposer({
   const [activeCommand, setActiveCommand] = useState(0);
   const [commandsDismissed, setCommandsDismissed] = useState(false);
   const [configuring, setConfiguring] = useState(false);
+  const [inputFocused, setInputFocused] = useState(false);
 
   const openModelRef = useRef<(() => void) | null>(null);
-  const lastShortcutRef = useRef<{ source: "action" | "key"; at: number }>({ source: "key", at: 0 });
 
   const inputRef = useRef<NativeTextInput>(null);
   const outerRef = useRef<View>(null);
@@ -646,28 +647,20 @@ function ChatComposer({
     if (next) void applyControlPatch({ modeId: next });
   };
 
-  const runShortcut = (source: "action" | "key", effect: () => void) => {
-    const now = Date.now();
-    // Deduplicate when both Paseo's PluginShortcuts and TextInput keydown see the same chord.
-    if (lastShortcutRef.current.source !== source && now - lastShortcutRef.current.at < 20) return;
-    lastShortcutRef.current = { source, at: now };
-    effect();
-  };
-
-  const shortcutScope = useBotActionScope(COMPOSER_ACTION_SCOPE, { active: showControls && controls.canEdit });
+  const shortcutScope = useBotActionScope(COMPOSER_ACTION_SCOPE, { active: showControls && controls.canEdit && inputFocused });
   useBotActionHandler(
     COMPOSER_ACTIONS.modelToggle,
-    () => runShortcut("action", () => openModelRef.current?.()),
+    () => openModelRef.current?.(),
     { enabled: showControls && controls.canEdit && !configuring && controls.models.length > 0, scope: shortcutScope },
   );
   useBotActionHandler(
     COMPOSER_ACTIONS.effortCycle,
-    () => runShortcut("action", cycleThinking),
+    cycleThinking,
     { enabled: showControls && controls.canEdit && !configuring && controls.thinkingOptions.length >= 2, scope: shortcutScope },
   );
   useBotActionHandler(
     COMPOSER_ACTIONS.modeCycle,
-    () => runShortcut("action", cycleMode),
+    cycleMode,
     { enabled: showControls && controls.canEdit && !configuring && controls.modes.length >= 2, scope: shortcutScope },
   );
 
@@ -690,11 +683,10 @@ function ChatComposer({
     if (menuVisible && key.key === "Escape") return consume(() => setCommandsDismissed(true));
     // Paseo's Escape shortcut interrupts the agent.
     if (key.key === "Escape" && canInterrupt) return consume(() => void stop());
-    if (showControls && controls.canEdit && !configuring) {
+    if (!hasPluginShortcuts && showControls && controls.canEdit && !configuring) {
       const shortcut = resolveComposerControlShortcut(key);
-      if (shortcut === "model" && controls.models.length > 0) return consume(() => runShortcut("key", () => openModelRef.current?.()));
-      if (shortcut === "effort" && controls.thinkingOptions.length >= 2) return consume(() => runShortcut("key", cycleThinking));
-      if (shortcut === "mode" && controls.modes.length >= 2) return consume(() => runShortcut("key", cycleMode));
+      if (shortcut === "model" && controls.models.length > 0) return consume(() => openModelRef.current?.());
+      if (shortcut === "effort" && controls.thinkingOptions.length >= 2) return consume(cycleThinking);
     }
     const action = resolveEnterKey(key, { submitOnEnter: desktopWeb, running, canQueue });
     // While a send or upload is in flight Enter falls through to a newline, like Paseo.
@@ -773,6 +765,8 @@ function ChatComposer({
               value={text}
               onChangeText={updateText}
               onSelectionChange={(event) => setCursor(event.nativeEvent.selection.end)}
+              onFocus={() => setInputFocused(true)}
+              onBlur={() => setInputFocused(false)}
               placeholder={placeholder}
               placeholderTextColor={placeholderColor(colors)}
               multiline
@@ -785,8 +779,8 @@ function ChatComposer({
                 inputHeight.style,
               ]}
             />
-            <View style={{ flexShrink: 0, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 4, marginHorizontal: -6 }}>
-              <View style={{ minWidth: 0, flexShrink: 1, flexGrow: 1, flexDirection: "row", alignItems: "center", gap: 2 }}>
+            <View style={{ flexShrink: 0, flexDirection: "row", alignItems: "flex-end", justifyContent: "space-between", marginHorizontal: -6 }}>
+              <View style={{ minWidth: 0, flexShrink: 1, flexGrow: 1, flexDirection: "row", alignItems: "flex-end" }}>
                 <AttachButton colors={colors} anchorRef={attachRef} iconSize={buttonIconSize} disabled={!host.api || creationPending} onPress={() => void openAttachMenu()} />
                 {showControls ? (
                   <AgentControls

@@ -136,11 +136,6 @@ export default function contribute(client: PluginClientContext) {
       combo: "Mod+Shift+/",
       when: { scope: COMPOSER_ACTION_SCOPE },
     });
-    client.addKeybinding({
-      action: COMPOSER_ACTIONS.modeCycle,
-      combo: "Shift+Tab",
-      when: { scope: COMPOSER_ACTION_SCOPE },
-    });
   }
   // Bot chats opened in Paseo's own agent view get the same /learn and skill cards.
   client.addSlashCommand({

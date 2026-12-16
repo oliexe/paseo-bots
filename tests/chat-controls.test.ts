@@ -131,8 +131,10 @@ describe("chat controls", () => {
 });
 
 describe("DaemonControl.configureAgent", () => {
-  it("uses single-field setters directly and applyAgentConfig for multi-field patches with fallback", async () => {
+  it("gates applyAgentConfig on agentConfigApply capability and uses single-field setters otherwise", async () => {
+    let serverInfo: { features?: { agentConfigApply?: boolean } } | null = { features: { agentConfigApply: true } };
     const fakeDaemon = {
+      getLastServerInfoMessage: vi.fn(() => serverInfo),
       setAgentModel: vi.fn(async () => {}),
       setAgentThinkingOption: vi.fn(async () => {}),
       setAgentMode: vi.fn(async () => {}),
@@ -149,10 +151,17 @@ describe("DaemonControl.configureAgent", () => {
     expect(fakeDaemon.applyAgentConfig).toHaveBeenCalledWith("chat-1", { modelId: "opus", thinkingOptionId: "medium" });
     expect(fakeDaemon.setAgentModel).not.toHaveBeenCalled();
 
-    fakeDaemon.applyAgentConfig.mockRejectedValueOnce(new Error("agentConfigApply unsupported on this daemon"));
+    serverInfo = { features: { agentConfigApply: false } };
     await control.configureAgent("chat-1", { modelId: "neon", thinkingOptionId: "low" });
+    expect(fakeDaemon.applyAgentConfig).toHaveBeenCalledTimes(1);
     expect(fakeDaemon.setAgentModel).toHaveBeenCalledWith("chat-1", "neon");
     expect(fakeDaemon.setAgentThinkingOption).toHaveBeenCalledWith("chat-1", "low");
+
+    serverInfo = null;
+    await control.configureAgent("chat-1", { modelId: "flash", modeId: "auto" });
+    expect(fakeDaemon.applyAgentConfig).toHaveBeenCalledTimes(1);
+    expect(fakeDaemon.setAgentModel).toHaveBeenCalledWith("chat-1", "flash");
+    expect(fakeDaemon.setAgentMode).toHaveBeenCalledWith("chat-1", "auto");
 
     await control.stop();
   });

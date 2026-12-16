@@ -1,16 +1,13 @@
-import { defaultModelId, type Bot } from "../../../shared/bot";
+import { defaultModel, type Bot } from "../../../shared/bot";
+import type { ChatConfigPatch } from "../../../shared/rpc";
 import { isImeComposing, type ComposerKeyEvent } from "./logic";
+
+export type { ChatConfigPatch };
 
 export interface ChatControlOverride {
   model?: string | null;
   thinkingOptionId?: string | null;
   modeId?: string | null;
-}
-
-export interface ChatConfigPatch {
-  modelId?: string | null;
-  thinkingOptionId?: string | null;
-  modeId?: string;
 }
 
 export interface ProviderThinkingOption {
@@ -59,7 +56,6 @@ export interface LiveAgentControlState {
 
 export interface ResolvedChatControls {
   providerId: string;
-  providerLabel: string;
   models: readonly ProviderModelOption[];
   modelId: string | null;
   modelLabel: string;
@@ -99,8 +95,8 @@ export function resolveChatControls(input: {
 }): ResolvedChatControls {
   const { bot, agent, providerEntry, draftOverride, isLocal, fallbackModelLabel } = input;
   const providerId = agent?.provider || bot.provider;
-  const providerLabel = providerEntry?.label || providerId;
   const models = (providerEntry?.models ?? []).filter((model) => model.isSelectable !== false);
+  const fallback = defaultModel(models)?.model;
 
   let modelId: string | null;
   let thinkingOptions: readonly ProviderThinkingOption[];
@@ -112,27 +108,32 @@ export function resolveChatControls(input: {
 
   if (agent) {
     modelId = agent.model ?? agent.runtimeInfo?.model ?? null;
-    const selectedModel = models.find((model) => model.id === modelId) ?? models.find((model) => model.isDefault);
+    // If a live model id isn't in the catalog, don't fall back to another model's thinking options.
+    const selectedModel = modelId ? models.find((model) => model.id === modelId) : fallback;
     thinkingOptions = selectedModel?.thinkingOptions ?? [];
     thinkingOptionId =
-      agent.thinkingOptionId ??
-      agent.effectiveThinkingOptionId ??
-      agent.runtimeInfo?.thinkingOptionId ??
-      defaultThinkingId(selectedModel);
+      thinkingOptions.length > 0
+        ? (agent.thinkingOptionId ??
+          agent.effectiveThinkingOptionId ??
+          agent.runtimeInfo?.thinkingOptionId ??
+          defaultThinkingId(selectedModel))
+        : null;
     modes = agent.availableModes?.length ? agent.availableModes : (providerEntry?.modes ?? []);
     modeId = agent.currentModeId ?? agent.runtimeInfo?.modeId ?? providerEntry?.defaultModeId ?? modes[0]?.id ?? null;
     canEdit = isLocal && agent.status !== "closed";
     readOnlyReason = agent.status === "closed" ? "closed" : !isLocal ? "remote" : null;
   } else {
-    modelId = draftOverride?.model !== undefined ? draftOverride.model : (bot.model ?? defaultModelId(models));
-    const selectedModel = models.find((model) => model.id === modelId) ?? models.find((model) => model.isDefault);
+    modelId = draftOverride?.model !== undefined ? draftOverride.model : (bot.model ?? fallback?.id ?? null);
+    const selectedModel = modelId ? models.find((model) => model.id === modelId) : fallback;
     thinkingOptions = selectedModel?.thinkingOptions ?? [];
     thinkingOptionId =
-      draftOverride?.thinkingOptionId !== undefined
-        ? draftOverride.thinkingOptionId
-        : bot.thinkingOptionId && thinkingOptions.some((option) => option.id === bot.thinkingOptionId)
-          ? bot.thinkingOptionId
-          : defaultThinkingId(selectedModel);
+      thinkingOptions.length > 0
+        ? (draftOverride?.thinkingOptionId !== undefined
+            ? draftOverride.thinkingOptionId
+            : bot.thinkingOptionId && thinkingOptions.some((option) => option.id === bot.thinkingOptionId)
+              ? bot.thinkingOptionId
+              : defaultThinkingId(selectedModel))
+        : null;
     modes = providerEntry?.modes ?? [];
     modeId = draftOverride?.modeId !== undefined ? draftOverride.modeId : (bot.modeId ?? providerEntry?.defaultModeId ?? modes[0]?.id ?? null);
     canEdit = true;
@@ -154,7 +155,6 @@ export function resolveChatControls(input: {
 
   return {
     providerId,
-    providerLabel,
     models,
     modelId,
     modelLabel,
@@ -208,9 +208,9 @@ export function modeIconName(modeId: string | null): string {
   return "Shield";
 }
 
-export type ComposerControlShortcut = "model" | "effort" | "mode";
+export type ComposerControlShortcut = "model" | "effort";
 
-/** Matches Paseo's default shortcuts (`Mod+/`, `Mod+Shift+/`, `Shift+Tab`) inside the composer. */
+/** Matches Paseo's default shortcuts (`Mod+/`, `Mod+Shift+/`) inside the composer. */
 export function resolveComposerControlShortcut(
   key: ComposerKeyEvent & { code?: string; altKey?: boolean; defaultPrevented?: boolean },
 ): ComposerControlShortcut | null {
@@ -218,7 +218,6 @@ export function resolveComposerControlShortcut(
   const mod = Boolean(key.metaKey || key.ctrlKey);
   const isSlash = key.key === "/" || key.key === "?" || key.code === "Slash";
   if (mod && !key.altKey && isSlash) return key.shiftKey ? "effort" : "model";
-  if (!mod && !key.altKey && key.shiftKey && key.key === "Tab") return "mode";
   return null;
 }
 

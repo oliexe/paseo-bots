@@ -212,12 +212,13 @@ describe("Composer runtime agent controls UI & shortcuts", () => {
     expect(root!.root.findByProps({ accessibilityLabel: "Mode: Auto" }).props.disabled).toBe(false);
   });
 
-  it("handles Mod+/, Mod+Shift+/, and Shift+Tab on active local chats", async () => {
+  it("handles Mod+/ and Mod+Shift+/ via onKeyPress fallback and leaves Shift+Tab unbound", async () => {
     const onConfigureChat = vi.fn(async () => {});
     const { pressShortcut } = await mountComposer({ onConfigureChat });
 
+    // Shift+Tab must remain free for focus traversal and not trigger mode changes in fallback mode.
     await pressShortcut("Tab", { shiftKey: true });
-    expect(onConfigureChat).toHaveBeenCalledWith({ modeId: "plan" });
+    expect(onConfigureChat).not.toHaveBeenCalled();
 
     await pressShortcut("/", { metaKey: true, shiftKey: true });
     expect(onConfigureChat).toHaveBeenCalledWith({ thinkingOptionId: "high" });
@@ -238,8 +239,14 @@ describe("Composer runtime agent controls UI & shortcuts", () => {
     const onConfigureChat = vi.fn(async () => {});
     const { pressShortcut } = await mountComposer({ agentId: null, onDraftOverride, onConfigureChat });
 
-    await pressShortcut("Tab", { shiftKey: true });
-    expect(onDraftOverride).toHaveBeenCalledWith({ modeId: "default" });
+    await pressShortcut("/", { metaKey: true });
+    expect(state.menuOpen).toHaveBeenCalledTimes(1);
+    const neon = state.menuSpec?.entries.find((item) => item.label === "Gemini 4 Neon");
+    await act(async () => {
+      neon?.onSelect();
+      await Promise.resolve();
+    });
+    expect(onDraftOverride).toHaveBeenCalledWith({ model: "gemini-4-neon", thinkingOptionId: "high" });
     expect(onConfigureChat).not.toHaveBeenCalled();
   });
 

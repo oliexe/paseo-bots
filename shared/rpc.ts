@@ -418,8 +418,8 @@ export const chatConfigureRpc = defineRpc({
   input: z
     .object({
       agentId: AgentId,
-      modelId: z.string().trim().min(1).max(200).nullable().optional(),
-      thinkingOptionId: z.string().trim().min(1).max(200).nullable().optional(),
+      modelId: z.string().trim().min(1).max(200).optional(),
+      thinkingOptionId: z.string().trim().min(1).max(200).optional(),
       modeId: z.string().trim().min(1).max(200).optional(),
     })
     .refine((value) => value.modelId !== undefined || value.thinkingOptionId !== undefined || value.modeId !== undefined, {
@@ -427,3 +427,5 @@ export const chatConfigureRpc = defineRpc({
     }),
   output: z.object({ ok: z.boolean() }),
 });
+
+export type ChatConfigPatch = Omit<z.infer<typeof chatConfigureRpc.input>, "agentId">;

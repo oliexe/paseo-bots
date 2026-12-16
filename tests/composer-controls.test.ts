@@ -153,10 +153,9 @@ describe("composer chat controls logic", () => {
 
     expect(resolveComposerControlShortcut({ key: "/", metaKey: true })).toBe("model");
     expect(resolveComposerControlShortcut({ key: "?", ctrlKey: true, shiftKey: true, code: "Slash" })).toBe("effort");
-    expect(resolveComposerControlShortcut({ key: "Tab", shiftKey: true })).toBe("mode");
+    expect(resolveComposerControlShortcut({ key: "Tab", shiftKey: true })).toBeNull();
     expect(resolveComposerControlShortcut({ key: "/", metaKey: true, isComposing: true })).toBeNull();
-    expect(resolveComposerControlShortcut({ key: "Tab", shiftKey: true, defaultPrevented: true })).toBeNull();
-    expect(resolveComposerControlShortcut({ key: "Tab", shiftKey: true, metaKey: true })).toBeNull();
+    expect(resolveComposerControlShortcut({ key: "/", metaKey: true, defaultPrevented: true })).toBeNull();
 
     const base = makeBot({ model: "gemini-4-neon", thinkingOptionId: "high", modeId: "auto" });
     expect(applyDraftOverrideToBot(base, { model: "claude-opus-5-5", modeId: "plan" })).toMatchObject({
@@ -164,5 +163,48 @@ describe("composer chat controls logic", () => {
       thinkingOptionId: "high",
       modeId: "plan",
     });
+  });
+
+  it("hides thinking options when an active chat runs a model absent from the catalog", () => {
+    const bot = makeBot({ provider: "antigravity", model: "gemini-4-neon", thinkingOptionId: "high", modeId: "auto" });
+    const resolved = resolveChatControls({
+      bot,
+      agent: {
+        provider: "antigravity",
+        model: "custom-unlisted-model",
+        thinkingOptionId: "high",
+        currentModeId: "auto",
+        status: "idle",
+      },
+      providerEntry: entry,
+      isLocal: true,
+      fallbackModelLabel: "Default",
+    });
+    expect(resolved.modelId).toBe("custom-unlisted-model");
+    expect(resolved.modelLabel).toBe("custom-unlisted-model");
+    expect(resolved.thinkingOptions).toEqual([]);
+    expect(resolved.thinkingOptionId).toBeNull();
+    expect(resolved.thinkingLabel).toBeNull();
+  });
+
+  it("uses defaultModel() for unmarked providers on drafts", () => {
+    const bot = makeBot({ provider: "unmarked", model: null, thinkingOptionId: null, modeId: null });
+    const resolved = resolveChatControls({
+      bot,
+      agent: null,
+      providerEntry: {
+        provider: "unmarked",
+        models: [
+          { id: "hidden", label: "Hidden", isSelectable: false },
+          { id: "first-open", label: "First Open", thinkingOptions: [{ id: "auto", label: "Auto" }] },
+          { id: "second", label: "Second" },
+        ],
+      },
+      isLocal: true,
+      fallbackModelLabel: "Default",
+    });
+    expect(resolved.modelId).toBe("first-open");
+    expect(resolved.modelLabel).toBe("First Open");
+    expect(resolved.thinkingOptionId).toBe("auto");
   });
 });
