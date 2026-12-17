@@ -101,6 +101,7 @@ Open **Skills & Tools** at the bottom of the bot list, then switch items on for 
 - **MCP servers**: add one, or import from Claude Code, Claude Desktop or Cursor. Remote servers support OAuth.
 - **Connected apps**: sign in to [Composio](https://composio.dev) and connect Gmail, Slack, Notion and 2,000 more. Bots can have several named accounts per app, or be limited to read-only or chosen tools. Your credentials stay on the host.
 - **Paseo tools**: bots can start agents, open workspaces and terminals, set up schedules and use the browser.
+- **Delegated agent reports**: when a bot chat starts a subagent in a project workspace, Bots marks that agent and workspace for the chat. After `paseo agent detach`, and for a new agent continuing in that workspace, each finished, failed or canceled turn comes back to the chat with a short excerpt of the reply (before that, Paseo's own subagent notice covers it). Workspaces no bot marked never report. Opt an agent out with `paseo agent update <id> --label paseo-bots.report-on-finish=false`.
 
 ### Avatars
 
