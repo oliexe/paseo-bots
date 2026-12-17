@@ -8,6 +8,7 @@ import { displayTitle } from "../shared/chat";
 import { quoteMessage, type MessageBookmark } from "../shared/bookmarks";
 import { Avatar } from "./Avatar";
 import { Composer } from "./chat/Composer";
+import { DriftNotice, type ChatDriftNotice } from "./chat/DriftNotice";
 import { ChatStream } from "./chat/Stream";
 import { BookmarksSheet, useMessageBookmarks } from "./chat/Bookmarks";
 import { pendingBookmarkReveal, requestBookmarkReveal, takeBookmarkReveal } from "./chat/bookmark-reveal";
@@ -62,7 +63,14 @@ export interface ChatPaneProps {
   onOpenBotChat?(botId: string, chatId: string): void;
   /** Opens this chat in Paseo's own chat view (other plugins' cards are interactive there). */
   onOpenInPaseo?(): void;
+  /** How this open chat differs from the bot's current settings, which only new chats pick up. */
+  drift?: ChatDriftNotice | null;
+  /** Opens a new chat draft for this bot. */
+  onNewChat?(): void;
 }
+
+
+export type { ChatDriftNotice };
 
 export interface OutgoingMessage {
   text: string;
@@ -71,7 +79,7 @@ export interface OutgoingMessage {
   attachments: ReturnType<typeof toWire>["attachments"];
 }
 
-export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, providerEntry, draftOverride, onDraftOverride, onConfigureChat, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo }: ChatPaneProps) {
+export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, providerEntry, draftOverride, onDraftOverride, onConfigureChat, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat }: ChatPaneProps) {
   const t = useStrings(surfaceStrings);
   const running = chat.agent?.status === "running" || chat.agent?.status === "initializing";
   const empty = chat.entries.length === 0 && !chat.loading && !chat.error && (chat.agent?.pendingPermissions.length ?? 0) === 0;
@@ -131,6 +139,7 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
           revealBookmark={revealBookmark} onRevealComplete={() => setRevealBookmark(null)}
           {...(host.isLocal ? { botId: bot.id } : {})} />
       )}
+      {drift && chatId ? <DriftNotice key={`${chatId}:${drift.provider}:${drift.setup}`} colors={colors} drift={drift} onNewChat={onNewChat} /> : null}
       <Composer
         colors={colors}
         bot={bot}
