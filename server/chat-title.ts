@@ -4,6 +4,7 @@ import { tmpdir } from "node:os";
 import { DEFAULT_AUTO_RENAME, type AutoRename } from "../shared/bot";
 import { HELPER_LABEL, resolveDefaultModel } from "../shared/chat";
 import { MAX_CHAT_TITLE_CHARS } from "../shared/rpc";
+import { commandLaunch } from "./command";
 import type { DaemonControl } from "./daemon-control";
 import type { BotsHost } from "./host";
 import type { PaseoApi } from "./paseo";
@@ -95,9 +96,10 @@ export function titleCliArgs(cli: AutoRename["cli"], model: string): string[] {
 }
 
 export async function runTitleCli(cli: AutoRename["cli"], model: string, prompt: string): Promise<string> {
-  const args = titleCliArgs(cli, model);
+  const launch = commandLaunch(cli, titleCliArgs(cli, model));
   return new Promise<string>((resolve, reject) => {
-    const child = execFile(cli, args, { cwd: tmpdir(), timeout: TITLE_TIMEOUT_MS, maxBuffer: 1024 * 1024, windowsHide: true }, (error, stdout, stderr) => {
+    const options = { cwd: tmpdir(), timeout: TITLE_TIMEOUT_MS, maxBuffer: 1024 * 1024, windowsHide: true, windowsVerbatimArguments: launch.windowsVerbatimArguments };
+    const child = execFile(launch.file, launch.args, options, (error, stdout, stderr) => {
       if (!error) return resolve(stdout);
       if ((error as NodeJS.ErrnoException).code === "ENOENT") {
         return reject(new Error(`${cli} isn't installed on this host, or the Paseo daemon can't find it on its PATH.`));
