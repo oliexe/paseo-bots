@@ -33,6 +33,7 @@ function fixture(directory: string) {
     app: { id: "app", projectRootPath: "/projects/app", workspaceDirectory: "/projects/app", metadata: {} },
     wt: { id: "wt", projectRootPath: "/projects/app", workspaceDirectory: "/projects/app/.paseo/worktrees/fix", metadata: marker("asking") },
     shared: { id: "shared", projectRootPath: "/projects/shared", workspaceDirectory: "/projects/shared", metadata: { reportToAgentId: "asking" } },
+    botws: { id: "botws", projectRootPath: "/projects/Bots", workspaceDirectory: "/projects/Bots/lead", metadata: {} },
   };
   const send = vi.fn(async (_id: string, _text: string, _options: unknown) => {});
   const timeline = vi.fn(async () => ({ entries: [
@@ -44,19 +45,20 @@ function fixture(directory: string) {
     if (agents[id]) agents[id]!.metadata = { ...agents[id]!.metadata, ...patch };
   });
   const setWorkspaceMetadata = vi.fn(async (_id: string, _patch: Record<string, unknown>) => {});
+  const workspaceRefresh = vi.fn(async (id: string) => workspaces[id] ?? null);
   const paseo = { agents: { ref: (id: string) => ({
     refresh: () => refresh(id),
     setMetadata: (patch: Record<string, unknown>) => setMetadata(id, patch),
     send: (text: string, options: unknown) => send(id, text, options), timeline: { refetch: timeline },
   }) }, workspaces: { list: async () => ({ entries: Object.values(workspaces) }), ref: (id: string) => ({
-    refresh: async () => workspaces[id] ?? null,
+    refresh: () => workspaceRefresh(id),
     setMetadata: (patch: Record<string, unknown>) => setWorkspaceMetadata(id, patch),
   }) } } as never;
   host.attach(paseo);
   const notifications = new HandoffNotifications(host, directory);
   const event = { agent: { id: "working" }, turnId: "turn-1", outcome: { kind: "completed" as const } };
   const report = { agent: { id: "project", workspaceId: "wt" }, turnId: "turn-1", outcome: { kind: "completed" as const } };
-  return { bots, host, agents, refresh, setMetadata, setWorkspaceMetadata, send, timeline, paseo, notifications, event, report };
+  return { bots, host, agents, refresh, setMetadata, setWorkspaceMetadata, workspaces, workspaceRefresh, send, timeline, paseo, notifications, event, report };
 }
 
 describe("delegation completion notifications", () => {
@@ -363,6 +365,7 @@ describe("delegated project agent reports", () => {
 
   it("reports a continuation agent only when it started in a marked worktree after the mark", async () => {
     const f = fixture(join(temporary, "report-continuation"));
+    f.workspaces.shared!.metadata = marker("asking");
     f.agents.earlier = { labels: {}, workspaceId: "wt", createdAt: "2025-12-31T23:59:59.000Z" };
     f.agents.unrelated = { labels: {}, workspaceId: "shared", createdAt: AFTER_MARK };
     f.agents.continued = { labels: {}, workspaceId: "wt", createdAt: AFTER_MARK };
@@ -372,6 +375,37 @@ describe("delegated project agent reports", () => {
     await f.notifications.finished({ ...f.report, agent: { id: "continued", workspaceId: "wt" } }, f.paseo);
     expect(f.send).toHaveBeenCalledWith("asking", expect.stringContaining("Agent continued finished."), expect.objectContaining({ sourceAgentId: "continued" }));
     await f.notifications.stop();
+  });
+
+  it("keeps the marker and reads nothing when the target cannot be checked", async () => {
+    // Settings unavailable: unknown, not dead.
+    const unavailable = fixture(join(temporary, "report-unknown-settings"));
+    const values = vi.spyOn(unavailable.host, "values").mockResolvedValue(null as never);
+    await expect(unavailable.notifications.finished(unavailable.report, unavailable.paseo)).rejects.toThrow("settings are unavailable");
+    expect(unavailable.timeline).not.toHaveBeenCalled();
+    expect(unavailable.setMetadata).not.toHaveBeenCalled();
+    let files = await readdir(join(temporary, "report-unknown-settings"));
+    expect(files.some((name) => name.startsWith("capture-"))).toBe(true);
+    expect(files.some((name) => /^[a-f0-9]{64}\.json$/.test(name))).toBe(false);
+    values.mockRestore();
+    await unavailable.notifications.stop();
+
+    // An unlabeled bot chat whose bot workspace cannot be read: unknown, not dead.
+    const offline = fixture(join(temporary, "report-unknown-workspace"));
+    offline.agents.botchat = { labels: {}, workspaceId: "botws" };
+    offline.agents.project!.metadata = marker("botchat");
+    const real = offline.workspaceRefresh.getMockImplementation()!;
+    offline.workspaceRefresh.mockImplementation(async (id: string) => {
+      if (id === "botws") throw new Error("workspace offline");
+      return real(id);
+    });
+    await expect(offline.notifications.finished(offline.report, offline.paseo)).rejects.toThrow("workspace offline");
+    expect(offline.timeline).not.toHaveBeenCalled();
+    expect(offline.setMetadata).not.toHaveBeenCalled();
+    files = await readdir(join(temporary, "report-unknown-workspace"));
+    expect(files.some((name) => name.startsWith("capture-"))).toBe(true);
+    expect(files.some((name) => /^[a-f0-9]{64}\.json$/.test(name))).toBe(false);
+    await offline.notifications.stop();
   });
 
   it("clears the workspace markers of an archived bot chat", async () => {
@@ -421,13 +455,26 @@ describe("delegated project agent reports", () => {
     await restarted.stop();
   });
 
-  it.each(["archived", "non-bot", "self"])("never reports to an %s target", async (kind) => {
+  it.each(["archived", "non-bot", "self", "mismatched-id", "unlabeled-bot-chat"])("never reports to an %s target", async (kind) => {
     const f = fixture(join(temporary, `report-guard-${kind}`));
     if (kind === "archived") f.agents.asking!.archivedAt = "2026-01-01";
     if (kind === "non-bot") delete f.agents.asking!.labels[BOT_LABEL];
     if (kind === "self") f.agents.project!.metadata = marker("project");
-    await f.notifications.finished(f.report, f.paseo);
+    if (kind === "mismatched-id") {
+      // Paseo resolves id prefixes and titles; the lookup returns a different chat.
+      f.agents.project!.metadata = marker("prefix");
+      const real = f.refresh.getMockImplementation()!;
+      f.refresh.mockImplementation(async (id: string) => id === "prefix"
+        ? { agent: { id: "some-other-chat", labels: { [BOT_LABEL]: "lead" } } }
+        : real(id));
+    }
+    if (kind === "unlabeled-bot-chat") f.agents.botchat = { labels: {}, workspaceId: "botws", metadata: marker("asking") };
+    const event = kind === "unlabeled-bot-chat"
+      ? { ...f.report, agent: { id: "botchat", workspaceId: "botws" } }
+      : f.report;
+    await f.notifications.finished(event, f.paseo);
     expect(f.send).not.toHaveBeenCalled();
+    if (kind === "mismatched-id") expect(f.setMetadata).toHaveBeenCalledWith("project", { [REPORT_TO_METADATA]: null });
     await f.notifications.stop();
   });
 });

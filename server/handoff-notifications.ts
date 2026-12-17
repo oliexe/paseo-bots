@@ -3,7 +3,7 @@ import { mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { BOT_LABEL } from "../shared/bot";
-import { isSubagentLabels, isWorktreeWorkspace } from "../shared/chat";
+import { isBotWorkspace, isNotBotChat, isSubagentLabels, isWorktreeWorkspace } from "../shared/chat";
 import {
   ASKED_BY_LABEL,
   HANDOFF_REQUEST_METADATA,
@@ -266,23 +266,27 @@ export class HandoffNotifications {
   }
 
   /** Reports every turn of an opted-in project agent, deduplicated per (agent, turn). */
-  private async captureAgentReport(event: FinishedTurnInput, paseo: PaseoApi, target: { archivedAt?: string | null; createdAt?: string; labels?: Record<string, string>; workspaceId?: string | null }, agentMetadata: Readonly<Record<string, unknown>> | undefined): Promise<void> {
+  private async captureAgentReport(event: FinishedTurnInput, paseo: PaseoApi, target: { archivedAt?: string | null; createdAt?: string; internal?: boolean; labels?: Record<string, string>; workspaceId?: string | null }, agentMetadata: Readonly<Record<string, unknown>> | undefined): Promise<void> {
     // While a subagent keeps its parent label, Paseo's own finish notice reaches the parent; never add a second one.
     if (target.archivedAt || isSubagentLabels(target.labels) || target.labels?.[REPORT_ON_FINISH_LABEL] === "false") return;
     const workspaceId = event.agent.workspaceId ?? target.workspaceId ?? null;
     let marker = reportTo(agentMetadata);
     let markerOn: { setMetadata(patch: Record<string, null>): Promise<void> } = paseo.agents.ref(event.agent.id);
     if (!marker && workspaceId) {
-      const candidate = reportTo((await paseo.workspaces.ref(workspaceId).refresh())?.metadata);
-      // A workspace marker covers only agents started after the delegation, never the user's earlier work.
-      if (candidate && target.createdAt && Date.parse(target.createdAt) > Date.parse(candidate.markedAt)) {
+      const workspace = await paseo.workspaces.ref(workspaceId).refresh();
+      const candidate = reportTo(workspace?.metadata);
+      // A main checkout is shared with the user's own work, so only a worktree marker covers agents started after the delegation.
+      if (workspace && candidate && isWorktreeWorkspace(workspace) && target.createdAt && Date.parse(target.createdAt) > Date.parse(candidate.markedAt)) {
         marker = candidate;
         markerOn = paseo.workspaces.ref(workspaceId);
       }
     }
     if (!marker || marker.chatId === event.agent.id) return;
+    // A bot chat never reports, so markers other clients write on it cannot loop two bot chats.
+    if (await this.host.botIdForAgent(target, paseo)) return;
     const state = await this.reportTarget(marker.chatId, paseo);
     if (state === "dead") { await markerOn.setMetadata({ [REPORT_TO_METADATA]: null }); return; }
+    if (state === "unknown") throw new Error("Bots settings are unavailable; the completion report will be retried.");
     const { page, text } = await turnReply(paseo, event.agent.id, event.turnId);
     // Some providers end a failed turn without an id; the timeline position then names the turn.
     const turn = event.reportTurn ?? event.turnId ?? `seq:${page?.entries.at(-1)?.seqEnd ?? "none"}`;
@@ -302,11 +306,18 @@ export class HandoffNotifications {
     });
   }
 
-  /** Whether a report target is an active bot chat of an active bot; unavailable settings prove nothing. */
+  /** Whether a report target is an active bot chat of an active bot; a failed lookup throws so it is retried, never taken as dead. */
   private async reportTarget(chatId: string, paseo: PaseoApi): Promise<"live" | "dead" | "unknown"> {
-    const [chat, values] = await Promise.all([paseo.agents.ref(chatId).refresh(), this.host.values()]);
+    const chat = (await paseo.agents.ref(chatId).refresh())?.agent;
+    // An exact id only: Paseo also resolves id prefixes and titles.
+    if (!chat || chat.id !== chatId || chat.archivedAt) return "dead";
+    const values = await this.host.values();
     if (!values) return "unknown";
-    const botId = chat && !chat.agent.archivedAt ? await this.host.botIdForAgent(chat.agent, paseo) : null;
+    let botId: string | null = chat.labels?.[BOT_LABEL] ?? null;
+    if (!botId && chat.workspaceId && !chat.internal && !isNotBotChat(chat.labels)) {
+      const workspace = await paseo.workspaces.ref(chat.workspaceId).refresh(); // a failure throws and is retried
+      botId = workspace ? values.bots.find((bot) => isBotWorkspace(workspace, bot))?.id ?? null : null;
+    }
     return botId && values.bots.some((bot) => bot.id === botId && !bot.archived) ? "live" : "dead";
   }
 
