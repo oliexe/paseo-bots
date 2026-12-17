@@ -134,8 +134,9 @@ function Placeholder({ colors, text }: { colors: Colors; text: string }) {
   );
 }
 
-const STATUS: Partial<Record<ReturnType<typeof chatBucket>, { label: "map.working" | "map.waiting" | "map.failed"; color: (colors: Colors) => string }>> = {
+const STATUS: Partial<Record<ReturnType<typeof chatBucket>, { label: "map.working" | "map.waiting" | "map.waitingOnAgents" | "map.failed"; color: (colors: Colors) => string }>> = {
   running: { label: "map.working", color: (colors) => colors.statusSuccess },
+  waiting: { label: "map.waitingOnAgents", color: (colors) => nativeTokens(colors).statusDotRunning },
   needs_input: { label: "map.waiting", color: (colors) => colors.statusWarning },
   failed: { label: "map.failed", color: (colors) => colors.statusDanger },
 };

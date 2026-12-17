@@ -137,6 +137,7 @@ export const chatStrings = defineStrings({
         scrollToBottom: "Scroll to bottom",
         refreshFailed: "Couldn't refresh agent history.",
         archived: "This agent is archived",
+        waitingOnAgents: "Waiting on agents",
       },
       rows: {
         quote: "Quote in reply",
@@ -498,6 +499,7 @@ export const chatStrings = defineStrings({
         scrollToBottom: "滚动到底部",
         refreshFailed: "无法刷新智能体历史。",
         archived: "此智能体已归档",
+        waitingOnAgents: "等待智能体中",
       },
       rows: {
         quote: "引用回复",

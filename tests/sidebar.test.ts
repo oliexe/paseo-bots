@@ -2,7 +2,21 @@ import { describe, expect, it } from "vitest";
 import { pixelAvatar } from "../shared/avatar";
 import { darkBackground } from "../shared/pixel";
 import { botSettings, BotListUiSchema, DEFAULT_BOT_LIST_UI } from "../shared/bot";
-import { aggregateBuckets, applyStoredOrdering, chatBucket, moveKey, orderChats, reorderKey } from "../shared/sidebar";
+import { agentWaitingOn, aggregateBuckets, applyStoredOrdering, bucketRank, chatBucket, moveKey, orderChats, reorderKey } from "../shared/sidebar";
+
+describe("agentWaitingOn", () => {
+  it("reads waitingOn and falls back to backgroundWork counts", () => {
+    expect(agentWaitingOn(null)).toBe(0);
+    expect(agentWaitingOn({ waitingOn: 2 })).toBe(2);
+    expect(agentWaitingOn({ waitingOn: 1.9 })).toBe(1);
+    expect(agentWaitingOn({ backgroundWork: { runningCount: 3, count: 5 } })).toBe(3);
+    expect(agentWaitingOn({ backgroundWork: { count: 2 } })).toBe(2);
+    // Like Paseo, a 0 is an answer: no fallthrough to the next field.
+    expect(agentWaitingOn({ waitingOn: 0, backgroundWork: { runningCount: 3 } })).toBe(0);
+    expect(agentWaitingOn({ backgroundWork: { runningCount: 0, count: 2 } })).toBe(0);
+    expect(agentWaitingOn({ waitingOn: -1, backgroundWork: { runningCount: Number.NaN, count: 0 } })).toBe(0);
+  });
+});
 
 describe("chatBucket", () => {
   const base = { status: "idle", pendingPermissions: [], requiresAttention: false, attentionReason: null };
@@ -12,10 +26,14 @@ describe("chatBucket", () => {
     expect(chatBucket({ ...base, attentionReason: "permission" })).toBe("needs_input");
   });
 
-  it("maps errors, running and unread replies like Paseo", () => {
+  it("maps errors, running, waiting and unread replies like Paseo", () => {
     expect(chatBucket({ ...base, status: "error" })).toBe("failed");
     expect(chatBucket({ ...base, attentionReason: "error" })).toBe("failed");
     expect(chatBucket({ ...base, status: "running", requiresAttention: true })).toBe("running");
+    expect(chatBucket({ ...base, waitingOn: 1, requiresAttention: true })).toBe("waiting");
+    expect(chatBucket({ ...base, backgroundWork: { runningCount: 2 } })).toBe("waiting");
+    expect(chatBucket({ ...base, status: "running", waitingOn: 1 })).toBe("running");
+    expect(chatBucket({ ...base, status: "error", waitingOn: 1 })).toBe("failed");
     expect(chatBucket({ ...base, requiresAttention: true })).toBe("attention");
   });
 
@@ -25,11 +43,18 @@ describe("chatBucket", () => {
 });
 
 describe("aggregateBuckets", () => {
-  it("keeps the most urgent, with running above attention", () => {
+  it("keeps the most urgent, with active work above attention", () => {
+    expect(aggregateBuckets(["attention", "waiting", "done"])).toBe("waiting");
+    expect(aggregateBuckets(["waiting", "running", "done"])).toBe("running");
     expect(aggregateBuckets(["attention", "running", "done"])).toBe("running");
     expect(aggregateBuckets(["running", "failed"])).toBe("failed");
     expect(aggregateBuckets(["failed", "needs_input"])).toBe("needs_input");
     expect(aggregateBuckets([])).toBe("done");
+  });
+
+  it("orders bucketRank from most urgent to done", () => {
+    const ordered = ["needs_input", "failed", "running", "waiting", "attention", "done"] as const;
+    expect(ordered.map(bucketRank)).toEqual([0, 1, 2, 3, 4, 5]);
   });
 });
 

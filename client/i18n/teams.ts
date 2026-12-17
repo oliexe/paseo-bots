@@ -24,6 +24,7 @@ export const teamStrings = defineStrings({
         open: "Open {{name}}",
         working: "Working",
         waiting: "Waiting for you",
+        waitingOnAgents: "Waiting",
         failed: "Failed",
       },
       tabs: {
@@ -104,6 +105,7 @@ export const teamStrings = defineStrings({
         open: "打开 {{name}}",
         working: "工作中",
         waiting: "等待你回复",
+        waitingOnAgents: "等待中",
         failed: "失败",
       },
       tabs: {
