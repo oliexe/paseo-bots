@@ -4,7 +4,7 @@ import { BOT_LABEL } from "../shared/bot";
 import { ASKED_BY_LABEL, HANDOFF_CARD, HandoffCardSchema, handoffStatusRpc, type HandoffCard, type HandoffStatus } from "../shared/handoff";
 import type { BotsHost } from "./host";
 import type { PaseoApi } from "./paseo";
-import { HandoffNotifications, markDelegatedAgent } from "./handoff-notifications";
+import { HandoffNotifications, clearReportMarkers, markDelegatedAgent } from "./handoff-notifications";
 
 /** A presentation failure must never turn an accepted delegation into a retryable dispatch error. */
 export async function publishHandoff(paseo: PaseoApi, card: HandoffCard): Promise<void> {
@@ -46,6 +46,10 @@ export function registerHandoffs(server: PluginServerContext, host: BotsHost): (
   server.addHook("agent.create.after", async ({ agent }, context) => {
     host.attach(context.paseo);
     await markDelegatedAgent(host, context.paseo, agent).catch((error: unknown) => console.error("paseo-bots: could not mark a delegated agent for completion reports", error));
+  });
+  server.addHook("agent.archive.after", async ({ agent }, context) => {
+    host.attach(context.paseo);
+    await clearReportMarkers(context.paseo, agent.id).catch((error: unknown) => console.error("paseo-bots: could not clear completion report markers", error));
   });
   server.handle(handoffStatusRpc, async ({ requesterAgentId, targetAgentId }, context) => {
     host.attach(context.paseo);

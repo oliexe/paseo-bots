@@ -3,7 +3,7 @@ import { mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
 import { BOT_LABEL } from "../shared/bot";
-import { isSubagentLabels } from "../shared/chat";
+import { isSubagentLabels, isWorktreeWorkspace } from "../shared/chat";
 import {
   ASKED_BY_LABEL,
   HANDOFF_REQUEST_METADATA,
@@ -11,6 +11,7 @@ import {
   REPLY_MAX,
   REPORT_ON_FINISH_LABEL,
   REPORT_TO_METADATA,
+  ReportToSchema,
   handoffRequest,
   handoffRequestMetadata,
   reportTo,
@@ -26,9 +27,11 @@ const FinishedTurnSchema = z.object({
   agent: z.object({
     id: z.string().min(1).max(200),
     workspaceId: z.string().max(200).nullable().optional(),
-    metadata: z.object({ [HANDOFF_REQUEST_METADATA]: HandoffRequestSchema.optional(), [REPORT_TO_METADATA]: z.string().max(200).optional() }).optional(),
+    metadata: z.object({ [HANDOFF_REQUEST_METADATA]: HandoffRequestSchema.optional(), [REPORT_TO_METADATA]: ReportToSchema.optional() }).optional(),
   }),
   turnId: z.string().max(200).nullable(),
+  /** The turn key an agent report used, so a recovered event without a turnId keeps its receipt. */
+  reportTurn: z.string().max(300).optional(),
   outcome: z.discriminatedUnion("kind", [
     z.object({ kind: z.literal("completed") }),
     z.object({ kind: z.literal("failed"), error: z.object({ message: z.string() }) }),
@@ -44,6 +47,7 @@ export type FinishedTurnInput = {
   };
   turnId: string | null;
   outcome: FinishedTurn["outcome"];
+  reportTurn?: string;
 };
 const NoticeFields = {
   id: z.string().regex(/^[a-f0-9]{64}$/),
@@ -75,8 +79,9 @@ async function turnReply(paseo: PaseoApi, agentId: string, turnId: string | null
 }
 
 /**
- * Opts in a project agent a bot chat just created: it and its workspace point back at that chat,
- * so reports continue after `paseo agent detach` and from continuation agents in that workspace.
+ * Opts in a project agent a bot chat just created: it points back at that chat, so reports continue
+ * after `paseo agent detach`. A worktree is marked too, for continuation agents started there later;
+ * a main checkout is shared with the user's own work, so only the agent is marked.
  */
 export async function markDelegatedAgent(
   host: BotsHost,
@@ -88,9 +93,18 @@ export async function markDelegatedAgent(
   if (!parent || !(await host.botIdForAgent(parent, paseo))) return;
   // A subagent in a bot's own workspace is ordinary bot work, not a project handoff.
   if (await host.botIdForAgent({ workspaceId: agent.workspaceId }, paseo)) return;
-  const marker = { [REPORT_TO_METADATA]: agent.parentAgentId };
+  const marker = { [REPORT_TO_METADATA]: { chatId: agent.parentAgentId, markedAt: new Date().toISOString() } };
   await paseo.agents.ref(agent.id).setMetadata(marker);
-  await paseo.workspaces.ref(agent.workspaceId).setMetadata(marker);
+  const workspace = await paseo.workspaces.ref(agent.workspaceId).refresh();
+  if (workspace && isWorktreeWorkspace(workspace)) await paseo.workspaces.ref(agent.workspaceId).setMetadata(marker);
+}
+
+/** Removes the workspace markers that point at an archived bot chat. */
+export async function clearReportMarkers(paseo: PaseoApi, chatId: string): Promise<void> {
+  const { entries } = await paseo.workspaces.list({ filter: { includeBackground: true } });
+  for (const workspace of entries) {
+    if (reportTo(workspace.metadata)?.chatId === chatId) await paseo.workspaces.ref(workspace.id).setMetadata({ [REPORT_TO_METADATA]: null });
+  }
 }
 
 /** One receipt id per ask_bot request, so each delegation notifies at most once. */
@@ -252,16 +266,27 @@ export class HandoffNotifications {
   }
 
   /** Reports every turn of an opted-in project agent, deduplicated per (agent, turn). */
-  private async captureAgentReport(event: FinishedTurnInput, paseo: PaseoApi, target: { archivedAt?: string | null; labels?: Record<string, string>; workspaceId?: string | null }, agentMetadata: Readonly<Record<string, unknown>> | undefined): Promise<void> {
+  private async captureAgentReport(event: FinishedTurnInput, paseo: PaseoApi, target: { archivedAt?: string | null; createdAt?: string; labels?: Record<string, string>; workspaceId?: string | null }, agentMetadata: Readonly<Record<string, unknown>> | undefined): Promise<void> {
     // While a subagent keeps its parent label, Paseo's own finish notice reaches the parent; never add a second one.
     if (target.archivedAt || isSubagentLabels(target.labels) || target.labels?.[REPORT_ON_FINISH_LABEL] === "false") return;
-    const workspaceId = event.agent.workspaceId ?? target.workspaceId;
-    // Only markers Bots wrote: the agent's own, else its workspace's for a continuation agent.
-    const requesterId = reportTo(agentMetadata) ?? (workspaceId ? reportTo((await paseo.workspaces.ref(workspaceId).refresh())?.metadata) : null);
-    if (!requesterId || requesterId === event.agent.id) return;
+    const workspaceId = event.agent.workspaceId ?? target.workspaceId ?? null;
+    let marker = reportTo(agentMetadata);
+    let markerOn: { setMetadata(patch: Record<string, null>): Promise<void> } = paseo.agents.ref(event.agent.id);
+    if (!marker && workspaceId) {
+      const candidate = reportTo((await paseo.workspaces.ref(workspaceId).refresh())?.metadata);
+      // A workspace marker covers only agents started after the delegation, never the user's earlier work.
+      if (candidate && target.createdAt && Date.parse(target.createdAt) > Date.parse(candidate.markedAt)) {
+        marker = candidate;
+        markerOn = paseo.workspaces.ref(workspaceId);
+      }
+    }
+    if (!marker || marker.chatId === event.agent.id) return;
+    const state = await this.reportTarget(marker.chatId, paseo);
+    if (state === "dead") { await markerOn.setMetadata({ [REPORT_TO_METADATA]: null }); return; }
     const { page, text } = await turnReply(paseo, event.agent.id, event.turnId);
     // Some providers end a failed turn without an id; the timeline position then names the turn.
-    const turn = event.turnId ?? `seq:${page?.entries.at(-1)?.seqEnd ?? "none"}`;
+    const turn = event.reportTurn ?? event.turnId ?? `seq:${page?.entries.at(-1)?.seqEnd ?? "none"}`;
+    event.reportTurn = turn; // kept by the capture-recovery record if delivery fails
     const id = createHash("sha256").update(JSON.stringify(["agent-report", event.agent.id, turn])).digest("hex");
     await this.exclusive(id, async () => {
       if (this.stopped) return;
@@ -269,7 +294,7 @@ export class HandoffNotifications {
       const previous = await this.read(id);
       if (previous) { await this.deliver(previous, paseo); return; }
       const notice: Notice = {
-        kind: "agent-report", id, targetId: event.agent.id, requesterId, createdAt: Date.now(), settled: false,
+        kind: "agent-report", id, targetId: event.agent.id, requesterId: marker.chatId, createdAt: Date.now(), settled: false,
         text: `${completionHeader("an agent in a workspace you handed work to")}\n\nAgent ${event.agent.id} ${outcomeText(event.outcome)}.${text ? `\n\n${text.slice(0, REPLY_MAX)}${text.length > REPLY_MAX ? "\n[Reply shortened.]" : ""}` : ""}\n\nUse Paseo's agent tools with this agent id to read more.`,
       };
       await this.write(notice);
@@ -277,18 +302,21 @@ export class HandoffNotifications {
     });
   }
 
+  /** Whether a report target is an active bot chat of an active bot; unavailable settings prove nothing. */
+  private async reportTarget(chatId: string, paseo: PaseoApi): Promise<"live" | "dead" | "unknown"> {
+    const [chat, values] = await Promise.all([paseo.agents.ref(chatId).refresh(), this.host.values()]);
+    if (!values) return "unknown";
+    const botId = chat && !chat.agent.archivedAt ? await this.host.botIdForAgent(chat.agent, paseo) : null;
+    return botId && values.bots.some((bot) => bot.id === botId && !bot.archived) ? "live" : "dead";
+  }
+
   private async deliver(notice: Notice, paseo: PaseoApi): Promise<void> {
     if (notice.settled || this.stopped) return;
-    const [requester, target, values] = await Promise.all([
-      paseo.agents.ref(notice.requesterId).refresh(), paseo.agents.ref(notice.targetId).refresh(), this.host.values(),
-    ]);
-    // Invalid/unavailable settings are not evidence that a bot was deleted.
-    if (!values) return;
-    const bots = values.bots;
     if ("kind" in notice) {
-      // Only an active bot chat of an active bot hears reports; queue never interrupts its turn.
-      const botId = requester && !requester.agent.archivedAt ? await this.host.botIdForAgent(requester.agent, paseo) : null;
-      if (botId && bots.some((bot) => bot.id === botId && !bot.archived) && target && !target.agent.archivedAt && !this.stopped) {
+      // Queue never interrupts the bot chat's turn.
+      const [state, target] = await Promise.all([this.reportTarget(notice.requesterId, paseo), paseo.agents.ref(notice.targetId).refresh()]);
+      if (state === "unknown") return;
+      if (state === "live" && target && !target.agent.archivedAt && !this.stopped) {
         await paseo.agents.ref(notice.requesterId).send(notice.text, {
           sourceAgentId: notice.targetId, messageId: `bots-agent-report-${notice.id}`, activeTurnBehavior: "queue",
         });
@@ -296,6 +324,12 @@ export class HandoffNotifications {
       await this.write({ ...notice, settled: true });
       return;
     }
+    const [requester, target, values] = await Promise.all([
+      paseo.agents.ref(notice.requesterId).refresh(), paseo.agents.ref(notice.targetId).refresh(), this.host.values(),
+    ]);
+    // Invalid/unavailable settings are not evidence that a bot was deleted.
+    if (!values) return;
+    const bots = values.bots;
     const permitted = bots.some((bot) => bot.id === notice.requesterBotId && !bot.archived)
       && bots.some((bot) => bot.id === notice.targetBotId && !bot.archived)
       && requester && !requester.agent.archivedAt && requester.agent.labels?.[BOT_LABEL] === notice.requesterBotId

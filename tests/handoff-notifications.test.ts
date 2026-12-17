@@ -2,7 +2,7 @@ import { mkdir, mkdtemp, readdir, readFile, rm, symlink, writeFile } from "node:
 import { homedir } from "node:os";
 import { join } from "node:path";
 import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
-import { HandoffNotifications, markDelegatedAgent } from "../server/handoff-notifications";
+import { HandoffNotifications, clearReportMarkers, markDelegatedAgent } from "../server/handoff-notifications";
 import { BOT_LABEL } from "../shared/bot";
 import { PARENT_AGENT_LABEL } from "../shared/chat";
 import { ASKED_BY_LABEL, ASKED_IN_LABEL, ASK_NOTIFY_LABEL, HANDOFF_REQUEST_METADATA, REPLY_MAX, REPORT_TO_METADATA } from "../shared/handoff";
@@ -16,17 +16,22 @@ beforeAll(async () => {
 });
 afterAll(async () => { await rm(temporary, { recursive: true, force: true }); });
 
+const MARKED_AT = "2026-01-01T00:00:00.000Z";
+const AFTER_MARK = "2026-01-01T00:00:01.000Z";
+const marker = (chatId: string) => ({ [REPORT_TO_METADATA]: { chatId, markedAt: MARKED_AT } });
+
 function fixture(directory: string) {
   const bots = [makeBot({ id: "lead", name: "Lead" }), makeBot({ id: "worker", name: "Worker" })];
   const host = fakeHost(bots);
-  const agents: Record<string, { labels: Record<string, string>; workspaceId?: string; archivedAt?: string; status?: string; pendingPermissions?: unknown[]; metadata?: Record<string, unknown> }> = {
+  const agents: Record<string, { labels: Record<string, string>; workspaceId?: string; createdAt?: string; archivedAt?: string; status?: string; pendingPermissions?: unknown[]; metadata?: Record<string, unknown> }> = {
     asking: { labels: { [BOT_LABEL]: "lead" } },
     working: { labels: { [BOT_LABEL]: "worker", [ASKED_BY_LABEL]: "lead", [ASKED_IN_LABEL]: "asking", [ASK_NOTIFY_LABEL]: "true" } },
     // A project agent the asking chat created and then detached.
-    project: { labels: {}, workspaceId: "app", metadata: { [REPORT_TO_METADATA]: "asking" } },
+    project: { labels: {}, workspaceId: "wt", createdAt: AFTER_MARK, metadata: marker("asking") },
   };
   const workspaces: Record<string, { id: string; projectRootPath: string; workspaceDirectory: string; metadata: Record<string, unknown> }> = {
-    app: { id: "app", projectRootPath: "/projects/app", workspaceDirectory: "/projects/app", metadata: { [REPORT_TO_METADATA]: "asking" } },
+    app: { id: "app", projectRootPath: "/projects/app", workspaceDirectory: "/projects/app", metadata: {} },
+    wt: { id: "wt", projectRootPath: "/projects/app", workspaceDirectory: "/projects/app/.paseo/worktrees/fix", metadata: marker("asking") },
     shared: { id: "shared", projectRootPath: "/projects/shared", workspaceDirectory: "/projects/shared", metadata: { reportToAgentId: "asking" } },
   };
   const send = vi.fn(async (_id: string, _text: string, _options: unknown) => {});
@@ -43,14 +48,14 @@ function fixture(directory: string) {
     refresh: () => refresh(id),
     setMetadata: (patch: Record<string, unknown>) => setMetadata(id, patch),
     send: (text: string, options: unknown) => send(id, text, options), timeline: { refetch: timeline },
-  }) }, workspaces: { ref: (id: string) => ({
+  }) }, workspaces: { list: async () => ({ entries: Object.values(workspaces) }), ref: (id: string) => ({
     refresh: async () => workspaces[id] ?? null,
     setMetadata: (patch: Record<string, unknown>) => setWorkspaceMetadata(id, patch),
   }) } } as never;
   host.attach(paseo);
   const notifications = new HandoffNotifications(host, directory);
   const event = { agent: { id: "working" }, turnId: "turn-1", outcome: { kind: "completed" as const } };
-  const report = { agent: { id: "project", workspaceId: "app" }, turnId: "turn-1", outcome: { kind: "completed" as const } };
+  const report = { agent: { id: "project", workspaceId: "wt" }, turnId: "turn-1", outcome: { kind: "completed" as const } };
   return { bots, host, agents, refresh, setMetadata, setWorkspaceMetadata, send, timeline, paseo, notifications, event, report };
 }
 
@@ -324,12 +329,14 @@ describe("delegation completion notifications", () => {
 });
 
 describe("delegated project agent reports", () => {
-  it("marks only agents a bot chat creates, on the agent and its workspace", async () => {
+  it("marks agents a bot chat creates, and their workspace only when it is a worktree", async () => {
     const f = fixture(join(temporary, "report-mark"));
-    await markDelegatedAgent(f.host, f.paseo, { id: "new", parentAgentId: "asking", workspaceId: "app" });
-    await markDelegatedAgent(f.host, f.paseo, { id: "nested", parentAgentId: "project", workspaceId: "app" });
-    expect(f.setMetadata.mock.calls).toEqual([["new", { [REPORT_TO_METADATA]: "asking" }]]);
-    expect(f.setWorkspaceMetadata.mock.calls).toEqual([["app", { [REPORT_TO_METADATA]: "asking" }]]);
+    await markDelegatedAgent(f.host, f.paseo, { id: "in-worktree", parentAgentId: "asking", workspaceId: "wt" });
+    await markDelegatedAgent(f.host, f.paseo, { id: "in-checkout", parentAgentId: "asking", workspaceId: "app" });
+    await markDelegatedAgent(f.host, f.paseo, { id: "nested", parentAgentId: "project", workspaceId: "wt" });
+    const written = { [REPORT_TO_METADATA]: { chatId: "asking", markedAt: expect.any(String) } };
+    expect(f.setMetadata.mock.calls).toEqual([["in-worktree", written], ["in-checkout", written]]);
+    expect(f.setWorkspaceMetadata.mock.calls).toEqual([["wt", written]]);
     await f.notifications.stop();
   });
 
@@ -354,15 +361,49 @@ describe("delegated project agent reports", () => {
     await f.notifications.stop();
   });
 
-  it("reports a continuation agent only in a workspace a bot marked", async () => {
+  it("reports a continuation agent only when it started in a marked worktree after the mark", async () => {
     const f = fixture(join(temporary, "report-continuation"));
-    f.agents.continued = { labels: {}, workspaceId: "app" };
-    f.agents.unrelated = { labels: {}, workspaceId: "shared" };
+    f.agents.earlier = { labels: {}, workspaceId: "wt", createdAt: "2025-12-31T23:59:59.000Z" };
+    f.agents.unrelated = { labels: {}, workspaceId: "shared", createdAt: AFTER_MARK };
+    f.agents.continued = { labels: {}, workspaceId: "wt", createdAt: AFTER_MARK };
+    await f.notifications.finished({ ...f.report, agent: { id: "earlier", workspaceId: "wt" } }, f.paseo);
     await f.notifications.finished({ ...f.report, agent: { id: "unrelated", workspaceId: "shared" } }, f.paseo);
     expect(f.send).not.toHaveBeenCalled();
-    await f.notifications.finished({ ...f.report, agent: { id: "continued", workspaceId: "app" } }, f.paseo);
+    await f.notifications.finished({ ...f.report, agent: { id: "continued", workspaceId: "wt" } }, f.paseo);
     expect(f.send).toHaveBeenCalledWith("asking", expect.stringContaining("Agent continued finished."), expect.objectContaining({ sourceAgentId: "continued" }));
     await f.notifications.stop();
+  });
+
+  it("clears the workspace markers of an archived bot chat", async () => {
+    const f = fixture(join(temporary, "report-archive"));
+    await clearReportMarkers(f.paseo, "asking");
+    expect(f.setWorkspaceMetadata.mock.calls).toEqual([["wt", { [REPORT_TO_METADATA]: null }]]);
+    await f.notifications.stop();
+  });
+
+  it("drops a dead marker before reading the turn or writing a receipt", async () => {
+    const directory = join(temporary, "report-dead");
+    const f = fixture(directory);
+    f.agents.asking!.archivedAt = "2026-01-02";
+    await f.notifications.finished(f.report, f.paseo);
+    expect(f.timeline).not.toHaveBeenCalled();
+    expect(await readdir(directory).catch(() => [])).toEqual([]);
+    expect(f.setMetadata).toHaveBeenCalledWith("project", { [REPORT_TO_METADATA]: null });
+    await f.notifications.stop();
+  });
+
+  it("replays a turn without an id under the receipt it first used", async () => {
+    const directory = join(temporary, "report-no-turn-id");
+    const f = fixture(directory);
+    f.send.mockRejectedValueOnce(new Error("Connection lost after accepting the message"));
+    await expect(f.notifications.finished({ ...f.report, turnId: null }, f.paseo)).rejects.toThrow("Connection lost");
+    await f.notifications.stop();
+    // The agent runs another turn before the recovery record replays.
+    f.timeline.mockResolvedValue({ entries: [{ seqEnd: 9, turnId: "turn-9", item: { type: "assistant_message", text: "Later." } }] });
+    const restarted = new HandoffNotifications(f.host, directory);
+    await restarted.retry();
+    expect(new Set(f.send.mock.calls.map(([, , options]) => (options as { messageId: string }).messageId)).size).toBe(1);
+    await restarted.stop();
   });
 
   it("delivers a pending report once after a restart", async () => {
@@ -384,7 +425,7 @@ describe("delegated project agent reports", () => {
     const f = fixture(join(temporary, `report-guard-${kind}`));
     if (kind === "archived") f.agents.asking!.archivedAt = "2026-01-01";
     if (kind === "non-bot") delete f.agents.asking!.labels[BOT_LABEL];
-    if (kind === "self") f.agents.project!.metadata = { [REPORT_TO_METADATA]: "project" };
+    if (kind === "self") f.agents.project!.metadata = marker("project");
     await f.notifications.finished(f.report, f.paseo);
     expect(f.send).not.toHaveBeenCalled();
     await f.notifications.stop();

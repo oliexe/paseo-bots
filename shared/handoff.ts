@@ -17,15 +17,18 @@ export type HandoffRequest = z.infer<typeof HandoffRequestSchema>;
 export const REPLY_MAX = 8_000;
 
 /**
- * The bot chat a project agent reports to, written by Bots alone into the metadata of an agent a
- * bot chat created and of that agent's workspace. Agent metadata survives `paseo agent detach`.
+ * The bot chat a project agent reports to. Bots writes it on an agent a bot chat created and, for a
+ * worktree, on that agent's workspace; agent metadata survives `paseo agent detach`. Any daemon client
+ * can also set it with `setMetadata`, so reports keep the boundary header and go only to a live bot
+ * chat of an active bot.
  */
 export const REPORT_TO_METADATA = "paseo-bots.report-to";
 /** An agent labeled `paseo-bots.report-on-finish=false` never reports. */
 export const REPORT_ON_FINISH_LABEL = "paseo-bots.report-on-finish";
-const ReportToSchema = z.string().min(1).max(200);
+export const ReportToSchema = z.object({ chatId: z.string().min(1).max(200), markedAt: z.string().datetime() });
+export type ReportTo = z.infer<typeof ReportToSchema>;
 
-export function reportTo(metadata: Readonly<Record<string, unknown>> | null | undefined): string | null {
+export function reportTo(metadata: Readonly<Record<string, unknown>> | null | undefined): ReportTo | null {
   const parsed = ReportToSchema.safeParse(metadata?.[REPORT_TO_METADATA]);
   return parsed.success ? parsed.data : null;
 }
