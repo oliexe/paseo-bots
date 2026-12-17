@@ -14,13 +14,13 @@ export interface ChatBucketInput {
   backgroundWork?: { count?: number | null; runningCount?: number | null } | null;
 }
 
-/** Matches Paseo's getAgentWaitingOn count across `waitingOn` and `backgroundWork`. */
+/**
+ * Paseo's getAgentWaitingOn: the daemon's `waitingOn`, else running background work, else all of it.
+ * A 0 is an answer, not a gap: `waitingOn: 0` means nothing is pending even if background work exists.
+ */
 export function agentWaitingOn(agent: Pick<ChatBucketInput, "waitingOn" | "backgroundWork"> | null | undefined): number {
-  const candidates = [agent?.waitingOn, agent?.backgroundWork?.runningCount, agent?.backgroundWork?.count];
-  for (const value of candidates) {
-    if (typeof value === "number" && Number.isFinite(value) && value > 0) return Math.floor(value);
-  }
-  return 0;
+  const count = agent?.waitingOn ?? agent?.backgroundWork?.runningCount ?? agent?.backgroundWork?.count ?? 0;
+  return Number.isFinite(count) && count > 0 ? Math.floor(count) : 0;
 }
 
 /** deriveAgentStateBucket: permission beats error beats running beats waiting; initializing is not running. */

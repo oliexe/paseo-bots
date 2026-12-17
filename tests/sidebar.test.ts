@@ -9,8 +9,11 @@ describe("agentWaitingOn", () => {
     expect(agentWaitingOn(null)).toBe(0);
     expect(agentWaitingOn({ waitingOn: 2 })).toBe(2);
     expect(agentWaitingOn({ waitingOn: 1.9 })).toBe(1);
-    expect(agentWaitingOn({ waitingOn: 0, backgroundWork: { runningCount: 3 } })).toBe(3);
-    expect(agentWaitingOn({ backgroundWork: { runningCount: 0, count: 2 } })).toBe(2);
+    expect(agentWaitingOn({ backgroundWork: { runningCount: 3, count: 5 } })).toBe(3);
+    expect(agentWaitingOn({ backgroundWork: { count: 2 } })).toBe(2);
+    // Like Paseo, a 0 is an answer: no fallthrough to the next field.
+    expect(agentWaitingOn({ waitingOn: 0, backgroundWork: { runningCount: 3 } })).toBe(0);
+    expect(agentWaitingOn({ backgroundWork: { runningCount: 0, count: 2 } })).toBe(0);
     expect(agentWaitingOn({ waitingOn: -1, backgroundWork: { runningCount: Number.NaN, count: 0 } })).toBe(0);
   });
 });
