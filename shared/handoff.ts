@@ -13,6 +13,22 @@ export const HandoffRequestSchema = z.object({
   requestId: z.string().min(1).max(200).optional(),
 });
 export type HandoffRequest = z.infer<typeof HandoffRequestSchema>;
+/** Longest answer ask_bot quotes back to the asking chat; completion reports use the same cap. */
+export const REPLY_MAX = 8_000;
+
+/**
+ * The bot chat a project agent reports to, written by Bots alone into the metadata of an agent a
+ * bot chat created and of that agent's workspace. Agent metadata survives `paseo agent detach`.
+ */
+export const REPORT_TO_METADATA = "paseo-bots.report-to";
+/** An agent labeled `paseo-bots.report-on-finish=false` never reports. */
+export const REPORT_ON_FINISH_LABEL = "paseo-bots.report-on-finish";
+const ReportToSchema = z.string().min(1).max(200);
+
+export function reportTo(metadata: Readonly<Record<string, unknown>> | null | undefined): string | null {
+  const parsed = ReportToSchema.safeParse(metadata?.[REPORT_TO_METADATA]);
+  return parsed.success ? parsed.data : null;
+}
 
 /** Serializes a handoff request into a plain JSON object suitable for agent metadata. */
 export function handoffRequestMetadata(request: HandoffRequest): Record<string, string | boolean> {
