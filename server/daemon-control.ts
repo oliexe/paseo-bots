@@ -4,6 +4,7 @@ import { join } from "node:path";
 import { promisify } from "node:util";
 import { createHostClient } from "@getpaseo/client/node";
 import type { ChatConfigPatch } from "../shared/rpc";
+import { commandLaunch } from "./command";
 
 const execute = promisify(execFile);
 
@@ -15,7 +16,13 @@ type DaemonClient = ReturnType<typeof createHostClient>;
  */
 export async function localDaemonListen(): Promise<string> {
   const home = process.env.PASEO_HOME || join(homedir(), ".paseo");
-  const { stdout } = await execute("paseo", ["daemon", "status", "--json", "--home", home], { timeout: 15_000, maxBuffer: 256 * 1024 });
+  const launch = commandLaunch("paseo", ["daemon", "status", "--json", "--home", home]);
+  const { stdout } = await execute(launch.file, launch.args, {
+    timeout: 15_000,
+    maxBuffer: 256 * 1024,
+    windowsHide: true,
+    windowsVerbatimArguments: launch.windowsVerbatimArguments,
+  });
   const status = JSON.parse(stdout) as { listen?: string; connectedDaemon?: string };
   if (!status.listen || status.connectedDaemon !== "reachable") throw new Error("The local Paseo daemon is not reachable.");
   return status.listen;
