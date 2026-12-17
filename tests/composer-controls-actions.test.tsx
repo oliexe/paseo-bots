@@ -226,4 +226,93 @@ describe("Composer plugin action shortcuts path", () => {
     });
     expect(state.scopeCalls.at(-1)).toEqual({ name: COMPOSER_ACTION_SCOPE, active: false });
   });
+
+  it("renders Agent steps inside AgentControls on desktop/compact, omits repeated icons, and stays editable when read-only", async () => {
+    const onStepsLevelChange = vi.fn();
+    const remoteHost = {
+      key: "remote-host",
+      id: "remote-host",
+      label: "Remote",
+      isLocal: false,
+      online: true,
+      api: { agents: { ref: () => ({ send: vi.fn(), commands: async () => ({ commands: [], error: null }) }) } },
+    } as unknown as BotHost;
+    const bot = makeBot({ provider: "anthropic" });
+    const closedAgent = {
+      id: "closed-agent",
+      provider: "anthropic",
+      model: "claude-sonnet-4-6",
+      thinkingOptionId: "low",
+      currentModeId: "auto",
+      pendingPermissions: [],
+      lastUsage: null,
+      status: "archived",
+      archivedAt: "2026-12-16T00:00:00Z",
+    } as never;
+    const colors = {
+      surface0: "#000",
+      surface1: "#111",
+      surface2: "#222",
+      foreground: "#fff",
+      foregroundMuted: "#aaa",
+      border: "#333",
+      accent: "#0af",
+      accentForeground: "#000",
+    } as never;
+
+    await act(async () => {
+      root = create(
+        <Composer
+          colors={colors}
+          bot={bot}
+          host={remoteHost}
+          agentId="closed-agent"
+          agent={closedAgent}
+          providerEntry={providerEntry}
+          stepsLevel="simple"
+          onStepsLevelChange={onStepsLevelChange}
+          running={false}
+          layout={{ compact: false, platform: "web" }}
+          keyboardOpen={false}
+          onStart={vi.fn(async () => {})}
+        />,
+      );
+      await Promise.resolve();
+    });
+
+    // Even when live model/mode patching is disabled (remote + archived), Agent steps stays clickable.
+    const stepsButton = root!.root.findByProps({ accessibilityLabel: "Agent steps: Simple" });
+    expect(stepsButton.props.disabled).toBe(false);
+    await act(async () => {
+      stepsButton.props.onPress();
+      await Promise.resolve();
+    });
+    expect(state.menuSpec?.title).toBe("Agent steps");
+    expect(state.menuSpec?.entries.map((entry) => entry.label)).toEqual(["Simple", "Standard", "Detailed"]);
+    expect(state.menuSpec?.entries.every((entry) => !("icon" in entry) || !(entry as { icon?: unknown }).icon)).toBe(true);
+    expect(state.menuSpec?.entries[0]?.selected).toBe(true);
+    state.menuSpec?.entries[2]?.onSelect();
+    expect(onStepsLevelChange).toHaveBeenCalledWith("detailed");
+
+    // Compact layout renders the visible dot level marker for native/narrow screens without tooltips.
+    await act(async () => {
+      root!.update(
+        <Composer
+          colors={colors}
+          bot={bot}
+          host={remoteHost}
+          agentId="closed-agent"
+          agent={closedAgent}
+          providerEntry={providerEntry}
+          stepsLevel="detailed"
+          onStepsLevelChange={onStepsLevelChange}
+          running={false}
+          layout={{ compact: true, platform: "ios" }}
+          keyboardOpen={false}
+          onStart={vi.fn(async () => {})}
+        />,
+      );
+    });
+    expect(root!.root.findByProps({ testID: "agent-steps-dots-3" })).toBeTruthy();
+  });
 });

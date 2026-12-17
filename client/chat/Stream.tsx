@@ -26,7 +26,7 @@ import { ui } from "../typography";
 import type { ChatState } from "../useChat";
 import { PermissionCard } from "./Permission";
 import { FindBar } from "./FindBar";
-import { buildRows, chatKeyboardDismissMode, findRows, groupToolRows, layoutStream, retainLayout, type StreamEntry, type StreamLayout, type StreamLayoutItem, type StreamRow } from "./stream/model";
+import { applyAgentStepsLevel, buildRows, chatKeyboardDismissMode, DEFAULT_AGENT_STEPS_LEVEL, findRows, layoutStream, retainLayout, type AgentStepsLevel, type StreamEntry, type StreamLayout, type StreamLayoutItem, type StreamRow } from "./stream/model";
 import { CompletedTurnFooter, RowContent, RowFrame, WaitingIndicator, WorkingIndicator, type RowContext } from "./stream/rows";
 import { SecondaryButton } from "./stream/ui";
 import { useSendBehavior } from "./composer/storage";
@@ -91,6 +91,8 @@ export interface ChatStreamProps {
   bookmarkedRows?: ReadonlySet<string>;
   revealBookmark?: MessageBookmark | null;
   onRevealComplete?(): void;
+  /** How much of each turn's thoughts and tool calls to display. Defaults to `"standard"`. */
+  stepsLevel?: AgentStepsLevel;
 }
 
 /** Whether a turn is running, as the stream shows it. */
@@ -98,7 +100,7 @@ function isTurnRunning(chat: ChatState): boolean {
   return chat.agent?.status === "running" || chat.agent?.status === "initializing";
 }
 
-export function ChatStream({ colors, theme, chat, api, agentId, compact, platform, typeVersion, playAudio, onOpenChat, onOpenBotChat, onOpenInPaseo, botId, voice, findOpen = false, onCloseFind, onUseDraft, onQuote, onBookmark, bookmarkedRows, revealBookmark, onRevealComplete }: ChatStreamProps) {
+export function ChatStream({ colors, theme, chat, api, agentId, compact, platform, typeVersion, playAudio, onOpenChat, onOpenBotChat, onOpenInPaseo, botId, voice, findOpen = false, onCloseFind, onUseDraft, onQuote, onBookmark, bookmarkedRows, revealBookmark, onRevealComplete, stepsLevel = DEFAULT_AGENT_STEPS_LEVEL }: ChatStreamProps) {
   const t = useStrings(chatStrings);
   const toast = useToast();
   const sendBehavior = useSendBehavior();
@@ -114,10 +116,10 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
   useEffect(() => () => { if (scrollRetry.current.timer) clearTimeout(scrollRetry.current.timer); }, []);
   const previousLayout = useRef<StreamLayout | null>(null);
   const layout = useMemo(() => {
-    const next = retainLayout(previousLayout.current, layoutStream(groupToolRows(buildRows(chat.entries as unknown as StreamEntry[], running)), running));
+    const next = retainLayout(previousLayout.current, layoutStream(applyAgentStepsLevel(buildRows(chat.entries as unknown as StreamEntry[], running), stepsLevel), running));
     previousLayout.current = next;
     return next;
-  }, [chat.entries, running]);
+  }, [chat.entries, running, stepsLevel]);
   const data = useMemo(() => (inverted ? [...layout.items].reverse() : layout.items), [layout.items, inverted]);
   const permissions = chat.agent?.pendingPermissions ?? [];
   const cwd = chat.agent?.cwd;

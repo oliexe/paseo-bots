@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { buildRows, chatKeyboardDismissMode, deriveTurnTiming, findRows, gapBetween, layoutStream, mergeEntries, retainLayout, type StreamEntry, type StreamRow } from "../client/chat/stream/model";
+import { applyAgentStepsLevel, buildRows, chatKeyboardDismissMode, deriveTurnTiming, findRows, gapBetween, layoutStream, mergeEntries, parseAgentStepsLevel, retainLayout, type StreamEntry, type StreamRow } from "../client/chat/stream/model";
 import {
   areQuestionsAnswered,
   buildQuestionFormAnswers,
@@ -426,5 +426,59 @@ describe("chat keyboard dismissal", () => {
   it("preserves native keyboard gestures", () => {
     expect(chatKeyboardDismissMode("ios")).toBe("interactive");
     expect(chatKeyboardDismissMode("android")).toBe("on-drag");
+  });
+});
+
+describe("agent steps detail levels", () => {
+  it("parses levels with standard as default", () => {
+    expect(parseAgentStepsLevel(null)).toBe("standard");
+    expect(parseAgentStepsLevel("bogus")).toBe("standard");
+    expect(parseAgentStepsLevel("simple")).toBe("simple");
+    expect(parseAgentStepsLevel("detailed")).toBe("detailed");
+  });
+
+  it("filters and groups rows appropriately for detailed, standard, and simple levels", () => {
+    const entries: StreamEntry[] = [
+      user("Inspect repo"),
+      entry({ type: "reasoning", text: "Thinking through the files" }),
+      tool("Read", { type: "read", filePath: "/a.ts" }),
+      tool("Grep", { type: "search", query: "foo" }),
+      tool("Edit", { type: "edit", filePath: "/a.ts" }),
+      tool("TodoWrite", { type: "unknown", input: { todos: [{ content: "patch", status: "pending" }] }, output: null }),
+      entry({ type: "tool_call", callId: "call-running", name: "Bash", status: "running", error: null, detail: { type: "shell", command: "npm test" } }),
+      entry({ type: "tool_call", callId: "call-failed", name: "Bash", status: "failed", error: { content: "exit 1" }, detail: { type: "shell", command: "npm run lint" } }),
+      tool("mcp__bots__propose_skill", { type: "unknown", input: {}, output: "Proposal p-0123456789: ready" }),
+      tool("mcp__bots__show_card", { type: "unknown", input: {}, output: { cardId: "i-0123456789abcdef01234567", status: "pending" } }),
+      entry({ type: "notification", level: "warning", message: "Watch out" }),
+      assistant("All done."),
+    ];
+    const rows = buildRows(entries, true);
+
+    // detailed: keeps thoughts and all tool rows ungrouped
+    const detailed = applyAgentStepsLevel(rows, "detailed");
+    expect(detailed.some((row) => row.kind === "tool-group")).toBe(false);
+    expect(detailed.filter((row) => row.kind === "thought")).toHaveLength(1);
+    expect(detailed.filter((row) => row.kind === "tool")).toHaveLength(7);
+
+    // standard: folds the 3 completed background tools into a tool-group while keeping running, error, proposal, and un-restored card fallbacks
+    const standard = applyAgentStepsLevel(rows, "standard");
+    expect(standard.filter((row) => row.kind === "tool-group")).toHaveLength(1);
+    expect(standard.filter((row) => row.kind === "thought")).toHaveLength(1);
+    expect(standard.filter((row) => row.kind === "tool").map((row) => row.name)).toEqual([
+      "Bash",
+      "Bash",
+      "mcp__bots__propose_skill",
+      "mcp__bots__show_card",
+    ]);
+
+    // simple: drops thoughts, todo, and both running and completed background tools while preserving failures, proposals, un-restored card fallbacks, notifications, and replies
+    const simple = applyAgentStepsLevel(rows, "simple");
+    expect(simple.map((row) => row.kind)).toEqual(["user", "tool", "tool", "tool", "notification", "assistant"]);
+    expect(simple.filter((row) => row.kind === "tool").map((row) => row.name)).toEqual([
+      "Bash",
+      "Bash",
+      "mcp__bots__propose_skill",
+      "mcp__bots__show_card",
+    ].slice(1));
   });
 });
