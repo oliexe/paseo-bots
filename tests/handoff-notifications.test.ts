@@ -46,11 +46,12 @@ function fixture(directory: string) {
   });
   const setWorkspaceMetadata = vi.fn(async (_id: string, _patch: Record<string, unknown>) => {});
   const workspaceRefresh = vi.fn(async (id: string) => workspaces[id] ?? null);
+  const listWorkspaces = vi.fn(async (_options?: unknown) => ({ entries: Object.values(workspaces), pageInfo: { hasMore: false } as { hasMore: boolean; nextCursor?: string | null } }));
   const paseo = { agents: { ref: (id: string) => ({
     refresh: () => refresh(id),
     setMetadata: (patch: Record<string, unknown>) => setMetadata(id, patch),
     send: (text: string, options: unknown) => send(id, text, options), timeline: { refetch: timeline },
-  }) }, workspaces: { list: async () => ({ entries: Object.values(workspaces) }), ref: (id: string) => ({
+  }) }, workspaces: { list: listWorkspaces, ref: (id: string) => ({
     refresh: () => workspaceRefresh(id),
     setMetadata: (patch: Record<string, unknown>) => setWorkspaceMetadata(id, patch),
   }) } } as never;
@@ -58,7 +59,7 @@ function fixture(directory: string) {
   const notifications = new HandoffNotifications(host, directory);
   const event = { agent: { id: "working" }, turnId: "turn-1", outcome: { kind: "completed" as const } };
   const report = { agent: { id: "project", workspaceId: "wt" }, turnId: "turn-1", outcome: { kind: "completed" as const } };
-  return { bots, host, agents, refresh, setMetadata, setWorkspaceMetadata, workspaces, workspaceRefresh, send, timeline, paseo, notifications, event, report };
+  return { bots, host, agents, refresh, setMetadata, setWorkspaceMetadata, workspaces, workspaceRefresh, listWorkspaces, send, timeline, paseo, notifications, event, report };
 }
 
 describe("delegation completion notifications", () => {
@@ -406,11 +407,32 @@ describe("delegated project agent reports", () => {
     expect(files.some((name) => name.startsWith("capture-"))).toBe(true);
     expect(files.some((name) => /^[a-f0-9]{64}\.json$/.test(name))).toBe(false);
     await offline.notifications.stop();
+
+    // An unlabeled reporting chat in a bot workspace whose lookup fails: unknown, not an ordinary agent.
+    const source = fixture(join(temporary, "report-unknown-source"));
+    source.agents.botreport = { labels: {}, workspaceId: "botws", metadata: marker("asking") };
+    const sourceReal = source.workspaceRefresh.getMockImplementation()!;
+    source.workspaceRefresh.mockImplementation(async (id: string) => {
+      if (id === "botws") throw new Error("workspace offline");
+      return sourceReal(id);
+    });
+    await expect(source.notifications.finished({ ...source.report, agent: { id: "botreport", workspaceId: "botws" } }, source.paseo)).rejects.toThrow("workspace offline");
+    expect(source.timeline).not.toHaveBeenCalled();
+    expect(source.send).not.toHaveBeenCalled();
+    expect(source.setMetadata).not.toHaveBeenCalled();
+    files = await readdir(join(temporary, "report-unknown-source"));
+    expect(files.some((name) => name.startsWith("capture-"))).toBe(true);
+    expect(files.some((name) => /^[a-f0-9]{64}\.json$/.test(name))).toBe(false);
+    await source.notifications.stop();
   });
 
   it("clears the workspace markers of an archived bot chat", async () => {
     const f = fixture(join(temporary, "report-archive"));
+    f.listWorkspaces
+      .mockResolvedValueOnce({ entries: [f.workspaces.app!], pageInfo: { hasMore: true, nextCursor: "next" } })
+      .mockResolvedValueOnce({ entries: [f.workspaces.wt!], pageInfo: { hasMore: false } });
     await clearReportMarkers(f.paseo, "asking");
+    expect(f.listWorkspaces).toHaveBeenNthCalledWith(2, expect.objectContaining({ page: { limit: expect.any(Number), cursor: "next" } }));
     expect(f.setWorkspaceMetadata.mock.calls).toEqual([["wt", { [REPORT_TO_METADATA]: null }]]);
     await f.notifications.stop();
   });

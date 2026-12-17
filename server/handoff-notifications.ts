@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 import { mkdir, readdir, rm } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
-import { BOT_LABEL } from "../shared/bot";
+import { BOT_LABEL, type BotSettingsValues } from "../shared/bot";
 import { isBotWorkspace, isNotBotChat, isSubagentLabels, isWorktreeWorkspace } from "../shared/chat";
 import {
   ASKED_BY_LABEL,
@@ -101,9 +101,16 @@ export async function markDelegatedAgent(
 
 /** Removes the workspace markers that point at an archived bot chat. */
 export async function clearReportMarkers(paseo: PaseoApi, chatId: string): Promise<void> {
-  const { entries } = await paseo.workspaces.list({ filter: { includeBackground: true } });
-  for (const workspace of entries) {
-    if (reportTo(workspace.metadata)?.chatId === chatId) await paseo.workspaces.ref(workspace.id).setMetadata({ [REPORT_TO_METADATA]: null });
+  let cursor: string | undefined;
+  for (;;) {
+    const { entries, pageInfo } = await paseo.workspaces.list({ filter: { includeBackground: true }, ...(cursor ? { page: { limit: 200, cursor } } : {}) });
+    for (const workspace of entries) {
+      if (reportTo(workspace.metadata)?.chatId === chatId) await paseo.workspaces.ref(workspace.id).setMetadata({ [REPORT_TO_METADATA]: null });
+    }
+    // An archived chat's markers can sit on any page, so every page must be cleared.
+    if (!pageInfo?.hasMore) return;
+    if (!pageInfo.nextCursor || pageInfo.nextCursor === cursor) throw new Error("Paseo could not advance the workspace list.");
+    cursor = pageInfo.nextCursor;
   }
 }
 
@@ -283,7 +290,9 @@ export class HandoffNotifications {
     }
     if (!marker || marker.chatId === event.agent.id) return;
     // A bot chat never reports, so markers other clients write on it cannot loop two bot chats.
-    if (await this.host.botIdForAgent(target, paseo)) return;
+    const values = await this.host.values();
+    if (!values) throw new Error("Bots settings are unavailable; the completion report will be retried.");
+    if (await this.botOf(target, values.bots, paseo)) return;
     const state = await this.reportTarget(marker.chatId, paseo);
     if (state === "dead") { await markerOn.setMetadata({ [REPORT_TO_METADATA]: null }); return; }
     if (state === "unknown") throw new Error("Bots settings are unavailable; the completion report will be retried.");
@@ -313,12 +322,21 @@ export class HandoffNotifications {
     if (!chat || chat.id !== chatId || chat.archivedAt) return "dead";
     const values = await this.host.values();
     if (!values) return "unknown";
-    let botId: string | null = chat.labels?.[BOT_LABEL] ?? null;
-    if (!botId && chat.workspaceId && !chat.internal && !isNotBotChat(chat.labels)) {
-      const workspace = await paseo.workspaces.ref(chat.workspaceId).refresh(); // a failure throws and is retried
-      botId = workspace ? values.bots.find((bot) => isBotWorkspace(workspace, bot))?.id ?? null : null;
-    }
+    const botId = await this.botOf(chat, values.bots, paseo);
     return botId && values.bots.some((bot) => bot.id === botId && !bot.archived) ? "live" : "dead";
+  }
+
+  /** Unlike host.botIdForAgent, a failed workspace lookup throws so the turn is retried, never read as an ordinary agent. */
+  private async botOf(
+    agent: { internal?: boolean; labels?: Record<string, string>; workspaceId?: string | null },
+    bots: BotSettingsValues["bots"],
+    paseo: PaseoApi,
+  ): Promise<string | null> {
+    const labeled = agent.labels?.[BOT_LABEL];
+    if (labeled) return labeled;
+    if (agent.internal || isNotBotChat(agent.labels) || !agent.workspaceId) return null;
+    const workspace = await paseo.workspaces.ref(agent.workspaceId).refresh(); // a failure throws and is retried
+    return workspace ? bots.find((bot) => isBotWorkspace(workspace, bot))?.id ?? null : null;
   }
 
   private async deliver(notice: Notice, paseo: PaseoApi): Promise<void> {
