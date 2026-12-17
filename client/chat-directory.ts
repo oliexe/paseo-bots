@@ -1,8 +1,8 @@
 import { BOT_LABEL } from "../shared/bot";
-import { isBotWorkspace, isNotBotChat, type BotWorkspaceIdentity } from "../shared/chat";
+import { HELPER_LABEL, isBotWorkspace, isNotBotChat, PARENT_AGENT_LABEL, type BotWorkspaceIdentity } from "../shared/chat";
 import type { PaseoAgent, PaseoApi } from "./paseo";
 import { observeChatActivity } from "./chat-activity";
-import { orderChats } from "../shared/sidebar";
+import { bucketRank, chatBucket, orderChats } from "../shared/sidebar";
 
 export type BotChat = PaseoAgent & { activityAt: string };
 
@@ -93,4 +93,39 @@ export async function listBotChats(
 
   return orderChats([...agents.values()].filter((agent) => !agent.archivedAt)
     .map((agent) => ({ ...agent, activityAt: observeChatActivity(host, agent) })), "activity");
+}
+
+function timestampValue(value: string | null | undefined): number {
+  const parsed = value ? Date.parse(value) : NaN;
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+/** Order delegated subagents by urgency first, then newest activity. */
+export function sortSubagents(agents: readonly PaseoAgent[]): PaseoAgent[] {
+  return [...agents].sort((a, b) => {
+    const byBucket = bucketRank(chatBucket(a)) - bucketRank(chatBucket(b));
+    if (byBucket !== 0) return byBucket;
+    const byUpdated = timestampValue(b.updatedAt) - timestampValue(a.updatedAt);
+    if (byUpdated !== 0) return byUpdated;
+    const byCreated = timestampValue(b.createdAt) - timestampValue(a.createdAt);
+    if (byCreated !== 0) return byCreated;
+    return a.id.localeCompare(b.id);
+  });
+}
+
+/** Child subagents spawned by a bot chat, including background ones hidden from Paseo's lists. */
+export async function listChatSubagents(
+  api: PaseoApi,
+  parentAgentId: string,
+  signal?: AbortSignal,
+): Promise<PaseoAgent[]> {
+  const agents = new Map<string, PaseoAgent>();
+  await collectAgentPages(
+    api,
+    { labels: { [PARENT_AGENT_LABEL]: parentAgentId }, includeBackground: true },
+    signal,
+    agents,
+    (agent) => agent.id !== parentAgentId && !agent.internal && !agent.labels?.[HELPER_LABEL],
+  );
+  return sortSubagents([...agents.values()].filter((agent) => !agent.archivedAt));
 }

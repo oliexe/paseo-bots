@@ -10,12 +10,13 @@ import { Avatar } from "./Avatar";
 import { Composer } from "./chat/Composer";
 import { DriftNotice, type ChatDriftNotice } from "./chat/DriftNotice";
 import { ChatStream } from "./chat/Stream";
+import { SubagentsTrack } from "./chat/SubagentsTrack";
 import { BookmarksSheet, useMessageBookmarks } from "./chat/Bookmarks";
 import { pendingBookmarkReveal, requestBookmarkReveal, takeBookmarkReveal } from "./chat/bookmark-reveal";
 import { insertDraftText, useDraftStore } from "./chat/composer/drafts";
 import type { ChatConfigPatch, ChatControlOverride, ProviderCatalogEntry } from "./chat/composer/controls-logic";
 import { composerDraftKey, type ClientSlashCommandKind } from "./chat/composer/logic";
-import type { BotHost } from "./data";
+import { useChatSubagents, type BotHost } from "./data";
 import { errorText, nativeTokens } from "./native";
 import { ui } from "./typography";
 import { measureAnchor } from "./ui/Menu";
@@ -67,6 +68,8 @@ export interface ChatPaneProps {
   drift?: ChatDriftNotice | null;
   /** Opens a new chat draft for this bot. */
   onNewChat?(): void;
+  /** Opens a specific agent (such as a delegated subagent) in Paseo's chat view. */
+  onOpenAgentInPaseo?(agentId: string): void;
 }
 
 
@@ -79,8 +82,9 @@ export interface OutgoingMessage {
   attachments: ReturnType<typeof toWire>["attachments"];
 }
 
-export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, providerEntry, draftOverride, onDraftOverride, onConfigureChat, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat }: ChatPaneProps) {
+export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, providerEntry, draftOverride, onDraftOverride, onConfigureChat, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat, onOpenAgentInPaseo }: ChatPaneProps) {
   const t = useStrings(surfaceStrings);
+  const subagents = useChatSubagents(host, chatId);
   const running = chat.agent?.status === "running" || chat.agent?.status === "initializing";
   const empty = chat.entries.length === 0 && !chat.loading && !chat.error && (chat.agent?.pendingPermissions.length ?? 0) === 0;
   const title = chatId ? displayTitle(chat.agent?.title) : t("chat.newChat");
@@ -139,6 +143,16 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
           revealBookmark={revealBookmark} onRevealComplete={() => setRevealBookmark(null)}
           {...(host.isLocal ? { botId: bot.id } : {})} />
       )}
+      {chatId !== null ? (
+        <SubagentsTrack
+          colors={colors}
+          host={host}
+          chatId={chatId}
+          subagents={subagents.data ?? []}
+          compact={layout.compact}
+          onOpenAgentInPaseo={onOpenAgentInPaseo}
+        />
+      ) : null}
       {drift && chatId ? <DriftNotice key={`${chatId}:${drift.provider}:${drift.setup}`} colors={colors} drift={drift} onNewChat={onNewChat} /> : null}
       <Composer
         colors={colors}
