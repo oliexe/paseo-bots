@@ -1,6 +1,7 @@
 import { BOT_LABEL } from "../shared/bot";
 import { HELPER_LABEL, isBotWorkspace, isNotBotChat, PARENT_AGENT_LABEL, type BotWorkspaceIdentity } from "../shared/chat";
 import type { PaseoAgent, PaseoApi } from "./paseo";
+import { isChatArchiving } from "./chat-archive";
 import { observeChatActivity } from "./chat-activity";
 import { bucketRank, chatBucket, orderChats } from "../shared/sidebar";
 
@@ -91,8 +92,12 @@ export async function listBotChats(
     );
   }
 
-  return orderChats([...agents.values()].filter((agent) => !agent.archivedAt)
-    .map((agent) => ({ ...agent, activityAt: observeChatActivity(host, agent) })), "activity");
+  return orderChats(
+    [...agents.values()]
+      .filter((agent) => !agent.archivedAt && !isChatArchiving(host, agent.id))
+      .map((agent) => ({ ...agent, activityAt: observeChatActivity(host, agent) })),
+    "activity",
+  );
 }
 
 function timestampValue(value: string | null | undefined): number {

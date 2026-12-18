@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { BOT_SCREENS, chatScreen, chatSelectionKey, libraryScreen, libraryTarget, rememberStartedChat, startedChat, claimAutomaticChat, retryAutomaticChat, resolveBotScreen, parentScreen, teamMapScreen, pinnedBotScreen } from "../client/screen-navigation";
+import { BOT_SCREENS, chatScreen, chatSelectionKey, libraryScreen, libraryTarget, rememberStartedChat, forgetStartedChat, startedChat, claimAutomaticChat, retryAutomaticChat, resolveBotScreen, parentScreen, teamMapScreen, pinnedBotScreen } from "../client/screen-navigation";
 import type { LibraryTarget } from "../client/navigation";
 
 describe("mobile screen navigation", () => {
@@ -105,6 +105,18 @@ describe("mobile screen navigation", () => {
     expect(startedChat("host-a", "draft-2")).toBeNull();
     rememberStartedChat("host-a", undefined, "unrelated");
     expect(startedChat("host-a", undefined)).toBeNull();
+  });
+
+  it("forgets archived chats from started-draft tracking without clearing unrelated drafts", () => {
+    rememberStartedChat("host-a", "draft-old", "chat-archived");
+    rememberStartedChat("host-a", "draft-keep", "chat-live");
+    rememberStartedChat("host-b", "draft-other", "chat-archived");
+
+    forgetStartedChat("host-a", "chat-archived");
+
+    expect(startedChat("host-a", "draft-old")).toBeNull();
+    expect(startedChat("host-a", "draft-keep")).toBe("chat-live");
+    expect(startedChat("host-b", "draft-other")).toBe("chat-archived");
   });
 });
 

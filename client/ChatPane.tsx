@@ -59,7 +59,7 @@ export interface ChatPaneProps {
   /** Updates model, thinking level or approval mode on a live local bot chat. */
   onConfigureChat?(patch: ChatConfigPatch): Promise<void>;
   /** Executes a built-in Paseo client slash command (e.g. /clear, /exit). */
-  onClientCommand?(kind: ClientSlashCommandKind): Promise<void>;
+  onClientCommand?(kind: ClientSlashCommandKind): void | Promise<void>;
   /** Shows another chat of this bot (a routine run's own chat). */
   onOpenChat(chatId: string): void;
   onOpenBotChat?(botId: string, chatId: string): void;

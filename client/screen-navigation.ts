@@ -106,3 +106,10 @@ export function rememberStartedChat(hostId: string, draftId: string | undefined,
   startedChats.set(`${hostId}:${draftId}`, chatId);
   if (startedChats.size > 100) startedChats.delete(startedChats.keys().next().value!);
 }
+
+export function forgetStartedChat(hostId: string, chatId: string): void {
+  const prefix = `${hostId}:`;
+  for (const [key, id] of startedChats) {
+    if (key.startsWith(prefix) && id === chatId) startedChats.delete(key);
+  }
+}

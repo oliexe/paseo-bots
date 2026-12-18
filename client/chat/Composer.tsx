@@ -107,7 +107,7 @@ interface ComposerProps {
   stepsLevel?: AgentStepsLevel;
   onStepsLevelChange?(level: AgentStepsLevel): void;
   onStart(message: OutgoingMessage): Promise<void>;
-  onClientCommand?(kind: ClientSlashCommandKind): Promise<void>;
+  onClientCommand?(kind: ClientSlashCommandKind): void | Promise<void>;
 }
 
 /** One composer per chat, so each chat keeps its own draft, height and queue. */
@@ -449,14 +449,19 @@ function ChatComposer({
     setSendError(null);
     setQueuePaused(draftKey, true);
     setDrain("stopped");
-    setProcessing(true);
+    let pending = false;
     try {
-      await onClientCommand(command.clientKind);
+      const result = onClientCommand(command.clientKind);
+      if (result && typeof (result as Promise<void>).then === "function") {
+        pending = true;
+        setProcessing(true);
+        await result;
+      }
     } catch (error) {
       if (mounted.current && surfaceIsVisible(outerRef.current)) setSendError(errorMessage(error));
       else toast.error(errorMessage(error));
     } finally {
-      if (mounted.current) setProcessing(false);
+      if (pending && mounted.current) setProcessing(false);
     }
   };
 

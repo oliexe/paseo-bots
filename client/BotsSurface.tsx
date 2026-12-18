@@ -20,11 +20,12 @@ import { AutoRenameDialog, botMenuEntries, chatMenuEntries, ExportDialog, NewBot
 import { BotSidebar, type ChatMenuContext, type MenuSource, type Selection } from "./BotSidebar";
 import { ChatPane, type ChatDriftNotice, type OutgoingMessage } from "./ChatPane";
 import { playAudioDataUrl } from "./plugin-client";
-import { useBotHost, useChatInvalidation, useHostResolver, useProviders, type LocalHost } from "./data";
+import { useBotHost, useChatInvalidation, useHostResolver, useProviders, type BotHost, type LocalHost } from "./data";
+import { archiveBotChat } from "./chat-archive";
 import { takeIntent } from "./intent";
 import { LibraryView } from "./library/LibraryView";
 import { LibraryNavigation, type LibraryTarget } from "./navigation";
-import { chatScreen, chatSelectionKey, libraryScreen as libraryRoute, libraryTarget, startedChat, rememberStartedChat, claimAutomaticChat, retryAutomaticChat, parentScreen, teamMapScreen, hasNavigated, type BotScreen } from "./screen-navigation";
+import { chatScreen, chatSelectionKey, libraryScreen as libraryRoute, libraryTarget, startedChat, rememberStartedChat, forgetStartedChat, claimAutomaticChat, retryAutomaticChat, parentScreen, teamMapScreen, hasNavigated, type BotScreen } from "./screen-navigation";
 import { Splash } from "./Splash";
 import { useStrings } from "./i18n";
 import { surfaceStrings } from "./i18n/surface";
@@ -527,6 +528,71 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       ],
     });
 
+  const archiveChat = (
+    bot: Bot,
+    botHost: BotHost,
+    chatId: string,
+    mode: ClientSlashCommandKind,
+    originSelectionKey: string | null,
+  ) => {
+    if (!botHost.api) {
+      if (originSelectionKey !== null) throw new Error(t("surface.offline", { host: botHost.label }));
+      toast.error(t("surface.hostNotConnected"));
+      return;
+    }
+    const activeSelection = selectionRef.current;
+    const shouldTransition =
+      originSelectionKey !== null
+        ? activeSelection === originSelectionKey
+        : selection?.chatId === chatId && activeSelection === selectionKey;
+    archiveBotChat({
+      api: botHost.api,
+      hostKey: botHost.key,
+      botId: bot.id,
+      chatId,
+      queryClient,
+      unpin: () => {
+        const pins = currentUi().pinnedChats;
+        const pinIndex = pins.findIndex((pin) => pin.botId === bot.id && pin.chatId === chatId);
+        if (pinIndex < 0) return null;
+        updateUi((current) => ({
+          ...current,
+          pinnedChats: current.pinnedChats.filter((pin) => !(pin.botId === bot.id && pin.chatId === chatId)),
+        }));
+        return () => {
+          updateUi((current) => {
+            if (current.pinnedChats.some((pin) => pin.botId === bot.id && pin.chatId === chatId)) return current;
+            const next = [...current.pinnedChats];
+            next.splice(Math.min(pinIndex, next.length), 0, { botId: bot.id, chatId });
+            return { ...current, pinnedChats: next };
+          });
+        };
+      },
+      forgetDraft: () => {
+        forgetStartedChat(host.id, chatId);
+        if (botHost.key !== host.id) forgetStartedChat(botHost.key, chatId);
+      },
+      onTransition: () => {
+        if (!shouldTransition) return;
+        if (mode === "replace-agent-with-draft") {
+          const next: Selection = { botId: bot.id, chatId: null };
+          setSelection(next);
+          setTeamMap(false);
+          if (openScreen && surfaceVisibility.isVisible()) select(next);
+          return;
+        }
+        setSelection(null);
+        if (openScreen && surfaceVisibility.isVisible()) {
+          void flush();
+          openScreen({ screenId: "bots" });
+        }
+      },
+      onBackgroundError: (error) => {
+        toast.error(t("surface.archiveError", { error: errorText(error) }));
+      },
+    });
+  };
+
   const openChatMenu = (bot: Bot, chat: PaseoAgent, anchor: LayoutRectangle, source: MenuSource, context: ChatMenuContext) => {
     const botHost = resolveHost(bot.hostId);
     const move = (delta: -1 | 1) => {
@@ -588,20 +654,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
         } : undefined,
         move: context.pinned || listUi.chatSort !== "manual" ? null : { up: move(-1), down: move(1) },
         onOpenInPaseo: openAgent && botHost.online ? () => openAgent({ agentId: chat.id, serverId: botHost.key }) : undefined,
-        onArchive: async () => {
-          if (!botHost.api) {
-            toast.error(t("surface.hostNotConnected"));
-            return;
-          }
-          try {
-            await botHost.api.agents.ref(chat.id).archive();
-            if (selection?.chatId === chat.id && selectionRef.current === selectionKey) setSelection({ botId: bot.id, chatId: null });
-            if (context.pinned) updateUi(unpin);
-            await queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", botHost.key, bot.id] });
-          } catch (error) {
-            toast.error(t("surface.archiveError", { error: errorText(error) }));
-          }
-        },
+        onArchive: () => archiveChat(bot, botHost, chat.id, "replace-agent-with-draft", null),
       }),
     });
   };
@@ -713,24 +766,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
         if (surfaceVisibility.isVisible()) select(next);
         else setSelection(next);
       }}
-      onArchived={(chatId, kind) => {
-        if (currentUi().pinnedChats.some((pin) => pin.botId === selectedBot.id && pin.chatId === chatId)) {
-          updateUi((current) => ({ ...current, pinnedChats: current.pinnedChats.filter((pin) => !(pin.botId === selectedBot.id && pin.chatId === chatId)) }));
-        }
-        if (selectionRef.current !== selectionKey) return;
-        if (kind === "replace-agent-with-draft") {
-          const next = { botId: selectedBot.id, chatId: null };
-          if (surfaceVisibility.isVisible()) select(next);
-          else setSelection(next);
-          return;
-        }
-        if (openScreen && surfaceVisibility.isVisible()) {
-          void flush();
-          openScreen({ screenId: "bots" });
-        } else {
-          setSelection(null);
-        }
-      }}
+      onArchiveChat={(botHost, chatId, kind) => archiveChat(selectedBot, botHost, chatId, kind, selectionKey)}
       onOpenChat={(chatId) => select({ botId: selectedBot.id, chatId })}
       onOpenBotChat={(botId, chatId) => select({ botId, chatId })}
       onNewChat={() => select({ botId: selectedBot.id, chatId: null })}
@@ -1020,7 +1056,7 @@ interface SelectedChatProps {
   onBotMenu(anchor: LayoutRectangle | null): void;
   onTogglePanel(): void;
   onStarted(chatId: string): void;
-  onArchived(chatId: string, kind: ClientSlashCommandKind): void;
+  onArchiveChat(host: BotHost, chatId: string, kind: ClientSlashCommandKind): void;
   onOpenChat(chatId: string): void;
   onOpenBotChat?(botId: string, chatId: string): void;
   /** Opens a new chat draft for this bot. */
@@ -1029,7 +1065,7 @@ interface SelectedChatProps {
   openAgent?: PluginHostNavigationActions["openAgent"];
 }
 
-function SelectedChat({ visible, colors, theme, bot, library, selection, selectionIdentity, localHost, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onArchived, onOpenChat, onOpenBotChat, onNewChat, openAgent }: SelectedChatProps) {
+function SelectedChat({ visible, colors, theme, bot, library, selection, selectionIdentity, localHost, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onArchiveChat, onOpenChat, onOpenBotChat, onNewChat, openAgent }: SelectedChatProps) {
   const host = useBotHost(bot.hostId, localHost);
   const chat = useChat(host.api, selection.chatId, host.isLocal);
   const chatId = selection.chatId;
@@ -1123,13 +1159,10 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
     });
   }, [host.api, selection, selectionIdentity]);
 
-  const runClientCommand = async (kind: ClientSlashCommandKind) => {
-    const chatId = selection.chatId;
-    if (!chatId) return;
-    if (!host.api) throw new Error(t("surface.offline", { host: host.label }));
-    await host.api.agents.ref(chatId).archive();
-    void queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", host.key, bot.id] });
-    onArchived(chatId, kind);
+  const runClientCommand = (kind: ClientSlashCommandKind) => {
+    const id = selection.chatId;
+    if (!id) return;
+    onArchiveChat(host, id, kind);
   };
 
   const configureChat = async (patch: ChatConfigPatch) => {
