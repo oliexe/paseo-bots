@@ -71,6 +71,13 @@ export function isBotWorkspace(workspace: BotWorkspaceCandidate, bot: BotWorkspa
   return tail === bot.id && (parent === "Bots" || parent === "home");
 }
 
+/** A worktree has its own directory under the project; a main checkout is the project root itself. */
+export function isWorktreeWorkspace(workspace: Pick<BotWorkspaceCandidate, "projectRootPath" | "workspaceDirectory">): boolean {
+  const dir = normalize(workspace.workspaceDirectory);
+  const root = normalize(workspace.projectRootPath);
+  return !!dir && !!root && dir !== root;
+}
+
 // The part of Paseo's API these helpers use. Shared code may only import the plugin SDK's
 // root, so the app and the server pass their Paseo API in, and it's checked against this.
 
