@@ -659,6 +659,20 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
     });
   };
 
+  const openPinnedOpenMenu = (anchor: LayoutRectangle) => {
+    const choose = (pinnedOpen: BotListUi["pinnedOpen"]) => () => updateUi((current) => ({ ...current, pinnedOpen }));
+    menu.open({
+      anchor,
+      align: "end",
+      width: 268,
+      title: t("menus.pinnedBotsOpen"),
+      entries: [
+        { label: t("menus.botsScreen"), icon: "Bot", selected: listUi.pinnedOpen !== "paseo", onSelect: choose("bots") },
+        { label: t("menus.paseoChatView"), icon: "MessageSquare", selected: listUi.pinnedOpen === "paseo", onSelect: choose("paseo") },
+      ],
+    });
+  };
+
   const openDisplayMenu = (anchor: LayoutRectangle) => {
     menu.open({
       anchor,
@@ -670,6 +684,12 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
           label: t("menus.archivedBots"),
           trailing: listUi.showArchived ? t("menus.shown") : archivedCount ? t("menus.hiddenCount", { count: archivedCount }) : t("menus.hidden"),
           onSelect: () => updateUi((current) => ({ ...current, showArchived: !current.showArchived })),
+        },
+        {
+          label: t("menus.pinnedBotsOpen"),
+          trailing: listUi.pinnedOpen === "paseo" ? t("menus.paseoChatView") : t("menus.botsScreen"),
+          // The chosen row closes this menu first, so the choices open just after.
+          onSelect: () => { setTimeout(() => openPinnedOpenMenu(anchor), 0); },
         },
         {
           label: t("menus.chatOrder"),

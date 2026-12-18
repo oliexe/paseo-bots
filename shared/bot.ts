@@ -218,6 +218,8 @@ export const BotListUiSchema = z.object({
   chatOrder: z.record(z.string(), z.array(z.string())).default({}),
   chatSort: z.enum(["manual", "activity"]).default("manual"),
   showArchived: z.boolean().default(false),
+  /** Where a bot pinned in Paseo's sidebar opens its latest chat: the Bots screen, or Paseo's own chat view. */
+  pinnedOpen: z.enum(["bots", "paseo"]).default("bots"),
   /** The open team tab: a team id, or OTHER_BOTS_TAB. Null opens the first. */
   tab: z.string().nullable().default(null),
   /** Bots shown in Paseo's own sidebar, under Bots, in this order. */

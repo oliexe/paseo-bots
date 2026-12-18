@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { BOT_SCREENS, chatScreen, chatSelectionKey, libraryScreen, libraryTarget, rememberStartedChat, forgetStartedChat, startedChat, claimAutomaticChat, retryAutomaticChat, resolveBotScreen, parentScreen, teamMapScreen, pinnedBotScreen } from "../client/screen-navigation";
+import { BOT_SCREENS, chatScreen, chatSelectionKey, libraryScreen, libraryTarget, rememberStartedChat, forgetStartedChat, startedChat, claimAutomaticChat, retryAutomaticChat, resolveBotScreen, parentScreen, teamMapScreen, pinnedBotScreen, latestChat, paseoAgentUrl } from "../client/screen-navigation";
 import type { LibraryTarget } from "../client/navigation";
 
 describe("mobile screen navigation", () => {
@@ -127,5 +127,22 @@ describe("Back history", () => {
     expect(navigation.hasNavigated()).toBe(false);
     navigation.noteNavigation();
     expect(navigation.hasNavigated()).toBe(true);
+  });
+});
+
+describe("pinned bots in Paseo's chat view", () => {
+  it("picks the latest chat that isn't archived", () => {
+    const chats = [
+      { id: "old", updatedAt: "2026-01-01T00:00:00Z" },
+      { id: "archived", updatedAt: "2026-03-01T00:00:00Z", archivedAt: "2026-03-02T00:00:00Z" },
+      { id: "new", updatedAt: "2026-02-01T00:00:00Z" },
+    ];
+    expect(latestChat(chats)?.id).toBe("new");
+    expect(latestChat([])).toBeNull();
+  });
+
+  it("links to the agent on its host", () => {
+    expect(paseoAgentUrl("srv-1", "agent-1")).toBe("paseo://h/srv-1/agent/agent-1");
+    expect(paseoAgentUrl("a/b", "c d")).toBe("paseo://h/a%2Fb/agent/c%20d");
   });
 });
