@@ -1,10 +1,10 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PaseoAgent } from "./paseo";
-import type { PluginHostNavigationActions, PluginScreenProps, PluginOpenScreenInput } from "@getpaseo/plugin/client";
+import type { PluginHostNavigationActions, PluginOpenScreenInput, PluginScreenProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
 import { copyText, Icon, SettingsAction, SettingsCard, useToast } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { ActivityIndicator, BackHandler, Dimensions, type LayoutRectangle, Platform, Pressable, Text, View } from "react-native";
 import { randomSeed } from "../shared/avatar";
 import { applyDefaults, DEFAULT_AUTO_RENAME, DEFAULT_BOT_DEFAULTS, DEFAULT_BOT_LIST_UI, EMPTY_LIBRARY, newBotId, newGroupId, presetFromBot, pushHistory, type Bot, type BotGroup, type BotListUi, type Library } from "../shared/bot";
@@ -19,7 +19,7 @@ import { AvatarTheme } from "./Avatar";
 import { AutoRenameDialog, botMenuEntries, chatMenuEntries, ExportDialog, NewBotDialog, RenameDialog } from "./BotDialogs";
 import { BotSidebar, type ChatMenuContext, type MenuSource, type Selection } from "./BotSidebar";
 import { ChatPane, type ChatDriftNotice, type OutgoingMessage } from "./ChatPane";
-import { playAudioDataUrl } from "./plugin-client";
+import { getPluginClient, playAudioDataUrl } from "./plugin-client";
 import { useBotHost, useChatInvalidation, useHostResolver, useProviders, type BotHost, type LocalHost } from "./data";
 import { archiveBotChat } from "./chat-archive";
 import { takeIntent } from "./intent";
@@ -54,8 +54,13 @@ import { useDraftStore } from "./chat/composer/drafts";
 import { applyDraftOverrideToBot, type ChatConfigPatch, type ChatControlOverride } from "./chat/composer/controls-logic";
 import { composerDraftKey, type ClientSlashCommandKind } from "./chat/composer/logic";
 import { beginDraftCreation } from "./chat/composer/draft-creation";
+import { parseWorkspaceFileLink } from "../shared/file-link";
 
 type Colors = PluginTheme["colors"];
+
+type FileLinkNode = { getAttribute(name: "href"): string | null; closest?(selector: string): FileLinkNode | null; parentElement?: FileLinkNode | null };
+type FileLinkEvent = { preventDefault(): void; stopPropagation(): void; isTrusted?: boolean; defaultPrevented?: boolean; button?: number; shiftKey?: boolean; altKey?: boolean; target: FileLinkNode | null };
+type ActiveChatFileContext = { workspaceId: string; cwd: string; serverId: string };
 
 const SETUP_PROMPT =
   "Let's set you up. Interview me one short question at a time about what I want from you, how I like to work, and what you should never do. " +
@@ -161,6 +166,53 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   const [uiOverride, setUiOverride] = useState<BotListUi | null>(null);
   const uiRef = useRef<BotListUi | null>(null);
   const paneRef = useRef<View>(null);
+  const activeChatFileRef = useRef<ActiveChatFileContext | null>(null);
+  const fileActionRef = useRef({ openWorkspace: navigation?.openWorkspace, toast, cannotOpen: t("surface.cannotOpenFile") });
+  fileActionRef.current = { openWorkspace: navigation?.openWorkspace, toast, cannotOpen: t("surface.cannotOpenFile") };
+
+  useEffect(() => {
+    const doc = (globalThis as { document?: { addEventListener(type: string, fn: (event: FileLinkEvent) => void, capture: boolean): void; removeEventListener(type: string, fn: (event: FileLinkEvent) => void, capture: boolean): void } }).document;
+    if (!doc) return;
+    const findHref = (target: FileLinkNode | null): string | null => {
+      const paneEl = paneRef.current as unknown as { contains?: (node: unknown) => boolean } | null;
+      if (!paneEl?.contains?.(target)) return null;
+      const anchor = (target?.closest ? target : target?.parentElement)?.closest?.("a[href]");
+      const href = anchor?.getAttribute("href") ?? "";
+      return /^[\s\u0000-\u001f]*file:/i.test(href) ? href : null;
+    };
+    const blockDefault = (event: FileLinkEvent) => {
+      if (!findHref(event.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const onClick = (event: FileLinkEvent) => {
+      const href = findHref(event.target);
+      if (!href) return;
+      const prevented = event.defaultPrevented === true;
+      event.preventDefault();
+      event.stopPropagation();
+      if (prevented || event.isTrusted === false || (event.button !== undefined && event.button !== 0) || event.shiftKey || event.altKey) return;
+      const { openWorkspace, toast: notify, cannotOpen } = fileActionRef.current;
+      const ctx = activeChatFileRef.current;
+      const parsed = ctx ? parseWorkspaceFileLink(href, ctx.cwd) : null;
+      const layout = ctx && parsed ? getPluginClient()?.workspaceLayout?.(ctx.workspaceId) ?? null : null;
+      if (!ctx || !parsed || !layout) { notify.error(cannotOpen); return; }
+      try {
+        layout.open({ panelId: "paseo/file", params: parsed });
+        openWorkspace?.({ workspaceId: ctx.workspaceId, serverId: ctx.serverId });
+      } catch (error) {
+        notify.error(errorText(error));
+      }
+    };
+    doc.addEventListener("click", onClick, true);
+    doc.addEventListener("auxclick", blockDefault, true);
+    doc.addEventListener("dragstart", blockDefault, true);
+    return () => {
+      doc.removeEventListener("click", onClick, true);
+      doc.removeEventListener("auxclick", blockDefault, true);
+      doc.removeEventListener("dragstart", blockDefault, true);
+    };
+  }, []);
   const keyboardHeight = useKeyboardHeight();
   /** The home indicator on phones; the keyboard covers it while it's up. */
   const bottomInset = keyboardHeight > 0 ? 0 : homeIndicatorInset();
@@ -791,6 +843,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       onOpenBotChat={(botId, chatId) => select({ botId, chatId })}
       onNewChat={() => select({ botId: selectedBot.id, chatId: null })}
       openAgent={navigation?.openAgent}
+      fileContextRef={activeChatFileRef}
     />
   ) : null;
 
@@ -1083,9 +1136,10 @@ interface SelectedChatProps {
   onNewChat(): void;
   /** Paseo's navigation to an agent's own chat view; unset where the app can't navigate. */
   openAgent?: PluginHostNavigationActions["openAgent"];
+  fileContextRef: MutableRefObject<ActiveChatFileContext | null>;
 }
 
-function SelectedChat({ visible, colors, theme, bot, library, selection, selectionIdentity, localHost, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onArchiveChat, onOpenChat, onOpenBotChat, onNewChat, openAgent }: SelectedChatProps) {
+function SelectedChat({ visible, colors, theme, bot, library, selection, selectionIdentity, localHost, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onArchiveChat, onOpenChat, onOpenBotChat, onNewChat, openAgent, fileContextRef }: SelectedChatProps) {
   const host = useBotHost(bot.hostId, localHost);
   const chat = useChat(host.api, selection.chatId, host.isLocal);
   const chatId = selection.chatId;
@@ -1104,6 +1158,15 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
   const configureRpc = useRpc(chatConfigureRpc);
   const providers = useProviders(host);
   const queryClient = useQueryClient();
+  const cachedChats = host.isLocal && chatId ? queryClient.getQueryData<PaseoAgent[]>(["paseo-bots", "chats", host.key, bot.id]) ?? [] : [];
+  const agent = (chat.agent?.workspaceId && chat.agent.cwd ? chat.agent : null)
+    ?? (chatId ? cachedChats.find((entry) => entry.id === chatId && entry.workspaceId && entry.cwd) : undefined);
+  useEffect(() => {
+    if (!host.isLocal || !host.online || !agent?.workspaceId || !agent.cwd) return;
+    const ctx: ActiveChatFileContext = { workspaceId: agent.workspaceId, cwd: agent.cwd, serverId: host.key };
+    fileContextRef.current = ctx;
+    return () => { if (fileContextRef.current === ctx) fileContextRef.current = null; };
+  }, [fileContextRef, host.isLocal, host.online, host.key, agent?.workspaceId, agent?.cwd]);
   const toast = useToast();
   const t = useStrings(surfaceStrings);
   const composerDrafts = useDraftStore();

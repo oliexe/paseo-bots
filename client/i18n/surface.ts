@@ -52,6 +52,7 @@ export const surfaceStrings = defineStrings({
         backTo: "Back to {{label}}",
         offline: "{{host}} is offline.",
         startError: "Couldn't start: {{error}}",
+        cannotOpenFile: "Can't open this file here",
       },
       menus: {
         botActions: "Bot actions",
@@ -311,6 +312,7 @@ export const surfaceStrings = defineStrings({
         backTo: "返回{{label}}",
         offline: "{{host}} 已离线。",
         startError: "无法开始：{{error}}",
+        cannotOpenFile: "无法在此处打开此文件",
       },
       menus: {
         botActions: "机器人操作",
