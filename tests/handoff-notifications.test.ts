@@ -462,6 +462,18 @@ describe("delegated project agent reports", () => {
     await restarted.stop();
   });
 
+  it("honors an opt-out added while a failed report waits for retry", async () => {
+    const f = fixture(join(temporary, "report-retry-opt-out"));
+    f.send.mockRejectedValueOnce(new Error("Connection lost"));
+    await expect(f.notifications.finished(f.report, f.paseo)).rejects.toThrow("Connection lost");
+    f.agents.project!.labels["paseo-bots.report-on-finish"] = "false";
+    await f.notifications.stop();
+    const restarted = new HandoffNotifications(f.host, join(temporary, "report-retry-opt-out"));
+    await restarted.retry();
+    expect(f.send).toHaveBeenCalledOnce();
+    await restarted.stop();
+  });
+
   it("delivers a pending report once after a restart", async () => {
     const directory = join(temporary, "report-restart");
     const f = fixture(directory);

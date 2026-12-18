@@ -345,7 +345,8 @@ export class HandoffNotifications {
       // Queue never interrupts the bot chat's turn.
       const [state, target] = await Promise.all([this.reportTarget(notice.requesterId, paseo), paseo.agents.ref(notice.targetId).refresh()]);
       if (state === "unknown") return;
-      if (state === "live" && target && !target.agent.archivedAt && !this.stopped) {
+      if (state === "live" && target?.agent.id === notice.targetId && !target.agent.archivedAt &&
+          target.agent.labels?.[REPORT_ON_FINISH_LABEL] !== "false" && !isSubagentLabels(target.agent.labels) && !this.stopped) {
         await paseo.agents.ref(notice.requesterId).send(notice.text, {
           sourceAgentId: notice.targetId, messageId: `bots-agent-report-${notice.id}`, activeTurnBehavior: "queue",
         });
@@ -395,7 +396,16 @@ export class HandoffNotifications {
       if (id.startsWith("capture-")) {
         try {
           const text = await readRegularText(this.path(id), 64 * 1024);
-          if (text !== null) await this.capture(FinishedTurnSchema.parse(JSON.parse(text)), paseo);
+          if (text !== null) {
+            const event = FinishedTurnSchema.parse(JSON.parse(text));
+            const previousTurn = event.reportTurn;
+            try { await this.capture(event, paseo); }
+            catch (error) {
+              // Preserve a receipt first computed during recovery, even if sending failed.
+              if (event.reportTurn !== previousTurn) await atomicWrite(this.path(id), JSON.stringify(event));
+              throw error;
+            }
+          }
           await rm(this.path(id), { force: true });
         } catch (error) { console.error("paseo-bots: could not recover a bot completion event", error); }
         continue;
