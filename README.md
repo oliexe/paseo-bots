@@ -58,6 +58,10 @@ paseo plugin install "$PWD"
 
 For an existing checkout, pull changes, run `npm ci`, then `paseo plugin reload paseo-bots`. Installations are per host; choose that host in Paseo when opening Bots.
 
+Choose **Fork chat from here** on a prompt or completed reply to open a separate draft for the same bot. The removable text attachment includes user and assistant prose through that row (up to 1 MB). Files, tool outputs and interactive cards stay in the original conversation. Type a prompt and send when ready.
+
+In the bot list options, **Use Paseo chat on this device** switches existing conversations to Paseo’s composer and installed timeline plugins on supported clients. Turn it off to use Bots’ bookmarks, forks, search and interactive cards. **Pinned bots open in** separately controls where Paseo sidebar shortcuts take you. On mobile, choose **+ → Attach in Paseo…** in an existing Bots chat to open the same agent and use Paseo’s photo picker.
+
 You can use Bots through Paseo's desktop, browser or mobile client, including when the Paseo host runs on another machine. Separately, a bot's **Host** setting can send its chats to another machine. That target does not receive this installation's memory, skills, connected apps or bot tools, so handoffs and `/learn` are unavailable there. File uploads also require the bot to run on the host selected for Bots; images and text attachments work with other targets. For all features on another machine, install Bots there and select that installation in Paseo.
 
 ## Usage
@@ -101,6 +105,7 @@ Open **Skills & Tools** at the bottom of the bot list, then switch items on for 
 - **MCP servers**: add one, or import from Claude Code, Claude Desktop or Cursor. Remote servers support OAuth.
 - **Connected apps**: sign in to [Composio](https://composio.dev) and connect Gmail, Slack, Notion and 2,000 more. Bots can have several named accounts per app, or be limited to read-only or chosen tools. Your credentials stay on the host.
 - **Paseo tools**: bots can start agents, open workspaces and terminals, set up schedules and use the browser.
+- **Delegated agent reports**: when a bot chat starts a subagent in a project workspace, Bots marks that agent for the chat, and marks the workspace too when it is a worktree. After `paseo agent detach`, and for a new agent started later in a marked worktree, each finished, failed or canceled turn comes back to the chat with its outcome and, when found, a short excerpt of the reply (before that, Bots leaves it to Paseo's own subagent notice). A main checkout's workspace marker is never written and never used, a worktree marker never covers agents started before the delegation, and archiving the bot chat clears its workspace markers. The marker is plain agent or workspace metadata (`paseo-bots.report-to`) that any Paseo client could also set, so reports still go only to a live bot chat, never come from a bot chat, and open with the usual not-from-your-user header. Opt an agent out with `paseo agent update <id> --label paseo-bots.report-on-finish=false`.
 
 ### Avatars
 

@@ -499,7 +499,7 @@ export interface ChatMenuActions {
   /** Present in manual order; undefined at an edge. `null` hides the pair (pinned chats, activity order). */
   move: { up?: () => void; down?: () => void } | null;
   onOpenInPaseo?: () => void;
-  onArchive(): Promise<void>;
+  onArchive(): void;
 }
 
 /** The chat menu, after Paseo's workspace menu (sidebar/sidebar-workspace-menu.tsx). */
@@ -517,7 +517,7 @@ export function chatMenuEntries(actions: ChatMenuActions): MenuEntry[] {
     entries.push({ label: tr(surfaceStrings, "menus.moveDown"), icon: "ArrowDown", disabled: !actions.move.down, onSelect: () => actions.move?.down?.() });
   }
   if (actions.onOpenInPaseo) entries.push({ label: tr(surfaceStrings, "menus.openInPaseo"), icon: "ExternalLink", onSelect: actions.onOpenInPaseo });
-  entries.push({ label: tr(surfaceStrings, "menus.archive"), icon: "Archive", pendingLabel: tr(surfaceStrings, "menus.archiving"), onSelect: actions.onArchive });
+  entries.push({ label: tr(surfaceStrings, "menus.archive"), icon: "Archive", onSelect: actions.onArchive });
   return entries;
 }
 

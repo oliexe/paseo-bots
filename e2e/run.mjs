@@ -102,6 +102,33 @@ try {
     await see(text("Hello! I'm a scripted bot.", false));
   });
 
+  await run("Fork a reply without sending or replacing the original draft", async () => {
+    const input = visible(page.locator("textarea"));
+    await input.fill("Unsent original");
+    await press(page.getByRole("button", { name: "Fork chat from here" }).last(), { wait: 1000 });
+    await see(text("chat-history.txt", false));
+    check(await input.inputValue() === "", "fork should have an empty prompt");
+    await see(chatRow("Hello there"));
+    await send("Continue the fork");
+    await see(chatRow("Continue the fork", "Done"));
+    await press(chatRow("Hello there"), { wait: 1000 });
+    check(await input.inputValue() === "Unsent original", "lost the source draft");
+    await input.fill("");
+  });
+
+  await run("Switch to Paseo chat and back on this device", async () => {
+    const toggle = async () => {
+      await press(button("Bot list options"));
+      await press(text("Use Paseo chat on this device"), { wait: 1500 });
+    };
+    await toggle();
+    await see(text("Hello! I'm a scripted bot.", false));
+    await see(visible(page.getByTestId("bots-paseo-chat")));
+    await toggle();
+    await visible(page.getByTestId("bots-paseo-chat")).waitFor({ state: "hidden" });
+    await see(button("Fork chat from here"));
+  });
+
   await run("Rename the chat", async () => {
     await press(chatRow("Hello there"), { button: "right" });
     await press(text("Rename"));

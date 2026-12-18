@@ -1,10 +1,10 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PaseoAgent } from "./paseo";
-import type { PluginHostNavigationActions, PluginScreenProps, PluginOpenScreenInput } from "@getpaseo/plugin/client";
+import type { PluginHostNavigationActions, PluginOpenScreenInput, PluginScreenProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
-import { copyText, Icon, SettingsAction, SettingsCard, useToast } from "@getpaseo/plugin/client/ui";
+import { AgentChat, copyText, Icon, SettingsAction, SettingsCard, useToast } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useSyncExternalStore, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { ActivityIndicator, BackHandler, Dimensions, type LayoutRectangle, Platform, Pressable, Text, View } from "react-native";
 import { randomSeed } from "../shared/avatar";
 import { applyDefaults, DEFAULT_AUTO_RENAME, DEFAULT_BOT_DEFAULTS, DEFAULT_BOT_LIST_UI, EMPTY_LIBRARY, newBotId, newGroupId, presetFromBot, pushHistory, type Bot, type BotGroup, type BotListUi, type Library } from "../shared/bot";
@@ -19,12 +19,13 @@ import { AvatarTheme } from "./Avatar";
 import { AutoRenameDialog, botMenuEntries, chatMenuEntries, ExportDialog, NewBotDialog, RenameDialog } from "./BotDialogs";
 import { BotSidebar, type ChatMenuContext, type MenuSource, type Selection } from "./BotSidebar";
 import { ChatPane, type ChatDriftNotice, type OutgoingMessage } from "./ChatPane";
-import { playAudioDataUrl } from "./plugin-client";
-import { useBotHost, useChatInvalidation, useHostResolver, useProviders, type LocalHost } from "./data";
+import { getPluginClient, playAudioDataUrl } from "./plugin-client";
+import { useBotHost, useChatInvalidation, useHostResolver, useProviders, type BotHost, type LocalHost } from "./data";
+import { archiveBotChat } from "./chat-archive";
 import { takeIntent } from "./intent";
 import { LibraryView } from "./library/LibraryView";
 import { LibraryNavigation, type LibraryTarget } from "./navigation";
-import { chatScreen, chatSelectionKey, libraryScreen as libraryRoute, libraryTarget, startedChat, rememberStartedChat, claimAutomaticChat, retryAutomaticChat, parentScreen, teamMapScreen, hasNavigated, type BotScreen } from "./screen-navigation";
+import { chatScreen, chatSelectionKey, libraryScreen as libraryRoute, libraryTarget, startedChat, rememberStartedChat, forgetStartedChat, claimAutomaticChat, retryAutomaticChat, parentScreen, teamMapScreen, hasNavigated, type BotScreen } from "./screen-navigation";
 import { Splash } from "./Splash";
 import { useStrings } from "./i18n";
 import { surfaceStrings } from "./i18n/surface";
@@ -49,12 +50,19 @@ import { newUuid } from "../shared/uuid";
 import { ui, useTypeScale } from "./typography";
 import { mergeBotEdit, type BotEdit } from "../shared/bot-edits";
 import { useSurfaceVisibility } from "./useSurfaceVisibility";
+import { useDeviceStorage } from "./chat/composer/storage";
+import { forkHistory } from "./chat/stream/fork";
 import { useDraftStore } from "./chat/composer/drafts";
 import { applyDraftOverrideToBot, type ChatConfigPatch, type ChatControlOverride } from "./chat/composer/controls-logic";
 import { composerDraftKey, type ClientSlashCommandKind } from "./chat/composer/logic";
 import { beginDraftCreation } from "./chat/composer/draft-creation";
+import { parseWorkspaceFileLink } from "../shared/file-link";
 
 type Colors = PluginTheme["colors"];
+
+type FileLinkNode = { getAttribute(name: "href"): string | null; closest?(selector: string): FileLinkNode | null; parentElement?: FileLinkNode | null };
+type FileLinkEvent = { preventDefault(): void; stopPropagation(): void; isTrusted?: boolean; defaultPrevented?: boolean; button?: number; shiftKey?: boolean; altKey?: boolean; target: FileLinkNode | null };
+type ActiveChatFileContext = { workspaceId: string; cwd: string; serverId: string };
 
 const SETUP_PROMPT =
   "Let's set you up. Interview me one short question at a time about what I want from you, how I like to work, and what you should never do. " +
@@ -124,10 +132,17 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   const routed = layout.compact && !!openScreen;
   /** Paseo's header can't lead up from here: it shows Close on wider surfaces, and a restored page has no Back history. */
   const ownBack = routed && screen !== "bots" && (!hostCompact || !hasNavigated());
-  const initialSelection = (): Selection | null => params.botId ? { botId: params.botId, chatId: params.chatId || startedChat(host.id, params.draftId), ...(params.prompt ? { prompt: params.prompt, title: params.chatTitle } : {}) } : null;
+  const device = useDeviceStorage();
+  const viewKey = "@paseo-bots:native-chat";
+  const nativeChat = useSyncExternalStore(
+    (listener) => device.subscribe(listener),
+    () => device.readItemSync(viewKey) === "true",
+    () => false,
+  );
+  const initialSelection = (): Selection | null => params.botId ? { botId: params.botId, chatId: params.chatId || startedChat(host.id, params.draftId), forkId: params.forkId, ...(params.prompt ? { prompt: params.prompt, title: params.chatTitle } : {}) } : null;
   const initialPanel = () => ({ open: screen === "bot-settings" || screen === "bot-section" || (!layout.compact && params.panel === "open"), section: botSectionTitle(params.section) ? params.section as SectionId : null });
   const [selection, setSelection] = useState<Selection | null>(initialSelection);
-  const selectionKey = chatSelectionKey(host.id, selection, params.draftId);
+  const selectionKey = chatSelectionKey(host.id, selection, selection?.forkId ?? params.draftId);
   const selectionRef = useRef(selectionKey);
   selectionRef.current = selectionKey;
   const [panel, setPanel] = useState<{ open: boolean; section: SectionId | null }>(initialPanel);
@@ -160,6 +175,53 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   const [uiOverride, setUiOverride] = useState<BotListUi | null>(null);
   const uiRef = useRef<BotListUi | null>(null);
   const paneRef = useRef<View>(null);
+  const activeChatFileRef = useRef<ActiveChatFileContext | null>(null);
+  const fileActionRef = useRef({ openWorkspace: navigation?.openWorkspace, toast, cannotOpen: t("surface.cannotOpenFile") });
+  fileActionRef.current = { openWorkspace: navigation?.openWorkspace, toast, cannotOpen: t("surface.cannotOpenFile") };
+
+  useEffect(() => {
+    const doc = (globalThis as { document?: { addEventListener(type: string, fn: (event: FileLinkEvent) => void, capture: boolean): void; removeEventListener(type: string, fn: (event: FileLinkEvent) => void, capture: boolean): void } }).document;
+    if (!doc) return;
+    const findHref = (target: FileLinkNode | null): string | null => {
+      const paneEl = paneRef.current as unknown as { contains?: (node: unknown) => boolean } | null;
+      if (!paneEl?.contains?.(target)) return null;
+      const anchor = (target?.closest ? target : target?.parentElement)?.closest?.("a[href]");
+      const href = anchor?.getAttribute("href") ?? "";
+      return /^[\s\u0000-\u001f]*file:/i.test(href) ? href : null;
+    };
+    const blockDefault = (event: FileLinkEvent) => {
+      if (!findHref(event.target)) return;
+      event.preventDefault();
+      event.stopPropagation();
+    };
+    const onClick = (event: FileLinkEvent) => {
+      const href = findHref(event.target);
+      if (!href) return;
+      const prevented = event.defaultPrevented === true;
+      event.preventDefault();
+      event.stopPropagation();
+      if (prevented || event.isTrusted === false || (event.button !== undefined && event.button !== 0) || event.shiftKey || event.altKey) return;
+      const { openWorkspace, toast: notify, cannotOpen } = fileActionRef.current;
+      const ctx = activeChatFileRef.current;
+      const parsed = ctx ? parseWorkspaceFileLink(href, ctx.cwd) : null;
+      const layout = ctx && parsed ? getPluginClient()?.workspaceLayout?.(ctx.workspaceId) ?? null : null;
+      if (!ctx || !parsed || !layout) { notify.error(cannotOpen); return; }
+      try {
+        layout.open({ panelId: "paseo/file", params: parsed });
+        openWorkspace?.({ workspaceId: ctx.workspaceId, serverId: ctx.serverId });
+      } catch (error) {
+        notify.error(errorText(error));
+      }
+    };
+    doc.addEventListener("click", onClick, true);
+    doc.addEventListener("auxclick", blockDefault, true);
+    doc.addEventListener("dragstart", blockDefault, true);
+    return () => {
+      doc.removeEventListener("click", onClick, true);
+      doc.removeEventListener("auxclick", blockDefault, true);
+      doc.removeEventListener("dragstart", blockDefault, true);
+    };
+  }, []);
   const keyboardHeight = useKeyboardHeight();
   /** The home indicator on phones; the keyboard covers it while it's up. */
   const bottomInset = keyboardHeight > 0 ? 0 : homeIndicatorInset();
@@ -527,6 +589,71 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       ],
     });
 
+  const archiveChat = (
+    bot: Bot,
+    botHost: BotHost,
+    chatId: string,
+    mode: ClientSlashCommandKind,
+    originSelectionKey: string | null,
+  ) => {
+    if (!botHost.api) {
+      if (originSelectionKey !== null) throw new Error(t("surface.offline", { host: botHost.label }));
+      toast.error(t("surface.hostNotConnected"));
+      return;
+    }
+    const activeSelection = selectionRef.current;
+    const shouldTransition =
+      originSelectionKey !== null
+        ? activeSelection === originSelectionKey
+        : selection?.chatId === chatId && activeSelection === selectionKey;
+    archiveBotChat({
+      api: botHost.api,
+      hostKey: botHost.key,
+      botId: bot.id,
+      chatId,
+      queryClient,
+      unpin: () => {
+        const pins = currentUi().pinnedChats;
+        const pinIndex = pins.findIndex((pin) => pin.botId === bot.id && pin.chatId === chatId);
+        if (pinIndex < 0) return null;
+        updateUi((current) => ({
+          ...current,
+          pinnedChats: current.pinnedChats.filter((pin) => !(pin.botId === bot.id && pin.chatId === chatId)),
+        }));
+        return () => {
+          updateUi((current) => {
+            if (current.pinnedChats.some((pin) => pin.botId === bot.id && pin.chatId === chatId)) return current;
+            const next = [...current.pinnedChats];
+            next.splice(Math.min(pinIndex, next.length), 0, { botId: bot.id, chatId });
+            return { ...current, pinnedChats: next };
+          });
+        };
+      },
+      forgetDraft: () => {
+        forgetStartedChat(host.id, chatId);
+        if (botHost.key !== host.id) forgetStartedChat(botHost.key, chatId);
+      },
+      onTransition: () => {
+        if (!shouldTransition) return;
+        if (mode === "replace-agent-with-draft") {
+          const next: Selection = { botId: bot.id, chatId: null };
+          setSelection(next);
+          setTeamMap(false);
+          if (openScreen && surfaceVisibility.isVisible()) select(next);
+          return;
+        }
+        setSelection(null);
+        if (openScreen && surfaceVisibility.isVisible()) {
+          void flush();
+          openScreen({ screenId: "bots" });
+        }
+      },
+      onBackgroundError: (error) => {
+        toast.error(t("surface.archiveError", { error: errorText(error) }));
+      },
+    });
+  };
+
   const openChatMenu = (bot: Bot, chat: PaseoAgent, anchor: LayoutRectangle, source: MenuSource, context: ChatMenuContext) => {
     const botHost = resolveHost(bot.hostId);
     const move = (delta: -1 | 1) => {
@@ -588,21 +715,22 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
         } : undefined,
         move: context.pinned || listUi.chatSort !== "manual" ? null : { up: move(-1), down: move(1) },
         onOpenInPaseo: openAgent && botHost.online ? () => openAgent({ agentId: chat.id, serverId: botHost.key }) : undefined,
-        onArchive: async () => {
-          if (!botHost.api) {
-            toast.error(t("surface.hostNotConnected"));
-            return;
-          }
-          try {
-            await botHost.api.agents.ref(chat.id).archive();
-            if (selection?.chatId === chat.id && selectionRef.current === selectionKey) setSelection({ botId: bot.id, chatId: null });
-            if (context.pinned) updateUi(unpin);
-            await queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", botHost.key, bot.id] });
-          } catch (error) {
-            toast.error(t("surface.archiveError", { error: errorText(error) }));
-          }
-        },
+        onArchive: () => archiveChat(bot, botHost, chat.id, "replace-agent-with-draft", null),
       }),
+    });
+  };
+
+  const openPinnedOpenMenu = (anchor: LayoutRectangle) => {
+    const choose = (pinnedOpen: BotListUi["pinnedOpen"]) => () => updateUi((current) => ({ ...current, pinnedOpen }));
+    menu.open({
+      anchor,
+      align: "end",
+      width: 268,
+      title: t("menus.pinnedBotsOpen"),
+      entries: [
+        { label: t("menus.botsScreen"), icon: "Bot", selected: listUi.pinnedOpen !== "paseo", onSelect: choose("bots") },
+        { label: t("menus.paseoChatView"), icon: "MessageSquare", selected: listUi.pinnedOpen === "paseo", onSelect: choose("paseo") },
+      ],
     });
   };
 
@@ -618,6 +746,17 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
           trailing: listUi.showArchived ? t("menus.shown") : archivedCount ? t("menus.hiddenCount", { count: archivedCount }) : t("menus.hidden"),
           onSelect: () => updateUi((current) => ({ ...current, showArchived: !current.showArchived })),
         },
+        {
+          label: t("menus.pinnedBotsOpen"),
+          trailing: listUi.pinnedOpen === "paseo" ? t("menus.paseoChatView") : t("menus.botsScreen"),
+          // The chosen row closes this menu first, so the choices open just after.
+          onSelect: () => { setTimeout(() => openPinnedOpenMenu(anchor), 0); },
+        },
+        ...(typeof AgentChat === "function" ? [{
+          label: t("menus.nativeChat"),
+          selected: nativeChat,
+          onSelect: () => { void device.writeItem(viewKey, String(!nativeChat)).catch((error) => device.reportError(error)); },
+        }] : []),
         {
           label: t("menus.chatOrder"),
           trailing: listUi.chatSort === "manual" ? t("menus.manual") : t("menus.lastActivity"),
@@ -713,28 +852,13 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
         if (surfaceVisibility.isVisible()) select(next);
         else setSelection(next);
       }}
-      onArchived={(chatId, kind) => {
-        if (currentUi().pinnedChats.some((pin) => pin.botId === selectedBot.id && pin.chatId === chatId)) {
-          updateUi((current) => ({ ...current, pinnedChats: current.pinnedChats.filter((pin) => !(pin.botId === selectedBot.id && pin.chatId === chatId)) }));
-        }
-        if (selectionRef.current !== selectionKey) return;
-        if (kind === "replace-agent-with-draft") {
-          const next = { botId: selectedBot.id, chatId: null };
-          if (surfaceVisibility.isVisible()) select(next);
-          else setSelection(next);
-          return;
-        }
-        if (openScreen && surfaceVisibility.isVisible()) {
-          void flush();
-          openScreen({ screenId: "bots" });
-        } else {
-          setSelection(null);
-        }
-      }}
+      onArchiveChat={(botHost, chatId, kind) => archiveChat(selectedBot, botHost, chatId, kind, selectionKey)}
       onOpenChat={(chatId) => select({ botId: selectedBot.id, chatId })}
       onOpenBotChat={(botId, chatId) => select({ botId, chatId })}
-      onNewChat={() => select({ botId: selectedBot.id, chatId: null })}
+      nativeChat={nativeChat}
+      onNewChat={(forkId) => select({ botId: selectedBot.id, chatId: null, forkId })}
       openAgent={navigation?.openAgent}
+      fileContextRef={activeChatFileRef}
     />
   ) : null;
 
@@ -1020,16 +1144,18 @@ interface SelectedChatProps {
   onBotMenu(anchor: LayoutRectangle | null): void;
   onTogglePanel(): void;
   onStarted(chatId: string): void;
-  onArchived(chatId: string, kind: ClientSlashCommandKind): void;
+  onArchiveChat(host: BotHost, chatId: string, kind: ClientSlashCommandKind): void;
   onOpenChat(chatId: string): void;
   onOpenBotChat?(botId: string, chatId: string): void;
+  nativeChat: boolean;
   /** Opens a new chat draft for this bot. */
-  onNewChat(): void;
+  onNewChat(forkId?: string): void;
   /** Paseo's navigation to an agent's own chat view; unset where the app can't navigate. */
   openAgent?: PluginHostNavigationActions["openAgent"];
+  fileContextRef: MutableRefObject<ActiveChatFileContext | null>;
 }
 
-function SelectedChat({ visible, colors, theme, bot, library, selection, selectionIdentity, localHost, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onArchived, onOpenChat, onOpenBotChat, onNewChat, openAgent }: SelectedChatProps) {
+function SelectedChat({ visible, colors, theme, bot, library, selection, selectionIdentity, localHost, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onArchiveChat, onOpenChat, onOpenBotChat, onNewChat, nativeChat, openAgent, fileContextRef }: SelectedChatProps) {
   const host = useBotHost(bot.hostId, localHost);
   const chat = useChat(host.api, selection.chatId, host.isLocal);
   const chatId = selection.chatId;
@@ -1048,9 +1174,20 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
   const configureRpc = useRpc(chatConfigureRpc);
   const providers = useProviders(host);
   const queryClient = useQueryClient();
+  const cachedChats = host.isLocal && chatId ? queryClient.getQueryData<PaseoAgent[]>(["paseo-bots", "chats", host.key, bot.id]) ?? [] : [];
+  const agent = (chat.agent?.workspaceId && chat.agent.cwd ? chat.agent : null)
+    ?? (chatId ? cachedChats.find((entry) => entry.id === chatId && entry.workspaceId && entry.cwd) : undefined);
+  useEffect(() => {
+    if (!host.isLocal || !host.online || !agent?.workspaceId || !agent.cwd) return;
+    const ctx: ActiveChatFileContext = { workspaceId: agent.workspaceId, cwd: agent.cwd, serverId: host.key };
+    fileContextRef.current = ctx;
+    return () => { if (fileContextRef.current === ctx) fileContextRef.current = null; };
+  }, [fileContextRef, host.isLocal, host.online, host.key, agent?.workspaceId, agent?.cwd]);
   const toast = useToast();
   const t = useStrings(surfaceStrings);
   const composerDrafts = useDraftStore();
+  const activeFork = useRef<symbol | null>(null);
+  useEffect(() => () => { activeFork.current = null; }, [selectionIdentity, visible]);
   const [draftOverride, setDraftOverride] = useState<ChatControlOverride>({});
   const activeProviderId = chat.agent?.provider || bot.provider;
   const providerEntry = providers.data?.find((entry) => entry.provider === activeProviderId) ?? null;
@@ -1068,7 +1205,7 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
   const start = async (message: OutgoingMessage, title?: string) => {
     if (!host.api) throw new Error(t("surface.offline", { host: host.label }));
     const effectiveBot = applyDraftOverrideToBot(bot, draftOverride);
-    const release = beginDraftCreation(composerDrafts, composerDraftKey(host.key, bot.id, null));
+    const release = beginDraftCreation(composerDrafts, composerDraftKey(host.key, bot.id, null, selection.forkId));
     try {
       // The bot's folder holds its memory and skills even when it works elsewhere.
       const home = await ensureHome({ botId: bot.id });
@@ -1123,13 +1260,10 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
     });
   }, [host.api, selection, selectionIdentity]);
 
-  const runClientCommand = async (kind: ClientSlashCommandKind) => {
-    const chatId = selection.chatId;
-    if (!chatId) return;
-    if (!host.api) throw new Error(t("surface.offline", { host: host.label }));
-    await host.api.agents.ref(chatId).archive();
-    void queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", host.key, bot.id] });
-    onArchived(chatId, kind);
+  const runClientCommand = (kind: ClientSlashCommandKind) => {
+    const id = selection.chatId;
+    if (!id) return;
+    onArchiveChat(host, id, kind);
   };
 
   const configureChat = async (patch: ChatConfigPatch) => {
@@ -1167,7 +1301,21 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
       onOpenBotChat={onOpenBotChat}
       onOpenInPaseo={openInPaseo}
       drift={drift}
-      onNewChat={onNewChat}
+      nativeChat={nativeChat && visible}
+      forkId={selection.forkId}
+      onFork={chatId && host.api ? async (row) => {
+        try {
+          const request = activeFork.current = Symbol();
+          const entries = await fullTimeline(host.api!, chatId);
+          if (!visible || activeFork.current !== request) return;
+          const history = forkHistory(entries.map((entry) => ({ ...entry, item: { ...entry.item } })), row);
+          if (!history) throw new Error(t("menus.forkError"));
+          const forkId = newUuid();
+          composerDrafts.set(composerDraftKey(host.key, bot.id, null, forkId), { text: "", attachments: [history] });
+          onNewChat(forkId);
+        } catch (error) { toast.error(errorText(error)); }
+      } : undefined}
+      onNewChat={() => onNewChat()}
       onOpenAgentInPaseo={openAgentInPaseo}
     />
   );

@@ -67,6 +67,7 @@ export interface RowContext {
   /** The row of the current find match. */
   highlightKey?: string | null;
   useDraft?(text: string): void;
+  forkMessage?(row: import("./fork").ForkRow): void;
   quoteMessage?(row: Extract<StreamRow, { kind: "user" | "assistant" }>): void;
   bookmarkMessage?(row: Extract<StreamRow, { kind: "user" | "assistant" }>, saved: boolean): void;
   bookmarkedRows?: ReadonlySet<string>;
@@ -129,6 +130,7 @@ function MessageActions({ row, context }: { row: Extract<StreamRow, { kind: "use
   const saved = context.bookmarkedRows?.has(row.key) ?? false;
   return <>
     {context.quoteMessage && row.text.trim() ? <MessageAction colors={context.colors} icon="Reply" label={t("rows.quote")} onPress={() => context.quoteMessage?.(row)} /> : null}
+    {context.forkMessage ? <MessageAction colors={context.colors} icon="GitFork" label={t("rows.fork")} onPress={() => context.forkMessage?.(row)} /> : null}
     {context.bookmarkMessage ? <MessageAction colors={context.colors} icon={saved ? "BookmarkCheck" : "Bookmark"} label={saved ? t("rows.removeBookmark") : t("rows.saveMessage")} active={saved} onPress={() => context.bookmarkMessage?.(row, !saved)} /> : null}
   </>;
 }

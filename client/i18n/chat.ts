@@ -23,6 +23,7 @@ export const chatStrings = defineStrings({
         chatChangedText: "The chat changed while adding text. Add the attachment to the open thread.",
         addImage: "Add image",
         uploadFile: "Upload file",
+        attachPaseo: "Attach in Paseo…",
         pasteText: "Paste text",
         addAttachment: "Add attachment",
         dropFiles: "Drop files here",
@@ -149,6 +150,7 @@ export const chatStrings = defineStrings({
         waitingOnAgents: "Waiting on agents",
       },
       rows: {
+        fork: "Fork chat from here",
         quote: "Quote in reply",
         removeBookmark: "Remove bookmark",
         saveMessage: "Save message",
@@ -417,6 +419,7 @@ export const chatStrings = defineStrings({
         chatChangedText: "添加文本时聊天已切换。请在当前打开的对话中添加附件。",
         addImage: "添加图片",
         uploadFile: "上传文件",
+        attachPaseo: "在 Paseo 中添加附件…",
         pasteText: "粘贴文本",
         addAttachment: "添加附件",
         dropFiles: "将文件拖放到此处",
@@ -543,6 +546,7 @@ export const chatStrings = defineStrings({
         waitingOnAgents: "等待智能体中",
       },
       rows: {
+        fork: "从此处分支聊天",
         quote: "引用回复",
         removeBookmark: "移除书签",
         saveMessage: "收藏消息",

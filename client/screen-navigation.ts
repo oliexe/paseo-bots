@@ -20,13 +20,13 @@ export function chatSelectionKey(hostId: string, selection: { botId: string; cha
 }
 
 /** Persist chat selection at every width; a desktop settings panel can travel with it. */
-export function chatScreen(selection: { botId: string; chatId: string | null; prompt?: string; title?: string }, title: string, panel?: { open: boolean; section: string | null }): PluginOpenScreenInput {
+export function chatScreen(selection: { botId: string; chatId: string | null; forkId?: string; prompt?: string; title?: string }, title: string, panel?: { open: boolean; section: string | null }): PluginOpenScreenInput {
   return {
     screenId: "bot-chat",
     params: {
       botId: selection.botId,
       title,
-      ...(selection.chatId ? { chatId: selection.chatId } : { draftId: newUuid() }),
+      ...(selection.chatId ? { chatId: selection.chatId } : { draftId: selection.forkId ?? newUuid(), ...(selection.forkId ? { forkId: selection.forkId } : {}) }),
       ...(selection.prompt ? { prompt: selection.prompt, chatTitle: selection.title ?? "" } : {}),
       ...(panel?.open ? { panel: "open", ...(panel.section ? { section: panel.section } : {}) } : {}),
     },
@@ -34,9 +34,24 @@ export function chatScreen(selection: { botId: string; chatId: string | null; pr
 }
 
 /** A bot shortcut resumes work; only the explicit New chat action starts over. */
-export function pinnedBotScreen(bot: { id: string; name: string }, current: PluginScreenLocation | null, chats: readonly { id: string; updatedAt: string; archivedAt?: string | null }[]): PluginOpenScreenInput | null {
+type ChatStamp = { id: string; updatedAt: string; archivedAt?: string | null };
+
+/** The bot's most recently updated chat that isn't archived. */
+export function latestChat<Chat extends ChatStamp>(chats: readonly Chat[]): Chat | null {
+  return chats.filter((chat) => !chat.archivedAt).reduce<Chat | null>((latest, chat) => !latest || (Date.parse(chat.updatedAt) || 0) > (Date.parse(latest.updatedAt) || 0) ? chat : latest, null);
+}
+
+/**
+ * A link that opens a chat in Paseo's own agent view. Sidebar items get no navigation
+ * actions, but Paseo navigates inside the app for its paseo:// links on every platform.
+ */
+export function paseoAgentUrl(serverId: string, agentId: string): string {
+  return `paseo://h/${encodeURIComponent(serverId)}/agent/${encodeURIComponent(agentId)}`;
+}
+
+export function pinnedBotScreen(bot: { id: string; name: string }, current: PluginScreenLocation | null, chats: readonly ChatStamp[]): PluginOpenScreenInput | null {
   if (current?.screenId === "bot-chat" && current.params.botId === bot.id) return null;
-  const latest = chats.filter((chat) => !chat.archivedAt).reduce<(typeof chats)[number] | null>((latest, chat) => !latest || (Date.parse(chat.updatedAt) || 0) > (Date.parse(latest.updatedAt) || 0) ? chat : latest, null);
+  const latest = latestChat(chats);
   return { screenId: "bot-chat", params: { botId: bot.id, title: bot.name, ...(latest ? { chatId: latest.id } : { draftId: newUuid() }) } };
 }
 
@@ -105,4 +120,11 @@ export function rememberStartedChat(hostId: string, draftId: string | undefined,
   if (!draftId) return;
   startedChats.set(`${hostId}:${draftId}`, chatId);
   if (startedChats.size > 100) startedChats.delete(startedChats.keys().next().value!);
+}
+
+export function forgetStartedChat(hostId: string, chatId: string): void {
+  const prefix = `${hostId}:`;
+  for (const [key, id] of startedChats) {
+    if (key.startsWith(prefix) && id === chatId) startedChats.delete(key);
+  }
 }

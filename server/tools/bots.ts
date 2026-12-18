@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { z } from "zod";
 import { foldText, lastTurn } from "../../shared/activity";
 import { BOT_LABEL } from "../../shared/bot";
-import { ASKED_BY_LABEL, ASKED_IN_LABEL, ASK_NOTIFY_LABEL, HANDOFF_REQUEST_METADATA, handoffRequestMetadata, type HandoffCard, type HandoffRequest } from "../../shared/handoff";
+import { ASKED_BY_LABEL, ASKED_IN_LABEL, ASK_NOTIFY_LABEL, HANDOFF_REQUEST_METADATA, REPLY_MAX, handoffRequestMetadata, type HandoffCard, type HandoffRequest } from "../../shared/handoff";
 import { startChat } from "../chats";
 import { consumeHandoffRequest } from "../handoff-notifications";
 import { publishHandoff } from "../handoffs";
@@ -32,7 +32,6 @@ export const listBots = defineTool({
 export { ASKED_BY_LABEL } from "../../shared/handoff";
 /** MCP clients give up on a tool call after about a minute (Codex after 60 seconds), so answers are awaited a little less. */
 const ASK_WAIT_MS = 50_000;
-const REPLY_MAX = 8_000;
 const continuing = new Set<string>();
 
 /** Continue only a delegation created by this bot; never hijack a worker's unrelated chat. */
