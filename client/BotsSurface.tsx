@@ -2,9 +2,9 @@ import type { PluginTheme } from "@getpaseo/plugin";
 import type { PaseoAgent } from "./paseo";
 import type { PluginHostNavigationActions, PluginOpenScreenInput, PluginScreenProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
-import { copyText, Icon, SettingsAction, SettingsCard, useToast } from "@getpaseo/plugin/client/ui";
+import { AgentChat, copyText, Icon, SettingsAction, SettingsCard, useToast } from "@getpaseo/plugin/client/ui";
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
+import { useSyncExternalStore, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { ActivityIndicator, BackHandler, Dimensions, type LayoutRectangle, Platform, Pressable, Text, View } from "react-native";
 import { randomSeed } from "../shared/avatar";
 import { applyDefaults, DEFAULT_AUTO_RENAME, DEFAULT_BOT_DEFAULTS, DEFAULT_BOT_LIST_UI, EMPTY_LIBRARY, newBotId, newGroupId, presetFromBot, pushHistory, type Bot, type BotGroup, type BotListUi, type Library } from "../shared/bot";
@@ -50,6 +50,8 @@ import { newUuid } from "../shared/uuid";
 import { ui, useTypeScale } from "./typography";
 import { mergeBotEdit, type BotEdit } from "../shared/bot-edits";
 import { useSurfaceVisibility } from "./useSurfaceVisibility";
+import { useDeviceStorage } from "./chat/composer/storage";
+import { forkHistory } from "./chat/stream/fork";
 import { useDraftStore } from "./chat/composer/drafts";
 import { applyDraftOverrideToBot, type ChatConfigPatch, type ChatControlOverride } from "./chat/composer/controls-logic";
 import { composerDraftKey, type ClientSlashCommandKind } from "./chat/composer/logic";
@@ -130,10 +132,17 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   const routed = layout.compact && !!openScreen;
   /** Paseo's header can't lead up from here: it shows Close on wider surfaces, and a restored page has no Back history. */
   const ownBack = routed && screen !== "bots" && (!hostCompact || !hasNavigated());
-  const initialSelection = (): Selection | null => params.botId ? { botId: params.botId, chatId: params.chatId || startedChat(host.id, params.draftId), ...(params.prompt ? { prompt: params.prompt, title: params.chatTitle } : {}) } : null;
+  const device = useDeviceStorage();
+  const viewKey = "@paseo-bots:native-chat";
+  const nativeChat = useSyncExternalStore(
+    (listener) => device.subscribe(listener),
+    () => device.readItemSync(viewKey) === "true",
+    () => false,
+  );
+  const initialSelection = (): Selection | null => params.botId ? { botId: params.botId, chatId: params.chatId || startedChat(host.id, params.draftId), forkId: params.forkId, ...(params.prompt ? { prompt: params.prompt, title: params.chatTitle } : {}) } : null;
   const initialPanel = () => ({ open: screen === "bot-settings" || screen === "bot-section" || (!layout.compact && params.panel === "open"), section: botSectionTitle(params.section) ? params.section as SectionId : null });
   const [selection, setSelection] = useState<Selection | null>(initialSelection);
-  const selectionKey = chatSelectionKey(host.id, selection, params.draftId);
+  const selectionKey = chatSelectionKey(host.id, selection, selection?.forkId ?? params.draftId);
   const selectionRef = useRef(selectionKey);
   selectionRef.current = selectionKey;
   const [panel, setPanel] = useState<{ open: boolean; section: SectionId | null }>(initialPanel);
@@ -743,6 +752,11 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
           // The chosen row closes this menu first, so the choices open just after.
           onSelect: () => { setTimeout(() => openPinnedOpenMenu(anchor), 0); },
         },
+        ...(typeof AgentChat === "function" ? [{
+          label: t("menus.nativeChat"),
+          selected: nativeChat,
+          onSelect: () => { void device.writeItem(viewKey, String(!nativeChat)).catch((error) => device.reportError(error)); },
+        }] : []),
         {
           label: t("menus.chatOrder"),
           trailing: listUi.chatSort === "manual" ? t("menus.manual") : t("menus.lastActivity"),
@@ -841,7 +855,8 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       onArchiveChat={(botHost, chatId, kind) => archiveChat(selectedBot, botHost, chatId, kind, selectionKey)}
       onOpenChat={(chatId) => select({ botId: selectedBot.id, chatId })}
       onOpenBotChat={(botId, chatId) => select({ botId, chatId })}
-      onNewChat={() => select({ botId: selectedBot.id, chatId: null })}
+      nativeChat={nativeChat}
+      onNewChat={(forkId) => select({ botId: selectedBot.id, chatId: null, forkId })}
       openAgent={navigation?.openAgent}
       fileContextRef={activeChatFileRef}
     />
@@ -1132,14 +1147,15 @@ interface SelectedChatProps {
   onArchiveChat(host: BotHost, chatId: string, kind: ClientSlashCommandKind): void;
   onOpenChat(chatId: string): void;
   onOpenBotChat?(botId: string, chatId: string): void;
+  nativeChat: boolean;
   /** Opens a new chat draft for this bot. */
-  onNewChat(): void;
+  onNewChat(forkId?: string): void;
   /** Paseo's navigation to an agent's own chat view; unset where the app can't navigate. */
   openAgent?: PluginHostNavigationActions["openAgent"];
   fileContextRef: MutableRefObject<ActiveChatFileContext | null>;
 }
 
-function SelectedChat({ visible, colors, theme, bot, library, selection, selectionIdentity, localHost, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onArchiveChat, onOpenChat, onOpenBotChat, onNewChat, openAgent, fileContextRef }: SelectedChatProps) {
+function SelectedChat({ visible, colors, theme, bot, library, selection, selectionIdentity, localHost, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onArchiveChat, onOpenChat, onOpenBotChat, onNewChat, nativeChat, openAgent, fileContextRef }: SelectedChatProps) {
   const host = useBotHost(bot.hostId, localHost);
   const chat = useChat(host.api, selection.chatId, host.isLocal);
   const chatId = selection.chatId;
@@ -1170,6 +1186,8 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
   const toast = useToast();
   const t = useStrings(surfaceStrings);
   const composerDrafts = useDraftStore();
+  const activeFork = useRef<symbol | null>(null);
+  useEffect(() => () => { activeFork.current = null; }, [selectionIdentity, visible]);
   const [draftOverride, setDraftOverride] = useState<ChatControlOverride>({});
   const activeProviderId = chat.agent?.provider || bot.provider;
   const providerEntry = providers.data?.find((entry) => entry.provider === activeProviderId) ?? null;
@@ -1187,7 +1205,7 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
   const start = async (message: OutgoingMessage, title?: string) => {
     if (!host.api) throw new Error(t("surface.offline", { host: host.label }));
     const effectiveBot = applyDraftOverrideToBot(bot, draftOverride);
-    const release = beginDraftCreation(composerDrafts, composerDraftKey(host.key, bot.id, null));
+    const release = beginDraftCreation(composerDrafts, composerDraftKey(host.key, bot.id, null, selection.forkId));
     try {
       // The bot's folder holds its memory and skills even when it works elsewhere.
       const home = await ensureHome({ botId: bot.id });
@@ -1283,7 +1301,21 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
       onOpenBotChat={onOpenBotChat}
       onOpenInPaseo={openInPaseo}
       drift={drift}
-      onNewChat={onNewChat}
+      nativeChat={nativeChat && visible}
+      forkId={selection.forkId}
+      onFork={chatId && host.api ? async (row) => {
+        try {
+          const request = activeFork.current = Symbol();
+          const entries = await fullTimeline(host.api!, chatId);
+          if (!visible || activeFork.current !== request) return;
+          const history = forkHistory(entries.map((entry) => ({ ...entry, item: { ...entry.item } })), row);
+          if (!history) throw new Error(t("menus.forkError"));
+          const forkId = newUuid();
+          composerDrafts.set(composerDraftKey(host.key, bot.id, null, forkId), { text: "", attachments: [history] });
+          onNewChat(forkId);
+        } catch (error) { toast.error(errorText(error)); }
+      } : undefined}
+      onNewChat={() => onNewChat()}
       onOpenAgentInPaseo={openAgentInPaseo}
     />
   );

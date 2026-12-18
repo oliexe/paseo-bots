@@ -1,5 +1,5 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import { Icon, useToast } from "@getpaseo/plugin/client/ui";
+import { AgentChat, Icon, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState } from "react";
 import { Pressable, Text, View, type LayoutRectangle } from "react-native";
 import type { toWire } from "../shared/attachments";
@@ -59,6 +59,9 @@ export interface ChatPaneProps {
   /** Updates model, thinking level or approval mode on a live local bot chat. */
   onConfigureChat?(patch: ChatConfigPatch): Promise<void>;
   /** Executes a built-in Paseo client slash command (e.g. /clear, /exit). */
+  forkId?: string;
+  onFork?(row: import("./chat/stream/fork").ForkRow): void;
+  nativeChat?: boolean;
   onClientCommand?(kind: ClientSlashCommandKind): void | Promise<void>;
   /** Shows another chat of this bot (a routine run's own chat). */
   onOpenChat(chatId: string): void;
@@ -83,13 +86,14 @@ export interface OutgoingMessage {
   attachments: ReturnType<typeof toWire>["attachments"];
 }
 
-export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, providerEntry, draftOverride, onDraftOverride, onConfigureChat, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat, onOpenAgentInPaseo }: ChatPaneProps) {
+export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, providerEntry, draftOverride, onDraftOverride, onConfigureChat, forkId, onFork, nativeChat, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat, onOpenAgentInPaseo }: ChatPaneProps) {
   const t = useStrings(surfaceStrings);
   const subagents = useChatSubagents(host, chatId);
   const running = chat.agent?.status === "running" || chat.agent?.status === "initializing";
   const empty = chat.entries.length === 0 && !chat.loading && !chat.error && (chat.agent?.pendingPermissions.length ?? 0) === 0;
   const title = chatId ? displayTitle(chat.agent?.title) : t("chat.newChat");
-  const canFind = chatId !== null && !empty;
+  const useNative = nativeChat && host.online && typeof AgentChat === "function" && !!chatId;
+  const canFind = !useNative && chatId !== null && !empty;
   const toast = useToast();
   const saved = useMessageBookmarks(bot.id, host.key, chatId);
   const [bookmarksOpen, setBookmarksOpen] = useState(false);
@@ -127,8 +131,9 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
         onMenu={onBotMenu}
         onTogglePanel={onTogglePanel}
         onFind={canFind ? () => setFindOpen((open) => !open) : undefined}
-        onBookmarks={() => setBookmarksOpen(true)}
+        onBookmarks={useNative ? undefined : () => setBookmarksOpen(true)}
       />
+      {useNative ? <AgentChat testID="bots-paseo-chat" key={chatId} agentId={chatId} hostId={host.key} /> : <>
       {chatId === null || (empty && !revealBookmark) ? (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 24 }}>
           <Avatar avatar={bot.avatar} size={56} />
@@ -139,6 +144,7 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
         </View>
       ) : (
         <ChatStream key={chatId} colors={colors} theme={theme} chat={chat} api={host.api} agentId={chatId} compact={layout.compact} platform={layout.platform} typeVersion={typeVersion} playAudio={playAudio} onOpenChat={onOpenChat} onOpenBotChat={onOpenBotChat} onOpenInPaseo={onOpenInPaseo} voice={bot.voice} findOpen={findOpen} onCloseFind={() => setFindOpen(false)} onUseDraft={(text) => void useDraft(text)}
+          onFork={onFork}
           onQuote={(row) => { try { void useDraft(quoteMessage(row.text, row.kind)); } catch (error) { toast.error(errorText(error)); } }}
           bookmarkedRows={saved.savedRows}
           onBookmark={saved.ready ? (row, keep) => void saved.change({ botId: bot.id, hostId: host.key, chatId, rowKey: row.key, role: row.kind, chatTitle: title.slice(0, 200), messageAt: row.timestamp, createdAt: new Date().toISOString() }, keep) : undefined}
@@ -173,8 +179,11 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
         layout={layout}
         keyboardOpen={keyboardOpen}
         onStart={onStart}
+        forkId={forkId}
+        onOpenInPaseo={onOpenInPaseo}
         onClientCommand={onClientCommand}
       />
+      </>}
       {bookmarksOpen ? <BookmarksSheet colors={colors} botName={bot.name} bookmarks={saved.bookmarks} onOpen={openBookmark} onRemove={(bookmark) => void saved.change(bookmark, false)} onClose={() => setBookmarksOpen(false)} /> : null}
     </View>
   );
@@ -198,7 +207,7 @@ interface HeaderProps {
   onTogglePanel(): void;
   /** Opens or closes find in chat; absent while there's nothing to find. */
   onFind?: () => void;
-  onBookmarks(): void;
+  onBookmarks?(): void;
 }
 
 // Paseo's workspace header (components/headers/screen-header.tsx, workspace-screen.tsx):
@@ -232,7 +241,7 @@ function Header({ colors, title, subtitle, hostBadge, compact, panelOpen, onBack
         </Pressable>
         <View style={{ flex: 1 }} />
         {onFind ? <HeaderButton colors={colors} compact touch icon="Search" label={t("chat.find")} onPress={onFind} /> : null}
-        <HeaderButton colors={colors} compact touch icon="Bookmark" label={t("chat.saved")} onPress={onBookmarks} />
+        {onBookmarks ? <HeaderButton colors={colors} compact touch icon="Bookmark" label={t("chat.saved")} onPress={onBookmarks} /> : null}
         <View ref={menuButton} collapsable={false}>
           <HeaderButton colors={colors} compact touch icon="Ellipsis" label={t("chat.botActions")} onPress={openMenu} />
         </View>
@@ -287,7 +296,7 @@ function Header({ colors, title, subtitle, hostBadge, compact, panelOpen, onBack
         </View>
       ) : null}
       {onFind ? <HeaderButton colors={colors} compact={compact} icon="Search" label={t("chat.find")} onPress={onFind} /> : null}
-      <HeaderButton colors={colors} compact={compact} icon="Bookmark" label={t("chat.saved")} onPress={onBookmarks} />
+      {onBookmarks ? <HeaderButton colors={colors} compact={compact} icon="Bookmark" label={t("chat.saved")} onPress={onBookmarks} /> : null}
       {/* On desktop the open panel owns its close button, so the toggle hides (workspace-explorer-toggle.tsx). */}
       {compact || !panelOpen ? (
         <HeaderButton colors={colors} compact={compact} icon="PanelRight" label={t("chat.showSettings")} expanded={panelOpen} onPress={onTogglePanel} />

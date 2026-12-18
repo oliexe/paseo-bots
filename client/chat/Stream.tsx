@@ -86,6 +86,7 @@ export interface ChatStreamProps {
   findOpen?: boolean;
   onCloseFind?(): void;
   onUseDraft?(text: string): void;
+  onFork?(row: import("./stream/fork").ForkRow): void;
   onQuote?(row: Extract<StreamRow, { kind: "user" | "assistant" }>): void;
   onBookmark?(row: Extract<StreamRow, { kind: "user" | "assistant" }>, saved: boolean): void;
   bookmarkedRows?: ReadonlySet<string>;
@@ -100,7 +101,7 @@ function isTurnRunning(chat: ChatState): boolean {
   return chat.agent?.status === "running" || chat.agent?.status === "initializing";
 }
 
-export function ChatStream({ colors, theme, chat, api, agentId, compact, platform, typeVersion, playAudio, onOpenChat, onOpenBotChat, onOpenInPaseo, botId, voice, findOpen = false, onCloseFind, onUseDraft, onQuote, onBookmark, bookmarkedRows, revealBookmark, onRevealComplete, stepsLevel = DEFAULT_AGENT_STEPS_LEVEL }: ChatStreamProps) {
+export function ChatStream({ colors, theme, chat, api, agentId, compact, platform, typeVersion, playAudio, onOpenChat, onOpenBotChat, onOpenInPaseo, botId, voice, findOpen = false, onCloseFind, onUseDraft, onQuote, onFork, onBookmark, bookmarkedRows, revealBookmark, onRevealComplete, stepsLevel = DEFAULT_AGENT_STEPS_LEVEL }: ChatStreamProps) {
   const t = useStrings(chatStrings);
   const toast = useToast();
   const sendBehavior = useSendBehavior();
@@ -363,10 +364,11 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
       highlightKey: findOpen ? found : bookmarkHighlight,
       useDraft: onUseDraft,
       quoteMessage: onQuote,
+      forkMessage: onFork,
       bookmarkMessage: onBookmark,
       bookmarkedRows,
     }),
-    [colors, theme, platform, compact, cwd, onOpenChat, onOpenBotChat, onOpenInPaseo, agentId, botId, voice, sendToAgent, playAudio, findOpen, found, onUseDraft, onQuote, onBookmark, bookmarkedRows, bookmarkHighlight],
+    [colors, theme, platform, compact, cwd, onOpenChat, onOpenBotChat, onOpenInPaseo, agentId, botId, voice, sendToAgent, playAudio, findOpen, found, onUseDraft, onQuote, onFork, onBookmark, bookmarkedRows, bookmarkHighlight],
   );
 
   // A bot that reads its replies aloud reads each one as it finishes, while its chat is open.

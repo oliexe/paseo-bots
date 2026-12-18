@@ -107,12 +107,14 @@ interface ComposerProps {
   stepsLevel?: AgentStepsLevel;
   onStepsLevelChange?(level: AgentStepsLevel): void;
   onStart(message: OutgoingMessage): Promise<void>;
+  forkId?: string;
+  onOpenInPaseo?(): void;
   onClientCommand?(kind: ClientSlashCommandKind): void | Promise<void>;
 }
 
 /** One composer per chat, so each chat keeps its own draft, height and queue. */
 export function Composer(props: ComposerProps) {
-  const draftKey = composerDraftKey(props.host.key, props.bot.id, props.agentId);
+  const draftKey = composerDraftKey(props.host.key, props.bot.id, props.agentId, props.forkId);
   return <ChatComposer key={draftKey} draftKey={draftKey} {...props} />;
 }
 
@@ -150,6 +152,7 @@ function ChatComposer({
   stepsLevel,
   onStepsLevelChange,
   onStart,
+  onOpenInPaseo,
   onClientCommand,
   draftKey,
 }: ComposerProps & { draftKey: string }) {
@@ -354,7 +357,7 @@ function ChatComposer({
     if (!anchor || (agentId === null && isDraftCreationPending(drafts, draftKey))) return;
     // Paseo's order: Add image, Paste image (phones), issues/PRs, plugin sources, Upload file.
     // Plugins can't read the clipboard or open pickers on phones, so pasting text stands in there.
-    const entries: MenuEntry[] = web
+    const entries: MenuEntry[] = layout.platform === "web"
       ? [
           { label: t("composer.addImage"), icon: "Image", onSelect: () => void pick("image/*") },
           { label: t("composer.uploadFile"), icon: "Paperclip", onSelect: () => void pick() },
@@ -364,6 +367,9 @@ function ChatComposer({
           pasteGuard.current = draftCreationGuard(drafts, draftKey);
           setPasting(true);
         } }];
+    if (layout.platform !== "web" && agentId && onOpenInPaseo) {
+      entries.push({ label: t("composer.attachPaseo"), icon: "ExternalLink", onSelect: onOpenInPaseo });
+    }
     menu.open({ anchor, align: "start", width: 220, title: t("composer.addAttachment"), entries });
   };
 

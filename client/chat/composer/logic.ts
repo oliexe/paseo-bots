@@ -143,7 +143,8 @@ export interface ComposerDraft {
 }
 
 /** One draft per chat, like Paseo's `agent:<serverId>:<agentId>` draft keys; new chats share a per-bot draft. */
-export function composerDraftKey(hostKey: string, botId: string, agentId: string | null): string {
+export function composerDraftKey(hostKey: string, botId: string, agentId: string | null, forkId?: string): string {
+  if (!agentId && forkId) return "fork:" + hostKey + ":" + botId + ":" + forkId;
   return agentId ? `agent:${hostKey}:${agentId}` : `new:${hostKey}:${botId}`;
 }
 

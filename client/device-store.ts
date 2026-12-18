@@ -85,6 +85,7 @@ export class DeviceStore implements DraftStorage {
     const item = { value, updatedAt: Date.now() };
     this.values[key] = item;
     this.dirty.set(key, item);
+    for (const listener of this.listeners) listener();
     this.blockedRevision = null;
     return this.flush();
   }

@@ -9,6 +9,7 @@ const state = vi.hoisted(() => ({
   sendBehavior: "steer" as SendBehavior,
   paseo: {},
   toastError: vi.fn(),
+  menu: vi.fn(),
   providerCommands: [] as { name: string; description: string; argumentHint: string; kind?: "command" | "skill" }[],
 }));
 
@@ -59,8 +60,8 @@ vi.mock("../client/native", () => ({
 vi.mock("../client/stop-agent", () => ({ stopAgent: vi.fn() }));
 vi.mock("../client/typography", () => ({ content: () => 15, ui: (size: number) => size }));
 vi.mock("../client/ui/Menu", () => ({
-  measureAnchor: vi.fn(async () => null),
-  useMenu: () => ({ open: vi.fn() }),
+  measureAnchor: vi.fn(async () => ({ x: 1, y: 1, width: 28, height: 28 })),
+  useMenu: () => ({ open: state.menu }),
 }));
 vi.mock("../client/ui/Tooltip", () => ({ tooltip: () => ({}) }));
 vi.mock("../client/web", () => ({
@@ -96,6 +97,8 @@ afterEach(async () => {
 });
 
 async function mountComposer(options: {
+  platform?: "ios" | "android" | "web";
+  onOpenInPaseo?(): void;
   agentId?: string | null;
   running?: boolean;
   onStart?: () => Promise<void>;
@@ -140,7 +143,8 @@ async function mountComposer(options: {
         host={host}
         agentId={agentId}
         running={options.running ?? false}
-        layout={{ compact: false, platform: "web" }}
+        layout={{ compact: false, platform: options.platform ?? "web" }}
+        onOpenInPaseo={options.onOpenInPaseo}
         keyboardOpen={false}
         onStart={onStart}
         onClientCommand={onClientCommand}
@@ -331,4 +335,19 @@ describe("Composer inline skill slash commands", () => {
     expect(menuItems()).toEqual([]);
     expect(root!.root.findAll((node) => node.props.children === "No results found.")).toHaveLength(0);
   });
+});
+
+it.each(["ios", "android", "web"] as const)("offers attachment navigation for existing native chats on %s", async (platform) => {
+  const open = vi.fn();
+  await mountComposer({ platform, onOpenInPaseo: open });
+  await act(async () => root!.root.findByProps({ accessibilityLabel: "Add attachment" }).props.onPress());
+  const entry = state.menu.mock.calls.at(-1)?.[0].entries.find((item: { label: string }) => item.label === "Attach in Paseo…");
+  entry?.onSelect();
+  expect(open).toHaveBeenCalledTimes(platform === "web" ? 0 : 1);
+});
+
+it("keeps attachment navigation out of an unsent mobile draft", async () => {
+  await mountComposer({ platform: "ios", agentId: null, onOpenInPaseo: vi.fn() });
+  await act(async () => root!.root.findByProps({ accessibilityLabel: "Add attachment" }).props.onPress());
+  expect(state.menu.mock.calls.at(-1)?.[0].entries.map((item: { label: string }) => item.label)).toEqual(["Paste text"]);
 });
