@@ -26,6 +26,7 @@ import type { ChatState } from "./useChat";
 import { HeaderButton } from "./ui/HeaderButton";
 import { useStrings } from "./i18n";
 import { surfaceStrings } from "./i18n/surface";
+import { CUSTOM_CHAT_TEST_ID, NATIVE_CHAT_TEST_ID } from "./file-link-click";
 
 type Colors = PluginTheme["colors"];
 
@@ -133,7 +134,8 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
         onFind={canFind ? () => setFindOpen((open) => !open) : undefined}
         onBookmarks={useNative ? undefined : () => setBookmarksOpen(true)}
       />
-      {useNative ? <AgentChat testID="bots-paseo-chat" key={chatId} agentId={chatId} hostId={host.key} /> : <>
+      {useNative ? <AgentChat testID={NATIVE_CHAT_TEST_ID} key={chatId} agentId={chatId} hostId={host.key} /> : (
+      <View testID={CUSTOM_CHAT_TEST_ID} style={{ flex: 1, minHeight: 0 }}>
       {chatId === null || (empty && !revealBookmark) ? (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 24 }}>
           <Avatar avatar={bot.avatar} size={56} />
@@ -183,7 +185,8 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
         onOpenInPaseo={onOpenInPaseo}
         onClientCommand={onClientCommand}
       />
-      </>}
+      </View>
+      )}
       {bookmarksOpen ? <BookmarksSheet colors={colors} botName={bot.name} bookmarks={saved.bookmarks} onOpen={openBookmark} onRemove={(bookmark) => void saved.change(bookmark, false)} onClose={() => setBookmarksOpen(false)} /> : null}
     </View>
   );

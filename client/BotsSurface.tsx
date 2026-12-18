@@ -56,13 +56,9 @@ import { useDraftStore } from "./chat/composer/drafts";
 import { applyDraftOverrideToBot, type ChatConfigPatch, type ChatControlOverride } from "./chat/composer/controls-logic";
 import { composerDraftKey, type ClientSlashCommandKind } from "./chat/composer/logic";
 import { beginDraftCreation } from "./chat/composer/draft-creation";
-import { parseWorkspaceFileLink } from "../shared/file-link";
+import { createCustomChatLinkHandlers, type ActiveChatFileContext, type FileLinkEvent } from "./file-link-click";
 
 type Colors = PluginTheme["colors"];
-
-type FileLinkNode = { getAttribute(name: "href"): string | null; closest?(selector: string): FileLinkNode | null; parentElement?: FileLinkNode | null };
-type FileLinkEvent = { preventDefault(): void; stopPropagation(): void; isTrusted?: boolean; defaultPrevented?: boolean; button?: number; shiftKey?: boolean; altKey?: boolean; target: FileLinkNode | null };
-type ActiveChatFileContext = { workspaceId: string; cwd: string; serverId: string };
 
 const SETUP_PROMPT =
   "Let's set you up. Interview me one short question at a time about what I want from you, how I like to work, and what you should never do. " +
@@ -182,37 +178,15 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   useEffect(() => {
     const doc = (globalThis as { document?: { addEventListener(type: string, fn: (event: FileLinkEvent) => void, capture: boolean): void; removeEventListener(type: string, fn: (event: FileLinkEvent) => void, capture: boolean): void } }).document;
     if (!doc) return;
-    const findHref = (target: FileLinkNode | null): string | null => {
-      const paneEl = paneRef.current as unknown as { contains?: (node: unknown) => boolean } | null;
-      if (!paneEl?.contains?.(target)) return null;
-      const anchor = (target?.closest ? target : target?.parentElement)?.closest?.("a[href]");
-      const href = anchor?.getAttribute("href") ?? "";
-      return /^[\s\u0000-\u001f]*file:/i.test(href) ? href : null;
-    };
-    const blockDefault = (event: FileLinkEvent) => {
-      if (!findHref(event.target)) return;
-      event.preventDefault();
-      event.stopPropagation();
-    };
-    const onClick = (event: FileLinkEvent) => {
-      const href = findHref(event.target);
-      if (!href) return;
-      const prevented = event.defaultPrevented === true;
-      event.preventDefault();
-      event.stopPropagation();
-      if (prevented || event.isTrusted === false || (event.button !== undefined && event.button !== 0) || event.shiftKey || event.altKey) return;
-      const { openWorkspace, toast: notify, cannotOpen } = fileActionRef.current;
-      const ctx = activeChatFileRef.current;
-      const parsed = ctx ? parseWorkspaceFileLink(href, ctx.cwd) : null;
-      const layout = ctx && parsed ? getPluginClient()?.workspaceLayout?.(ctx.workspaceId) ?? null : null;
-      if (!ctx || !parsed || !layout) { notify.error(cannotOpen); return; }
-      try {
-        layout.open({ panelId: "paseo/file", params: parsed });
-        openWorkspace?.({ workspaceId: ctx.workspaceId, serverId: ctx.serverId });
-      } catch (error) {
-        notify.error(errorText(error));
-      }
-    };
+    const { onClick, blockDefault } = createCustomChatLinkHandlers({
+      getPane: () => paneRef.current,
+      getContext: () => activeChatFileRef.current,
+      getActions: () => ({
+        ...fileActionRef.current,
+        formatError: errorText,
+        getLayout: (workspaceId) => getPluginClient()?.workspaceLayout?.(workspaceId) ?? null,
+      }),
+    });
     doc.addEventListener("click", onClick, true);
     doc.addEventListener("auxclick", blockDefault, true);
     doc.addEventListener("dragstart", blockDefault, true);
@@ -1177,12 +1151,13 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
   const cachedChats = host.isLocal && chatId ? queryClient.getQueryData<PaseoAgent[]>(["paseo-bots", "chats", host.key, bot.id]) ?? [] : [];
   const agent = (chat.agent?.workspaceId && chat.agent.cwd ? chat.agent : null)
     ?? (chatId ? cachedChats.find((entry) => entry.id === chatId && entry.workspaceId && entry.cwd) : undefined);
+  const useNative = nativeChat && visible && host.online && typeof AgentChat === "function" && !!chatId;
   useEffect(() => {
-    if (!host.isLocal || !host.online || !agent?.workspaceId || !agent.cwd) return;
+    if (useNative || !host.isLocal || !host.online || !agent?.workspaceId || !agent.cwd) return;
     const ctx: ActiveChatFileContext = { workspaceId: agent.workspaceId, cwd: agent.cwd, serverId: host.key };
     fileContextRef.current = ctx;
     return () => { if (fileContextRef.current === ctx) fileContextRef.current = null; };
-  }, [fileContextRef, host.isLocal, host.online, host.key, agent?.workspaceId, agent?.cwd]);
+  }, [fileContextRef, useNative, host.isLocal, host.online, host.key, agent?.workspaceId, agent?.cwd]);
   const toast = useToast();
   const t = useStrings(surfaceStrings);
   const composerDrafts = useDraftStore();
