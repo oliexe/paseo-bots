@@ -99,7 +99,7 @@ async function mountComposer(options: {
   agentId?: string | null;
   running?: boolean;
   onStart?: () => Promise<void>;
-  onClientCommand?: (kind: ClientSlashCommandKind) => Promise<void>;
+  onClientCommand?: (kind: ClientSlashCommandKind) => void | Promise<void>;
 } = {}) {
   const sendMock = vi.fn(async () => {});
   const agentId = options.agentId === undefined ? `agent-${chatSeq}` : options.agentId;
@@ -249,6 +249,27 @@ describe("Composer built-in client slash commands", () => {
     await typeText("/exit");
     await pressKey("Enter");
     expect(onClientCommand).toHaveBeenCalledTimes(2);
+  });
+
+  it("runs synchronous optimistic onClientCommand immediately without entering a loading state and surfaces sync errors", async () => {
+    let fail = true;
+    const onClientCommand = vi.fn(() => {
+      if (fail) throw new Error("This host is offline");
+    });
+    const { typeText, pressKey } = await mountComposer({ onClientCommand });
+
+    await typeText("/clear");
+    await pressKey("Enter");
+
+    const alert = root!.root.findByProps({ accessibilityRole: "alert" });
+    expect(alert.props.children).toBe("This host is offline");
+
+    fail = false;
+    await typeText("/clear");
+    await pressKey("Enter");
+    expect(onClientCommand).toHaveBeenCalledTimes(2);
+    expect(root!.root.findAllByProps({ accessibilityRole: "alert" })).toHaveLength(0);
+    expect(root!.root.findAllByProps({ accessibilityLabel: "Canceling agent" })).toHaveLength(0);
   });
 });
 
