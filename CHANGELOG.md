@@ -2,6 +2,39 @@
 
 Release Please writes this file from conventional commit messages (`feat:`, `fix:`, `perf:`, `docs:`).
 
+## [0.7.0](https://github.com/oliexe/paseo-bots/compare/v0.6.2...v0.7.0) (2026-12-18)
+
+
+### Features
+
+* add Agent steps detail level (Simple, Standard, Detailed) to bot chats ([#57](https://github.com/oliexe/paseo-bots/issues/57)) ([8fa45bb](https://github.com/oliexe/paseo-bots/commit/8fa45bb0edf5678bc1b3219df33a1e8aabb7045a))
+* add Paseo-style model, thinking and mode controls to bot composer ([#56](https://github.com/oliexe/paseo-bots/issues/56)) ([4a822a9](https://github.com/oliexe/paseo-bots/commit/4a822a93047fafa64085904a2704e350f10c1e8e))
+* archive chats optimistically ([#77](https://github.com/oliexe/paseo-bots/issues/77)) ([7ab52de](https://github.com/oliexe/paseo-bots/commit/7ab52de02c647bcfee5e33cdd9fad2f7cee6fb71))
+* fork bot chats, use Paseo’s chat view and attach photos via Paseo on mobile ([2bf5963](https://github.com/oliexe/paseo-bots/commit/2bf5963082e6936d8d692acbcb10e152ba846430)), closes [#41](https://github.com/oliexe/paseo-bots/issues/41) [#44](https://github.com/oliexe/paseo-bots/issues/44) [#65](https://github.com/oliexe/paseo-bots/issues/65) [#75](https://github.com/oliexe/paseo-bots/issues/75)
+* open pinned bots in Paseo chat ([#76](https://github.com/oliexe/paseo-bots/issues/76)) ([cc91b35](https://github.com/oliexe/paseo-bots/commit/cc91b356b9e81b6cdea805d43dbb2a6dea3d8db4))
+* open workspace file links in Paseo ([#58](https://github.com/oliexe/paseo-bots/issues/58)) ([7d78cd7](https://github.com/oliexe/paseo-bots/commit/7d78cd7fbe169f5ecaf8b63a306d97114b219724))
+* report delegated agent outcomes to bot chats ([#72](https://github.com/oliexe/paseo-bots/issues/72)) ([7d0e69e](https://github.com/oliexe/paseo-bots/commit/7d0e69eefe69fa7d7a239a75174c30f1cf6b5577))
+* show delegated subagents track in bot chats ([#71](https://github.com/oliexe/paseo-bots/issues/71)) ([82d4645](https://github.com/oliexe/paseo-bots/commit/82d464541d952a8efe582fff22d49e20dcb2bc4c))
+* show waiting status for chats awaiting delegated work ([#70](https://github.com/oliexe/paseo-bots/issues/70)) ([bf85b01](https://github.com/oliexe/paseo-bots/commit/bf85b01ac2d007c31ef6a4cf4edfb62541093bbe))
+* support drag-and-drop chat reordering in manual sort mode ([#62](https://github.com/oliexe/paseo-bots/issues/62)) ([0abe435](https://github.com/oliexe/paseo-bots/commit/0abe435631730ea7bce4ec0f4df19f3546f9e7e9))
+* warn when an open chat no longer matches its bot's settings ([#68](https://github.com/oliexe/paseo-bots/issues/68)) ([aa80650](https://github.com/oliexe/paseo-bots/commit/aa80650b99968d6ceb1b5ccf52b970d7f443c100)), closes [#54](https://github.com/oliexe/paseo-bots/issues/54)
+
+
+### Bug fixes
+
+* check report senders strictly and clear markers on every page ([27176bd](https://github.com/oliexe/paseo-bots/commit/27176bdb842de91eb3098c447e2a38a7ee582bdb))
+* read worktree markers only and retry unverifiable report targets ([575966d](https://github.com/oliexe/paseo-bots/commit/575966daa000bbe7c1715c37312537abf1b4f219))
+* scope delegated agent reports to marked worktrees and live bot chats ([e2d5c19](https://github.com/oliexe/paseo-bots/commit/e2d5c19161c408e996a14973a84b32f81155aacc))
+* start the paseo, claude and codex CLIs on Windows ([#74](https://github.com/oliexe/paseo-bots/issues/74)) ([19f9c2f](https://github.com/oliexe/paseo-bots/commit/19f9c2f063dc5a59cb5495eda982330087ada07c)), closes [#73](https://github.com/oliexe/paseo-bots/issues/73)
+
+
+### Documentation
+
+* describe worktree-only markers and who can set them ([7da4588](https://github.com/oliexe/paseo-bots/commit/7da45881b7ad165a955a7445ef348f43e67f3a62))
+* document delegated agent reports in README ([4bb0509](https://github.com/oliexe/paseo-bots/commit/4bb0509ea3e8ffd09a7174e4710be3599eac71d0))
+* match delegated agent report notes to the marker checks ([3c374c3](https://github.com/oliexe/paseo-bots/commit/3c374c367d41e38ae81960110e57eb4252f10e67))
+* say a main checkout's workspace marker is never used ([467dc37](https://github.com/oliexe/paseo-bots/commit/467dc37c8490aed099e2fe1df41a6cd0398fa2c9))
+
 ## [0.6.2](https://github.com/oliexe/paseo-bots/compare/v0.6.1...v0.6.2) (2026-12-16)
 
 
