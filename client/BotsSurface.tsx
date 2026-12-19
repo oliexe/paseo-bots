@@ -25,7 +25,7 @@ import { archiveBotChat } from "./chat-archive";
 import { takeIntent } from "./intent";
 import { LibraryView } from "./library/LibraryView";
 import { LibraryNavigation, type LibraryTarget } from "./navigation";
-import { chatScreen, chatSelectionKey, libraryScreen as libraryRoute, libraryTarget, startedChat, rememberStartedChat, forgetStartedChat, claimAutomaticChat, retryAutomaticChat, parentScreen, teamMapScreen, hasNavigated, type BotScreen } from "./screen-navigation";
+import { chatScreen, chatSelectionKey, libraryScreen as libraryRoute, libraryTarget, routesChatSelection, startedChat, rememberStartedChat, forgetStartedChat, claimAutomaticChat, retryAutomaticChat, parentScreen, teamMapScreen, hasNavigated, type BotScreen } from "./screen-navigation";
 import { Splash } from "./Splash";
 import { useStrings } from "./i18n";
 import { surfaceStrings } from "./i18n/surface";
@@ -118,14 +118,14 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   const menu = useMenu();
   const surfaceVisibility = useSurfaceVisibility();
   const queryClient = useQueryClient();
-  const localHost: LocalHost = { id: host.id, label: host.label };
+  const localHost: LocalHost = useMemo(() => ({ id: host.id, label: host.label }), [host.id, host.label]);
   const localProviders = useProviders(useBotHost(null, localHost));
   const resolveHost = useHostResolver(localHost);
   const exportBot = useRpc(exportBotRpc);
   const importBot = useRpc(importBotRpc);
   const importTeam = useRpc(importTeamRpc);
 
-  const routed = layout.compact && !!openScreen;
+  const routed = routesChatSelection(layout.compact, !!openScreen);
   /** Paseo's header can't lead up from here: it shows Close on wider surfaces, and a restored page has no Back history. */
   const ownBack = routed && screen !== "bots" && (!hostCompact || !hasNavigated());
   const device = useDeviceStorage();
@@ -214,7 +214,8 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   const [dragWidths, setDragWidths] = useState<{ list?: number; panel?: number }>({});
   // Re-renders the whole surface when platform accessibility text scaling changes.
   const typeVersion = useTypeScale();
-  useChatInvalidation();
+  const active = !surfaceVisibility.dormant;
+  useChatInvalidation(active);
 
   // ------------------------------------------------------------ persistence
   const draftsRef = useRef(drafts);
@@ -396,11 +397,12 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
     if (tab || currentUi().collapsed.includes(next.botId)) {
       updateUi((current) => ({ ...current, tab: tab ?? current.tab, collapsed: current.collapsed.filter((id) => id !== next.botId) }));
     }
-    if (openScreen) {
+    if (routed) {
       void flush();
-      openScreen(chatScreen(next, layout.compact ? chatHeaderTitle(next) : bot?.name || t("common.chat"), layout.compact ? undefined : nextPanel));
+      openScreen!(chatScreen(next, layout.compact ? chatHeaderTitle(next) : bot?.name || t("common.chat"), layout.compact ? undefined : nextPanel));
       return;
     }
+    void flush();
     setSelection(next);
     setTeamMap(false);
   };
@@ -632,13 +634,13 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
           const next: Selection = { botId: bot.id, chatId: null };
           setSelection(next);
           setTeamMap(false);
-          if (openScreen && surfaceVisibility.isVisible()) select(next);
+          if (routed && surfaceVisibility.isVisible()) select(next);
           return;
         }
         setSelection(null);
-        if (openScreen && surfaceVisibility.isVisible()) {
+        if (routed && surfaceVisibility.isVisible()) {
           void flush();
-          openScreen({ screenId: "bots" });
+          openScreen!({ screenId: "bots" });
         }
       },
       onBackgroundError: (error) => {
@@ -791,6 +793,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       ui={listUi}
       localHost={localHost}
       touch={isTouchLayout(layout, hasTouchScreen())}
+      active={active}
       splash={layout.compact}
       bottomInset={bottomInset}
       onToggle={(botId) =>
@@ -838,6 +841,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       selection={selection}
       selectionIdentity={selectionKey}
       visible={surfaceVisibility.visible}
+      active={active}
       localHost={localHost}
       panelOpen={panel.open}
       sidebarOpen={sidebarOpen}
@@ -854,7 +858,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
         // Finish the originating draft without interrupting a different conversation.
         if (selectionRef.current !== selectionKey) return;
         const next = { botId: selectedBot.id, chatId };
-        if (surfaceVisibility.isVisible()) select(next);
+        if (routed && surfaceVisibility.isVisible()) select(next);
         else setSelection(next);
       }}
       onArchiveChat={(botHost, chatId, kind) => archiveChat(selectedBot, botHost, chatId, kind, selectionKey)}
@@ -1141,6 +1145,8 @@ function MobileNavigation({ colors, screen, params, openScreen }: {
 interface SelectedChatProps {
   /** The Bots surface is on screen and the app is in front. */
   visible: boolean;
+  /** False while the surface is dormant or hidden; pauses chat sync and unmounts the stream. */
+  active: boolean;
   colors: Colors;
   /** The full theme, threaded to the stream for genui cards. */
   theme: PluginTheme;
@@ -1171,9 +1177,9 @@ interface SelectedChatProps {
   fileContextRef: MutableRefObject<ActiveChatFileContext | null>;
 }
 
-function SelectedChat({ visible, colors, theme, bot, library, selection, selectionIdentity, localHost, panelOpen, sidebarOpen, onToggleSidebar, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onArchiveChat, onOpenChat, onOpenBotChat, onNewChat, nativeChat, openAgent, fileContextRef }: SelectedChatProps) {
+function SelectedChat({ visible, active, colors, theme, bot, library, selection, selectionIdentity, localHost, panelOpen, sidebarOpen, onToggleSidebar, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onArchiveChat, onOpenChat, onOpenBotChat, onNewChat, nativeChat, openAgent, fileContextRef }: SelectedChatProps) {
   const host = useBotHost(bot.hostId, localHost);
-  const chat = useChat(host.api, selection.chatId, host.isLocal);
+  const chat = useChat(host.api, selection.chatId, host.isLocal, active);
   const chatId = selection.chatId;
   const openAgentInPaseo = useMemo(
     () => (openAgent && host.online ? (agentId: string) => openAgent({ agentId, serverId: host.key }) : undefined),
@@ -1300,6 +1306,7 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
       host={host}
       chat={chat}
       chatId={selection.chatId}
+      active={active}
       panelOpen={panelOpen}
       sidebarOpen={sidebarOpen}
       onToggleSidebar={onToggleSidebar}

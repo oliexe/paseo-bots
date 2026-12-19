@@ -37,6 +37,39 @@ describe("web chat list measurements", () => {
     expect(disconnect).toHaveBeenCalledOnce();
   });
 
+  it("coalesces resize callbacks into one per animation frame and cancels the pending frame on dispose", async () => {
+    const observed: unknown[] = [];
+    const disconnect = vi.fn();
+    let resize!: () => void;
+    let nextId = 1;
+    const queue = new Map<number, () => void>();
+    const cancelAnimationFrame = vi.fn((id: number) => { queue.delete(id); });
+    vi.stubGlobal("requestAnimationFrame", vi.fn((callback: () => void) => { const id = nextId++; queue.set(id, callback); return id; }));
+    vi.stubGlobal("cancelAnimationFrame", cancelAnimationFrame);
+    vi.stubGlobal("ResizeObserver", class { constructor(callback: () => void) { resize = callback; } observe(node: unknown) { observed.push(node); } disconnect = disconnect; });
+    const { watchWebListSize } = await import("../client/web");
+    const content = {}, node = { firstElementChild: content };
+    const changed = vi.fn();
+    const stop = watchWebListSize({ getScrollableNode: () => node }, changed);
+    expect(observed).toEqual([node, content]);
+    expect(changed).toHaveBeenCalledOnce();
+
+    resize();
+    resize();
+    expect(changed).toHaveBeenCalledTimes(1);
+    expect(queue.size).toBe(1);
+    const [pending] = [...queue.entries()];
+    queue.delete(pending![0]);
+    pending![1]();
+    expect(changed).toHaveBeenCalledTimes(2);
+
+    resize();
+    expect(queue.size).toBe(1);
+    stop();
+    expect(cancelAnimationFrame).toHaveBeenCalledOnce();
+    expect(disconnect).toHaveBeenCalledOnce();
+  });
+
   it("still aligns once when ResizeObserver is unavailable", async () => {
     vi.stubGlobal("ResizeObserver", undefined);
     const { watchWebListSize } = await import("../client/web");

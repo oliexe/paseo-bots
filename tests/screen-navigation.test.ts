@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { BOT_SCREENS, chatScreen, chatSelectionKey, libraryScreen, libraryTarget, rememberStartedChat, forgetStartedChat, startedChat, claimAutomaticChat, retryAutomaticChat, resolveBotScreen, parentScreen, teamMapScreen, pinnedBotScreen, latestChat, paseoAgentUrl } from "../client/screen-navigation";
+import { BOT_SCREENS, chatScreen, chatSelectionKey, routesChatSelection, libraryScreen, libraryTarget, rememberStartedChat, forgetStartedChat, startedChat, claimAutomaticChat, retryAutomaticChat, resolveBotScreen, parentScreen, teamMapScreen, pinnedBotScreen, latestChat, paseoAgentUrl } from "../client/screen-navigation";
 import type { LibraryTarget } from "../client/navigation";
 
 describe("mobile screen navigation", () => {
@@ -10,6 +10,12 @@ describe("mobile screen navigation", () => {
     expect(chatSelectionKey("host-a", { botId: "bot-b", chatId: null }, "draft-a")).not.toBe(pending);
     expect(chatSelectionKey("host-a", { botId: "bot-a", chatId: null }, "draft-b")).not.toBe(pending);
     expect(chatSelectionKey("host-a", { botId: "bot-a", chatId: "chat-a" }, "draft-a")).not.toBe(pending);
+  });
+
+  it("routes chat selection only on compact screens, leaving desktop selection local", () => {
+    expect(routesChatSelection(false, true)).toBe(false);
+    expect(routesChatSelection(true, true)).toBe(true);
+    expect(routesChatSelection(true, false)).toBe(false);
   });
 
   it("persists chat IDs and desktop settings panels without carrying a draft prompt forward", () => {

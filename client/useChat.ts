@@ -91,6 +91,10 @@ function message(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
 
+function isPermanentAgentError(text: string): boolean {
+  return /agent not found|agentnotfounderror/i.test(text);
+}
+
 interface ScopedChatState {
   api: PaseoApi | null;
   agentId: string | null;
@@ -108,28 +112,44 @@ function initialChatState(api: PaseoApi | null, agentId: string | null): ChatSta
  * the tail page once, then only what's new ("after" the end cursor) on each live
  * event, merged by the projected entry's first seq. Older pages load on demand.
  */
-export function useChat(api: PaseoApi | null, agentId: string | null, restoreCards = true): ChatState {
+export function useChat(api: PaseoApi | null, agentId: string | null, restoreCards = true, active = true): ChatState {
   const restore = useRpc(interactionRestoreRpc);
   const restoreRef = useRef(restore);
   restoreRef.current = restore;
   const [scoped, setScoped] = useState<ScopedChatState>(() => ({ api, agentId, state: initialChatState(api, agentId) }));
+  const latestScoped = useRef(scoped);
+  latestScoped.current = scoped;
+  const scope = useRef<{ api: PaseoApi | null; agentId: string | null }>({ api, agentId });
   const actions = useRef<{ api: PaseoApi | null; agentId: string | null; loadOlder(): void; retry(): void }>({ api: null, agentId: null, loadOlder: noop, retry: noop });
 
   useEffect(() => {
     const setState = (next: ChatState | ((current: ChatState) => ChatState)) => {
-      setScoped((prev) => {
-        const base = prev.api === api && prev.agentId === agentId ? prev.state : initialChatState(api, agentId);
-        return { api, agentId, state: typeof next === "function" ? next(base) : next };
-      });
+      const prev = latestScoped.current;
+      const same = prev.api === api && prev.agentId === agentId;
+      const base = same ? prev.state : initialChatState(api, agentId);
+      const state = typeof next === "function" ? next(base) : next;
+      if (same && state === prev.state) return;
+      const updated = { api, agentId, state };
+      latestScoped.current = updated;
+      setScoped(updated);
     };
     if (!api || !agentId) {
-      setScoped({ api, agentId, state: EMPTY });
+      scope.current = { api, agentId };
+      const nextScoped = { api, agentId, state: EMPTY };
+      latestScoped.current = nextScoped;
+      setScoped(nextScoped);
       actions.current = { api: null, agentId: null, loadOlder: noop, retry: noop };
+      return;
+    }
+    const sameScope = scope.current.api === api && scope.current.agentId === agentId;
+    scope.current = { api, agentId };
+    if (!active) {
+      actions.current = { api, agentId, loadOlder: noop, retry: noop };
       return;
     }
     // A chat seen before shows what it showed then while the tail sync refreshes it.
     const cached = cachedChat(api, agentId);
-    setScoped({ api, agentId, state: initialChatState(api, agentId) });
+    if (!sameScope) setScoped({ api, agentId, state: initialChatState(api, agentId) });
     const handle = api.agents.ref(agentId);
     let disposed = false;
     let endCursor: Cursor | null = cached?.endCursor ?? null;
@@ -138,6 +158,7 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
     let queued: "tail" | "after" | null = null;
     let olderBusy = false;
     let timer: ReturnType<typeof setTimeout> | null = null;
+    let permanentError = false;
     // The first tail read after switching back must not roll the cached chat back (#35).
     let keepNewer = !!cached;
     let entries: ChatEntry[] = cached?.entries ?? [];
@@ -211,7 +232,11 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
             entries = mergeEntries(entries, page.entries);
             agent = agentFrom(page, agent);
             save();
-            setState((current) => ({ ...current, entries, agent: agentFrom(page, current.agent), loading: false, error: recoveryError, retrying: false }));
+            setState((current) => {
+              const nextAgent = agentFrom(page, current.agent);
+              if (current.entries === entries && current.agent === nextAgent && !current.loading && current.error === recoveryError && !current.retrying) return current;
+              return { ...current, entries, agent: nextAgent, loading: false, error: recoveryError, retrying: false };
+            });
             break;
           }
           // A new epoch or a gap means our cursor no longer lines up: the page is a fresh tail.
@@ -226,20 +251,31 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
           if (reset) hasOlder = page.hasOlder;
           agent = agentFrom(page, agent);
           save();
-          setState((current) => ({
-            ...current,
-            entries,
-            agent: agentFrom(page, current.agent),
-            loading: false,
-            error: recoveryError,
-            retrying: false,
-            hasOlder: reset ? page.hasOlder : current.hasOlder,
-          }));
+          setState((current) => {
+            const nextAgent = agentFrom(page, current.agent);
+            const nextHasOlder = reset ? page.hasOlder : current.hasOlder;
+            if (current.entries === entries && current.agent === nextAgent && !current.loading && current.error === recoveryError && !current.retrying && current.hasOlder === nextHasOlder) {
+              return current;
+            }
+            return {
+              ...current,
+              entries,
+              agent: nextAgent,
+              loading: false,
+              error: recoveryError,
+              retrying: false,
+              hasOlder: nextHasOlder,
+            };
+          });
           if (!page.hasNewer || page.entries.length === 0) break;
           replace = false;
         }
       } catch (error) {
-        if (!disposed) setState((current) => ({ ...current, loading: false, retrying: false, error: message(error) }));
+        const text = message(error);
+        if (!disposed) {
+          if (isPermanentAgentError(text)) permanentError = true;
+          setState((current) => ({ ...current, loading: false, retrying: false, error: text }));
+        }
       } finally {
         busy = false;
         if (queued && !disposed) {
@@ -251,10 +287,10 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
     };
 
     const schedule = () => {
-      if (timer) return;
+      if (timer || permanentError) return;
       timer = setTimeout(() => {
         timer = null;
-        void sync("after");
+        if (!permanentError) void sync("after");
       }, 80);
     };
 
@@ -302,24 +338,27 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
     };
 
     const retry = () => {
+      permanentError = false;
       setState((current) => ({ ...current, retrying: true }));
       void sync("tail");
     };
+
     actions.current = { api, agentId, loadOlder, retry };
 
     let stopTimeline: (() => void) | null = null;
     let resubscribe: ReturnType<typeof setTimeout> | null = null;
     const listen = () => {
       stopTimeline = handle.timeline.subscribe((event) => {
+        if (permanentError) return;
         const kind = (event as { event?: { type?: string } }).event?.type;
         if (kind === "replacement") void sync("tail");
         else if (kind === "error") {
           // The subscription has released itself; without a new one the chat would freeze.
           stopTimeline = null;
-          if (disposed || resubscribe) return;
+          if (disposed || resubscribe || permanentError) return;
           resubscribe = setTimeout(() => {
             resubscribe = null;
-            if (disposed) return;
+            if (disposed || permanentError) return;
             listen();
             schedule();
           }, RESUBSCRIBE_MS);
@@ -327,16 +366,16 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
       });
     };
     listen();
-    void sync("tail");
+    void sync(endCursor ? "after" : "tail");
     const poll = setInterval(() => {
-      if (!disposed && !busy && !olderBusy) schedule();
+      if (!disposed && !busy && !olderBusy && !permanentError) schedule();
     }, CHAT_POLL_MS);
     const unsubscribeAgent = handle.subscribe(() => {
       const snapshot = handle.current();
       if (!snapshot || disposed) return;
       agent = snapshot;
       save();
-      setState((current) => ({ ...current, agent: snapshot }));
+      setState((current) => (current.agent === snapshot ? current : { ...current, agent: snapshot }));
     });
     void handle
       .refresh()
@@ -344,7 +383,7 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
         if (!result || disposed) return;
         agent = result.agent;
         save();
-        setState((current) => ({ ...current, agent: result.agent }));
+        setState((current) => (current.agent === result.agent ? current : { ...current, agent: result.agent }));
       })
       .catch(() => {});
 
@@ -356,7 +395,7 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
       stopTimeline?.();
       unsubscribeAgent();
     };
-  }, [api, agentId, restoreCards]);
+  }, [api, agentId, restoreCards, active]);
 
   const loadOlder = useCallback(() => {
     if (actions.current.api === api && actions.current.agentId === agentId) actions.current.loadOlder();
