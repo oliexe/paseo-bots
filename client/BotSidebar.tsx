@@ -1,6 +1,7 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PaseoAgent } from "./paseo";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
+import { useIsFetching } from "@tanstack/react-query";
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Animated, Easing, Platform, Pressable, Text, View, type LayoutRectangle, type ScrollView as NativeScrollView } from "react-native";
 import type { Bot, BotGroup, BotListUi } from "../shared/bot";
@@ -16,7 +17,7 @@ import { ui } from "./typography";
 import { SearchField } from "./panel/controls";
 import { contextMenuProps, measureAnchor } from "./ui/Menu";
 import { tooltip } from "./ui/Tooltip";
-import { listenForSidebarChatReorder, trackSidebarPosition, type SidebarChatDragState } from "./web";
+import { listenForSidebarChatReorder, trackNativeSidebarPosition, trackSidebarPosition, type SidebarChatDragState } from "./web";
 import { useStrings } from "./i18n";
 import { surfaceStrings } from "./i18n/surface";
 
@@ -83,6 +84,9 @@ export function BotSidebar(props: BotSidebarProps) {
   const tokens = nativeTokens(colors);
   const [query, setQuery] = useState("");
   const listRef = useRef<NativeScrollView>(null);
+  const [nativePosition] = useState(() => Platform.OS === "web" ? null : trackNativeSidebarPosition(() => listRef.current));
+  const loadingChats = useIsFetching({ queryKey: ["paseo-bots", "chats"], predicate: (query) => query.state.status === "pending" });
+  nativePosition?.setLoading(loadingChats > 0);
   const capturePosition = useRef(() => {});
   // A Chat route gets a fresh list. Only lists with the same host, team and
   // filtering/order preferences share an anchor; Chat identity is deliberately absent.
@@ -90,7 +94,7 @@ export function BotSidebar(props: BotSidebarProps) {
     listUi.chatSort, listUi.showArchived, listUi.collapsed, listUi.pinnedCollapsed,
     listUi.pinnedChats, listUi.chatOrder]);
   useLayoutEffect(() => {
-    const tracking = trackSidebarPosition(listRef.current, positionKey);
+    const tracking = nativePosition ? nativePosition.track(positionKey) : trackSidebarPosition(listRef.current, positionKey);
     capturePosition.current = tracking.capture;
     return () => { capturePosition.current = () => {}; tracking.dispose(); };
   }, [positionKey]);
@@ -123,6 +127,7 @@ export function BotSidebar(props: BotSidebarProps) {
         keyboardShouldPersistTaps="handled"
         showsVerticalScrollIndicator={false}
         contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 2, paddingBottom: 16 }}
+        {...nativePosition?.scrollProps}
       >
         {pins.length > 0 ? <PinnedSection {...rowProps} pins={pins} botById={listedBots} tokens={tokens} /> : null}
         {available.length > 0 || hiddenArchivedCount > 0 ? <SectionHeader colors={colors} onDisplayMenu={props.onDisplayMenu} /> : null}

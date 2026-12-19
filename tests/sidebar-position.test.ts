@@ -107,3 +107,126 @@ describe("sidebar route scroll anchors", () => {
     } finally { vi.doMock("react-native", () => ({ Platform: { OS: "web" } })); }
   });
 });
+
+describe("native sidebar scroll positions", () => {
+  const layout = (height: number) => ({ nativeEvent: { layout: { height } } }) as never;
+  const scroll = (y: number) => ({ nativeEvent: { contentOffset: { y } } }) as never;
+
+  it("restores scroll offset on remount with the same positionKey", async () => {
+    const { trackNativeSidebarPosition } = await import("../client/web");
+    const aList = { scrollTo: vi.fn() }, a = trackNativeSidebarPosition(() => aList);
+    const tracking = a.track("k");
+    a.scrollProps.onLayout(layout(200));
+    a.scrollProps.onContentSizeChange(320, 1000);
+    a.scrollProps.onScroll(scroll(400));
+    tracking.dispose();
+
+    const bList = { scrollTo: vi.fn() }, b = trackNativeSidebarPosition(() => bList);
+    b.track("k");
+    b.scrollProps.onLayout(layout(200));
+    b.scrollProps.onContentSizeChange(320, 1000);
+    expect(bList.scrollTo).toHaveBeenCalledWith({ y: 400, animated: false });
+  });
+
+  it("isolates different positionKeys", async () => {
+    const { trackNativeSidebarPosition } = await import("../client/web");
+    const aList = { scrollTo: vi.fn() }, a = trackNativeSidebarPosition(() => aList);
+    a.track("k");
+    a.scrollProps.onLayout(layout(200));
+    a.scrollProps.onContentSizeChange(320, 1000);
+    a.scrollProps.onScroll(scroll(400));
+
+    const bList = { scrollTo: vi.fn() }, b = trackNativeSidebarPosition(() => bList);
+    b.track("other");
+    b.scrollProps.onLayout(layout(200));
+    b.scrollProps.onContentSizeChange(320, 1000);
+    expect(bList.scrollTo).not.toHaveBeenCalled();
+  });
+
+  it("waits for content without overwriting pending anchor on clamped scrolls", async () => {
+    const { trackNativeSidebarPosition } = await import("../client/web");
+    const aList = { scrollTo: vi.fn() }, a = trackNativeSidebarPosition(() => aList);
+    a.track("k");
+    a.scrollProps.onLayout(layout(200));
+    a.scrollProps.onContentSizeChange(320, 1000);
+    a.scrollProps.onScroll(scroll(400));
+
+    const bList = { scrollTo: vi.fn() }, b = trackNativeSidebarPosition(() => bList);
+    b.track("k");
+    b.scrollProps.onLayout(layout(200));
+    b.scrollProps.onContentSizeChange(320, 300);
+    expect(bList.scrollTo).not.toHaveBeenCalled();
+    b.scrollProps.onScroll(scroll(100));
+    b.scrollProps.onContentSizeChange(320, 1000);
+    expect(bList.scrollTo).toHaveBeenCalledWith({ y: 400, animated: false });
+  });
+
+  it("cancels pending restore on user drag", async () => {
+    const { trackNativeSidebarPosition } = await import("../client/web");
+    const aList = { scrollTo: vi.fn() }, a = trackNativeSidebarPosition(() => aList);
+    a.track("k");
+    a.scrollProps.onLayout(layout(200));
+    a.scrollProps.onContentSizeChange(320, 1000);
+    a.scrollProps.onScroll(scroll(400));
+
+    const bList = { scrollTo: vi.fn() }, b = trackNativeSidebarPosition(() => bList);
+    b.track("k");
+    b.scrollProps.onLayout(layout(200));
+    b.scrollProps.onScrollBeginDrag();
+    b.scrollProps.onContentSizeChange(320, 1000);
+    expect(bList.scrollTo).not.toHaveBeenCalled();
+  });
+
+  it("tolerates sub-pixel offsets, clamps a shortened list once loaded, and keeps pending while the ref is null", async () => {
+    const { trackNativeSidebarPosition } = await import("../client/web");
+    const aList = { scrollTo: vi.fn() }, a = trackNativeSidebarPosition(() => aList);
+    const tracking = a.track("sub");
+    a.scrollProps.onLayout(layout(200));
+    a.scrollProps.onContentSizeChange(320, 1000);
+    a.scrollProps.onScroll(scroll(400.33));
+    tracking.dispose();
+
+    const bList = { scrollTo: vi.fn() }, b = trackNativeSidebarPosition(() => bList);
+    b.track("sub");
+    b.scrollProps.onLayout(layout(200));
+    b.scrollProps.onContentSizeChange(320, 600);
+    expect(bList.scrollTo).toHaveBeenCalledWith({ y: 400, animated: false });
+
+    const s = trackNativeSidebarPosition(() => null);
+    s.track("short");
+    s.scrollProps.onLayout(layout(200));
+    s.scrollProps.onContentSizeChange(320, 1000);
+    s.scrollProps.onScroll(scroll(400));
+
+    let cList: { scrollTo: ReturnType<typeof vi.fn<(options: { y: number; animated: boolean }) => void>> } | null = null;
+    const c = trackNativeSidebarPosition(() => cList);
+    c.track("short");
+    c.scrollProps.onLayout(layout(200));
+    expect(() => c.scrollProps.onContentSizeChange(320, 1000)).not.toThrow();
+
+    cList = { scrollTo: vi.fn() };
+    c.scrollProps.onContentSizeChange(320, 500);
+    expect(cList.scrollTo).not.toHaveBeenCalled();
+    c.setLoading(false);
+    c.scrollProps.onContentSizeChange(320, 501);
+    expect(cList.scrollTo).toHaveBeenCalledWith({ y: 301, animated: false });
+  });
+
+  it("does not restore a new positionKey from the previous scope's content height", async () => {
+    const { trackNativeSidebarPosition } = await import("../client/web");
+    const a = trackNativeSidebarPosition(() => null);
+    a.track("b");
+    a.scrollProps.onLayout(layout(200));
+    a.scrollProps.onContentSizeChange(320, 1000);
+    a.scrollProps.onScroll(scroll(600));
+
+    const tList = { scrollTo: vi.fn() }, t = trackNativeSidebarPosition(() => tList);
+    t.track("a");
+    t.scrollProps.onLayout(layout(200));
+    t.scrollProps.onContentSizeChange(320, 1000);
+    t.track("b");
+    expect(tList.scrollTo).not.toHaveBeenCalled();
+    t.scrollProps.onContentSizeChange(320, 1000);
+    expect(tList.scrollTo).toHaveBeenCalledWith({ y: 600, animated: false });
+  });
+});
