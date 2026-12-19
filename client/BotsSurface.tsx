@@ -10,13 +10,13 @@ import { randomSeed } from "../shared/avatar";
 import { applyDefaults, DEFAULT_AUTO_RENAME, DEFAULT_BOT_DEFAULTS, DEFAULT_BOT_LIST_UI, EMPTY_LIBRARY, newBotId, newGroupId, presetFromBot, pushHistory, type Bot, type BotGroup, type BotListUi, type Library } from "../shared/bot";
 import { saveTeam, tabOf, teamTabs, withoutBot } from "../shared/groups";
 import { addImportedBots } from "../shared/library";
-import { autoRenameModelLabel, chatSettingsDrift, displayTitle, formatProviderModel, startBotChat, syncBotWorkspaceTitle } from "../shared/chat";
+import { autoRenameModelLabel, chatSettingsDrift, displayTitle, formatProviderModel, isBotWorkspace, startBotChat, syncBotWorkspaceTitle, type BotWorkspaceCandidate } from "../shared/chat";
 import { moveKey } from "../shared/sidebar";
 import { chatTranscript } from "../shared/transcript";
 import { chatConfigureRpc, chatRenameRpc, chatSuggestTitleRpc, ensureBotHomeRpc, MAX_CHAT_TITLE_CHARS, mountRpc, exportBotRpc, importBotRpc, importTeamRpc, systemPromptRpc } from "../shared/rpc";
 import { botFromPreset, newBot } from "../shared/templates";
 import { AvatarTheme } from "./Avatar";
-import { AutoRenameDialog, botMenuEntries, chatMenuEntries, ExportDialog, NewBotDialog, RenameDialog } from "./BotDialogs";
+import { AutoRenameDialog, botMenuEntries, chatMenuEntries, ExportDialog, NewBotDialog, RenameDialog, type BotMenuActions } from "./BotDialogs";
 import { BotSidebar, type ChatMenuContext, type MenuSource, type Selection } from "./BotSidebar";
 import { ChatPane, type ChatDriftNotice, type OutgoingMessage } from "./ChatPane";
 import { getPluginClient, playAudioDataUrl } from "./plugin-client";
@@ -38,7 +38,7 @@ import { hasTouchScreen, webViewportWidth } from "./web";
 import { readCachedSurfaceWidth, rememberSurfaceWidth } from "./surface-width";
 import { fitColumns, isStacked, isTouchLayout } from "../shared/layout";
 import { confirmDialog, errorText, nativeTokens } from "./native";
-import { measureAnchor, MenuProvider, useMenu } from "./ui/Menu";
+import { measureAnchor, MenuProvider, useMenu, type MenuEntry } from "./ui/Menu";
 import { useTooltipTheme } from "./ui/Tooltip";
 import { homeIndicatorInset, useKeyboardHeight } from "./keyboard";
 import { newMessageId } from "./sent-attachments";
@@ -66,6 +66,10 @@ const SETUP_PROMPT =
 
 /** Autosave delay after the last edit in the settings panel. */
 const SAVE_DELAY_MS = 600;
+
+// A draft's new chat may mount on a fresh screen. Hand off the request once,
+// without persisting the temporary view in navigation history or device settings.
+let pendingNativeChat: string | null = null;
 
 interface BotsSurfaceProps extends Omit<PluginScreenProps, "openScreen"> {
   screen?: BotScreen;
@@ -178,6 +182,21 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   const [autoRenameSettings, setAutoRenameSettings] = useState(false);
   const [exporting, setExporting] = useState<Bot | null>(null);
   const [drafts, setDrafts] = useState<Record<string, BotEdit>>({});
+  const allBots = settings.status === "ready"
+    ? settings.values.bots.map((bot) => drafts[bot.id] ? mergeBotEdit(bot, drafts[bot.id]!) : bot)
+    : [];
+  const selectedBot = selection ? allBots.find((bot) => bot.id === selection.botId) : undefined;
+  const selectedHost = useBotHost(selectedBot?.hostId ?? null, localHost);
+  const canEmbed = selectedHost.online && typeof AgentChat === "function";
+  const chatKey = selectedBot && selection?.chatId ? chatSelectionKey(selectedHost.key, selection) : null;
+  const [temporaryNativeChat, setTemporaryNativeChat] = useState<string | null>(null);
+  const isTemporaryNative = chatKey !== null && (temporaryNativeChat === chatKey || pendingNativeChat === chatKey);
+  useEffect(() => {
+    if (pendingNativeChat === chatKey) pendingNativeChat = null;
+    setTemporaryNativeChat(isTemporaryNative && !nativeChat ? chatKey : null);
+  }, [chatKey, nativeChat, isTemporaryNative]);
+  const effectiveNativeChat = nativeChat || isTemporaryNative;
+  const useNative = effectiveNativeChat && canEmbed && surfaceVisibility.visible && !!chatKey;
   // List state (collapsed groups, pins, order, display options) applies at once and saves behind.
   const [uiOverride, setUiOverride] = useState<BotListUi | null>(null);
   const uiRef = useRef<BotListUi | null>(null);
@@ -367,13 +386,11 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
     setDragWidths({});
     updateUi((current) => ({ ...current, [key]: Math.round(width) }));
   };
-  const allBots = settings.values.bots.map((bot) => drafts[bot.id] ? mergeBotEdit(bot, drafts[bot.id]!) : bot);
   const library = settings.values.library ?? EMPTY_LIBRARY;
   const groups = settings.values.groups ?? [];
   const listed = allBots
     .filter((bot) => listUi.showArchived || !bot.archived)
     .sort((a, b) => Number(b.pinned) - Number(a.pinned));
-  const selectedBot = selection ? allBots.find((bot) => bot.id === selection.botId) : undefined;
   const archivedCount = allBots.filter((bot) => bot.archived).length;
   const tabs = teamTabs(groups, listed);
   const openTab = tabs.find((tab) => tab.id === listUi.tab) ?? tabs[0] ?? null;
@@ -397,6 +414,8 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       updateUi((current) => ({ ...current, tab: tab ?? current.tab, collapsed: current.collapsed.filter((id) => id !== next.botId) }));
     }
     if (openScreen) {
+      // Paseo may retain the previous screen in its back stack.
+      if (next.chatId !== selection?.chatId || next.botId !== selection?.botId) setTemporaryNativeChat(null);
       void flush();
       openScreen(chatScreen(next, layout.compact ? chatHeaderTitle(next) : bot?.name || t("common.chat"), layout.compact ? undefined : nextPanel));
       return;
@@ -511,19 +530,27 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       .then(() => toast.show(done, { variant: "success" }))
       .catch(() => toast.error(t("surface.unableToCopy")));
 
-  const openBotMenu = (bot: Bot, anchor: LayoutRectangle, source: MenuSource) => {
+  const openBotMenu = (bot: Bot, anchor: LayoutRectangle, source: MenuSource, chatHeader?: BotMenuActions["chatHeader"]) => {
     const botHost = resolveHost(bot.hostId);
     const chats = queryClient.getQueryData<PaseoAgent[]>(["paseo-bots", "chats", botHost.key, bot.id]) ?? [];
-    const workspaceId = chats.find((chat) => chat.workspaceId)?.workspaceId;
+    const agentId = chatHeader && selection?.chatId;
+    const workspaceId = chats.find((chat) => chat.workspaceId)?.workspaceId
+      ?? (chatHeader && !agentId ? queryClient.getQueryData<BotWorkspaceCandidate[]>(["paseo-bots", "all-workspaces", botHost.key])
+        ?.find((workspace) => isBotWorkspace(workspace, bot))?.id : undefined);
+    const openAgent = navigation?.openAgent;
     const openWorkspace = navigation?.openWorkspace;
+    const openStandalone = agentId
+      ? openAgent && (() => openAgent({ agentId, serverId: botHost.key }))
+      : openWorkspace && workspaceId ? () => openWorkspace({ workspaceId, serverId: botHost.key }) : undefined;
     menu.open({
       anchor,
       align: source === "kebab" ? "end" : "start",
-      width: 220,
-      title: t("menus.botActions"),
+      width: chatHeader ? 300 : 220,
+      title: chatHeader ? t("menus.chatActions") : t("menus.botActions"),
       entries: botMenuEntries({
         bot,
-        onOpenInPaseo: openWorkspace && workspaceId && botHost.online ? () => openWorkspace({ workspaceId, serverId: botHost.key }) : undefined,
+        chatHeader,
+        onOpenInPaseo: botHost.online ? openStandalone : undefined,
         onOpenSettings: () => openPanel(bot, layout.compact ? null : "identity"),
         onTogglePin: () => void updateBot(bot.id, { pinned: !bot.pinned }),
         inSidebar: listUi.sidebarBots.includes(bot.id),
@@ -727,6 +754,12 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
     });
   };
 
+  const nativeChatToggle: MenuEntry = {
+    label: t("menus.nativeChat"),
+    selected: nativeChat,
+    onSelect: () => { void device.writeItem(viewKey, String(!nativeChat)).catch((error) => device.reportError(error)); },
+  };
+
   const openDisplayMenu = (anchor: LayoutRectangle) => {
     menu.open({
       anchor,
@@ -745,11 +778,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
           // The chosen row closes this menu first, so the choices open just after.
           onSelect: () => { setTimeout(() => openPinnedOpenMenu(anchor), 0); },
         },
-        ...(typeof AgentChat === "function" ? [{
-          label: t("menus.nativeChat"),
-          selected: nativeChat,
-          onSelect: () => { void device.writeItem(viewKey, String(!nativeChat)).catch((error) => device.reportError(error)); },
-        }] : []),
+        ...(typeof AgentChat === "function" ? [nativeChatToggle] : []),
         {
           label: t("menus.chatOrder"),
           trailing: listUi.chatSort === "manual" ? t("menus.manual") : t("menus.lastActivity"),
@@ -775,11 +804,18 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
     });
   };
 
-  /** The chat header's bot menu has no anchor of its own; hang it from the pane's top-right corner. */
-  const openBotMenuFromPane = (bot: Bot) =>
-    void measureAnchor(paneRef).then((rect) =>
-      openBotMenu(bot, rect ? { x: rect.x + rect.width - 44, y: rect.y, width: 36, height: 36 } : { x: 0, y: 0, width: 0, height: 0 }, "kebab"),
-    );
+  const openHeaderMenu = async (anchor: LayoutRectangle | null, onAttach?: () => void) => {
+    if (!selectedBot) return;
+    if (!anchor) {
+      const rect = await measureAnchor(paneRef);
+      anchor = rect ? { x: rect.x + rect.width - 44, y: rect.y, width: 36, height: 36 } : { x: 0, y: 0, width: 0, height: 0 };
+    }
+    openBotMenu(selectedBot, anchor, "kebab", {
+      onAttach: useNative ? undefined : onAttach,
+      onReturn: useNative && !nativeChat ? () => setTemporaryNativeChat(null) : undefined,
+      nativeChatToggle: canEmbed ? nativeChatToggle : undefined,
+    });
+  };
 
   const sidebar = (
     <BotSidebar
@@ -828,6 +864,21 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       }
     : null;
 
+  const onStarted = (chatId: string, forAttachment = false) => {
+    rememberStartedChat(host.id, params.draftId, chatId);
+    // Finish the originating draft without interrupting a different conversation.
+    if (!selectedBot || selectionRef.current !== selectionKey) return;
+    const next = { botId: selectedBot.id, chatId };
+    if (forAttachment && !nativeChat) pendingNativeChat = chatSelectionKey(selectedHost.key, next);
+    if (surfaceVisibility.isVisible()) select(next);
+    else setSelection(next);
+  };
+
+  const openNativeChat = (id: string) => {
+    if (selection?.chatId === null) onStarted(id, true);
+    else setTemporaryNativeChat(chatKey);
+  };
+
   const selectedChat = () => selectedBot && selection ? (
     <SelectedChat
       key={`${selectedBot.hostId ?? host.id}:${selectedBot.id}:${selection.chatId ?? "new"}`}
@@ -838,7 +889,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       selection={selection}
       selectionIdentity={selectionKey}
       visible={surfaceVisibility.visible}
-      localHost={localHost}
+      host={selectedHost}
       panelOpen={panel.open}
       sidebarOpen={sidebarOpen}
       onToggleSidebar={!layout.compact ? toggleSidebarOpen : undefined}
@@ -847,20 +898,14 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       keyboardOpen={keyboardHeight > 0}
       typeVersion={typeVersion}
       onBack={ownBack ? () => openScreen!({ screenId: "bots" }) : layout.compact && !routed ? () => setSelection(null) : undefined}
-      onBotMenu={(anchor) => (anchor ? openBotMenu(selectedBot, anchor, "kebab") : openBotMenuFromPane(selectedBot))}
+      onBotMenu={openHeaderMenu}
       onTogglePanel={() => routed ? openPanel(selectedBot, null) : setPanel({ open: !panel.open, section: panel.section })}
-      onStarted={(chatId) => {
-        rememberStartedChat(host.id, params.draftId, chatId);
-        // Finish the originating draft without interrupting a different conversation.
-        if (selectionRef.current !== selectionKey) return;
-        const next = { botId: selectedBot.id, chatId };
-        if (surfaceVisibility.isVisible()) select(next);
-        else setSelection(next);
-      }}
+      onStarted={onStarted}
+      openNativeChat={canEmbed ? openNativeChat : undefined}
       onArchiveChat={(botHost, chatId, kind) => archiveChat(selectedBot, botHost, chatId, kind, selectionKey)}
       onOpenChat={(chatId) => select({ botId: selectedBot.id, chatId })}
       onOpenBotChat={(botId, chatId) => select({ botId, chatId })}
-      nativeChat={nativeChat}
+      useNative={useNative}
       onNewChat={(forkId) => select({ botId: selectedBot.id, chatId: null, forkId })}
       openAgent={navigation?.openAgent}
       fileContextRef={activeChatFileRef}
@@ -947,13 +992,18 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
     return <View ref={surfaceVisibility.ref} collapsable={false} style={{ flex: 1, backgroundColor: colors.surface0, paddingBottom: keyboardHeight }}>{libraryScreen}</View>;
   }
 
+  // AgentChat shifts its own composer. In wide layouts the other columns
+  // still need the keyboard space for sidebar search and bot settings.
+  const dialogOpen = editingTeam || creating || teamFile || renamingChat || autoRenameSettings || renaming || exporting;
+  const activeNativeChat = useNative && !libraryScreen && !teamMap && !dialogOpen && !(layout.compact && settingsPanel);
+  const columnPadding = activeNativeChat ? keyboardHeight : 0;
+
   return (
     <LibraryNavigation.Provider value={(target = null) => enterLibrary(target)}>
-    {/* The host gives plugin surfaces no keyboard handling; lift everything above the keyboard. */}
     <View
       ref={surfaceVisibility.ref}
       collapsable={false}
-      style={{ flex: 1, backgroundColor: colors.surface0, paddingBottom: keyboardHeight }}
+      style={{ flex: 1, backgroundColor: colors.surface0, paddingBottom: activeNativeChat ? 0 : keyboardHeight }}
     >
       {routed ? (
         <View ref={paneRef} collapsable={false} style={{ flex: 1 }}>
@@ -985,7 +1035,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
               testID="bots-sidebar-column"
               style={columns.list === null
                 ? { display: "none" }
-                : { width: columns.list, borderRightWidth: 1, borderRightColor: colors.border, backgroundColor: nativeTokens(colors).surfaceSidebar }}
+                : { width: columns.list, paddingBottom: columnPadding, borderRightWidth: 1, borderRightColor: colors.border, backgroundColor: nativeTokens(colors).surfaceSidebar }}
             >
               {sidebar}
               {columns.list !== null ? (
@@ -994,7 +1044,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
             </View>
             <View ref={paneRef} collapsable={false} style={{ flex: 1, minWidth: 0 }}>{pane}</View>
             {settingsPanel && columns.panel !== null ? (
-              <View style={{ width: columns.panel, borderLeftWidth: 1, borderLeftColor: colors.border }}>
+              <View style={{ width: columns.panel, paddingBottom: columnPadding, borderLeftWidth: 1, borderLeftColor: colors.border }}>
                 {settingsPanel}
                 <ResizeHandle side="left" width={columns.panel} onResize={(width) => setDragWidths((current) => ({ ...current, panel: width }))} onCommit={(width) => commitWidth("panelWidth", width)} />
               </View>
@@ -1148,7 +1198,7 @@ interface SelectedChatProps {
   library: Library;
   selection: Selection;
   selectionIdentity: string;
-  localHost: LocalHost;
+  host: BotHost;
   panelOpen: boolean;
   sidebarOpen?: boolean;
   onToggleSidebar?(): void;
@@ -1157,13 +1207,14 @@ interface SelectedChatProps {
   keyboardOpen: boolean;
   typeVersion: number;
   onBack?(): void;
-  onBotMenu(anchor: LayoutRectangle | null): void;
+  onBotMenu(anchor: LayoutRectangle | null, onAttach?: () => void): void;
   onTogglePanel(): void;
   onStarted(chatId: string): void;
   onArchiveChat(host: BotHost, chatId: string, kind: ClientSlashCommandKind): void;
   onOpenChat(chatId: string): void;
   onOpenBotChat?(botId: string, chatId: string): void;
-  nativeChat: boolean;
+  useNative: boolean;
+  openNativeChat?(chatId: string): void;
   /** Opens a new chat draft for this bot. */
   onNewChat(forkId?: string): void;
   /** Paseo's navigation to an agent's own chat view; unset where the app can't navigate. */
@@ -1171,8 +1222,7 @@ interface SelectedChatProps {
   fileContextRef: MutableRefObject<ActiveChatFileContext | null>;
 }
 
-function SelectedChat({ visible, colors, theme, bot, library, selection, selectionIdentity, localHost, panelOpen, sidebarOpen, onToggleSidebar, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onArchiveChat, onOpenChat, onOpenBotChat, onNewChat, nativeChat, openAgent, fileContextRef }: SelectedChatProps) {
-  const host = useBotHost(bot.hostId, localHost);
+function SelectedChat({ visible, colors, theme, bot, library, selection, selectionIdentity, host, panelOpen, sidebarOpen, onToggleSidebar, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onArchiveChat, onOpenChat, onOpenBotChat, onNewChat, useNative, openNativeChat, openAgent, fileContextRef }: SelectedChatProps) {
   const chat = useChat(host.api, selection.chatId, host.isLocal);
   const chatId = selection.chatId;
   const openAgentInPaseo = useMemo(
@@ -1193,8 +1243,6 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
   const cachedChats = host.isLocal && chatId ? queryClient.getQueryData<PaseoAgent[]>(["paseo-bots", "chats", host.key, bot.id]) ?? [] : [];
   const agent = (chat.agent?.workspaceId && chat.agent.cwd ? chat.agent : null)
     ?? (chatId ? cachedChats.find((entry) => entry.id === chatId && entry.workspaceId && entry.cwd) : undefined);
-  const canUseNative = nativeChat && host.online && typeof AgentChat === "function";
-  const useNative = canUseNative && visible && !!chatId;
   useEffect(() => {
     if (useNative || !host.isLocal || !host.online || !agent?.workspaceId || !agent.cwd) return;
     const ctx: ActiveChatFileContext = { workspaceId: agent.workspaceId, cwd: agent.cwd, serverId: host.key };
@@ -1263,12 +1311,13 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
     try {
       await startChatForAttachment({
         store: composerDrafts, hostKey: host.key, botId: bot.id, forkId: selection.forkId,
-        createChat, nativeChat: canUseNative, onStarted, openAgent: openAgentInPaseo,
+        createChat, onStarted, openNativeChat, openAgent: openAgentInPaseo,
       });
     } catch (error) {
       toast.error(t("surface.startError", { error: errorText(error) }));
     }
   };
+  const attachNative = openNativeChat && (chatId === null ? startForAttach : () => openNativeChat(chatId));
 
   // Keep the bot's workspace named after the bot.
   useEffect(() => {
@@ -1326,10 +1375,10 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
       keyboardOpen={keyboardOpen}
       typeVersion={typeVersion}
       onBack={onBack}
-      onBotMenu={onBotMenu}
+      onBotMenu={(anchor) => onBotMenu(anchor, attachNative)}
       onTogglePanel={onTogglePanel}
       onStart={start}
-      onStartForAttach={chatId === null && layout.platform !== "web" && (canUseNative || openAgentInPaseo) ? startForAttach : undefined}
+      onAttachNative={attachNative}
       providerEntry={providerEntry}
       draftOverride={draftOverride}
       onDraftOverride={(patch) => setDraftOverride((current) => ({ ...current, ...patch }))}
@@ -1337,9 +1386,9 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
       onClientCommand={selection.chatId ? runClientCommand : undefined}
       onOpenChat={onOpenChat}
       onOpenBotChat={onOpenBotChat}
-      onOpenInPaseo={openInPaseo}
+      onOpenInPaseo={chatId === null && openAgentInPaseo && !openNativeChat ? startForAttach : openInPaseo}
       drift={drift}
-      nativeChat={nativeChat && visible}
+      nativeChat={useNative}
       forkId={selection.forkId}
       onFork={chatId && host.api ? async (row) => {
         try {

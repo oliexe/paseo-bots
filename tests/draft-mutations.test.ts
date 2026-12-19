@@ -4,6 +4,9 @@ import { listenForDraftMutation, mutateDraft, type DraftContent } from "../clien
 import { appendDraftText, restoreFailedSend, type ComposerDraft } from "../client/chat/composer/logic";
 import type { ComposerAttachment } from "../shared/attachments";
 
+const setPrompt = vi.hoisted(() => vi.fn());
+vi.mock("../client/plugin-client", () => ({ getPluginClient: () => ({ composers: () => [{ setPrompt }] }) }));
+
 const note = (id: string): ComposerAttachment => ({ kind: "text", id, name: `${id}.txt`, text: id, size: 1 });
 const content = (text: string, attachments: ComposerAttachment[] = []): DraftContent => ({ text, attachments });
 const removers: (() => void)[] = [];
@@ -28,24 +31,34 @@ function mounted(store: ReturnType<typeof memory>, key: string, initial: DraftCo
 }
 
 describe("starting a chat for mobile attachments", () => {
-  it.each([
-    { nativeChat: true, expected: ["started:chat"] },
-    { nativeChat: false, expected: ["started:chat", "open:chat"] },
-  ])("selects the new chat and opens a separate tab only when needed (nativeChat: $nativeChat)", async ({ nativeChat, expected }) => {
+  it("hands the prompt to the new embedded chat without opening a separate tab", async () => {
+    const openAgent = vi.fn();
+    const openNativeChat = vi.fn();
+    await startChatForAttachment({
+      store: memory({ "new:host:bot": content("unsent") }), hostKey: "host", botId: "bot",
+      createChat: async () => "chat",
+      onStarted: vi.fn(), openNativeChat, openAgent,
+    });
+    expect(setPrompt).toHaveBeenCalledWith("unsent");
+    expect(openNativeChat).toHaveBeenCalledWith("chat");
+    expect(openAgent).not.toHaveBeenCalled();
+  });
+
+  it("selects the new chat before opening a separate tab on older hosts", async () => {
     const events: string[] = [];
     await startChatForAttachment({
-      store: memory(), hostKey: "host", botId: "bot", nativeChat,
+      store: memory(), hostKey: "host", botId: "bot",
       createChat: async () => "chat",
       onStarted: (id) => events.push(`started:${id}`),
       openAgent: (id) => events.push(`open:${id}`),
     });
-    expect(events).toEqual(expected);
+    expect(events).toEqual(["started:chat", "open:chat"]);
   });
 
   it("preserves the draft text and attachments when creation fails", async () => {
     const store = memory({ "new:host:bot": content("unsent", [note("pasted")]) });
     await expect(startChatForAttachment({
-      store, hostKey: "host", botId: "bot", nativeChat: true,
+      store, hostKey: "host", botId: "bot",
       createChat: async () => { throw new Error("offline"); },
       onStarted: vi.fn(),
     })).rejects.toThrow("offline");

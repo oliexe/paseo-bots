@@ -1,7 +1,7 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PaseoAgent, PaseoAgentSendOptions } from "../paseo";
 import { useRpc } from "@getpaseo/plugin/client";
-import { Icon, Modal, SettingsAction, SettingsCard, SettingsRow, TextInput, useToast } from "@getpaseo/plugin/client/ui";
+import { AgentChat, Icon, Modal, SettingsAction, SettingsCard, SettingsRow, TextInput, useToast } from "@getpaseo/plugin/client/ui";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { ActivityIndicator, Platform, Pressable, Text, View, useWindowDimensions, type TextInput as NativeTextInput } from "react-native";
 import { newAttachmentId, normalizeMimeType, preflightFile, toWire, type ComposerAttachment } from "../../shared/attachments";
@@ -108,6 +108,7 @@ interface ComposerProps {
   onStepsLevelChange?(level: AgentStepsLevel): void;
   onStart(message: OutgoingMessage): Promise<void>;
   forkId?: string;
+  onAttachNative?(): void;
   onOpenInPaseo?(): void;
   onClientCommand?(kind: ClientSlashCommandKind): void | Promise<void>;
 }
@@ -152,6 +153,7 @@ function ChatComposer({
   stepsLevel,
   onStepsLevelChange,
   onStart,
+  onAttachNative,
   onOpenInPaseo,
   onClientCommand,
   draftKey,
@@ -367,8 +369,10 @@ function ChatComposer({
           pasteGuard.current = draftCreationGuard(drafts, draftKey);
           setPasting(true);
         } }];
-    if (layout.platform !== "web" && onOpenInPaseo) {
-      entries.push({ label: t("composer.attachPaseo"), icon: "ExternalLink", onSelect: onOpenInPaseo });
+    if (layout.platform !== "web" && host.online) {
+      const internal = typeof AgentChat === "function";
+      const onSelect = internal ? onAttachNative : onOpenInPaseo;
+      if (onSelect) entries.push({ label: t("composer.attachPaseo"), icon: internal ? "Paperclip" : "ExternalLink", onSelect });
     }
     menu.open({ anchor, align: "start", width: 220, title: t("composer.addAttachment"), entries });
   };

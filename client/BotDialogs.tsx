@@ -16,6 +16,7 @@ import { Button, FormTextArea, SectionLink, SheetActions } from "./panel/control
 import type { MenuEntry } from "./ui/Menu";
 import { code, codeLine, ui } from "./typography";
 import { tr, useStrings } from "./i18n";
+import { chatText } from "./i18n/chat";
 import { surfaceStrings } from "./i18n/surface";
 
 type Colors = PluginTheme["colors"];
@@ -442,7 +443,12 @@ function DialogButton({ colors, label, primary, disabled, onPress }: { colors: C
 
 export interface BotMenuActions {
   bot: Bot;
-  /** Set when the host exposes navigation and the bot's workspace is known. */
+  /** Only the chat header offers an embedded view and a separate standalone action. */
+  chatHeader?: {
+    onAttach?(): void;
+    onReturn?(): void;
+    nativeChatToggle?: MenuEntry;
+  };
   onOpenInPaseo?: () => void;
   onOpenSettings(): void;
   onTogglePin(): void;
@@ -462,9 +468,18 @@ export interface BotMenuActions {
 
 /** The bot menu, after Paseo's project menu (sidebar-workspace-list.tsx ProjectMenuItems). */
 export function botMenuEntries(actions: BotMenuActions): MenuEntry[] {
-  const { bot } = actions;
-  const entries: MenuEntry[] = [{ label: tr(surfaceStrings, "menus.openBotSettings"), icon: "Settings", onSelect: actions.onOpenSettings }];
+  const { bot, chatHeader } = actions;
+  const entries: MenuEntry[] = [];
+  if (chatHeader?.onAttach) entries.push({ label: chatText("composer.attachPaseo"), icon: "Paperclip", onSelect: chatHeader.onAttach });
+  if (chatHeader?.onReturn) entries.push({ label: chatText("composer.backToBots"), icon: "ArrowLeft", onSelect: chatHeader.onReturn });
+  if (chatHeader?.nativeChatToggle) entries.push(chatHeader.nativeChatToggle, { kind: "separator" });
+  const settings = { label: tr(surfaceStrings, "menus.openBotSettings"), icon: "Settings", onSelect: actions.onOpenSettings };
+  if (!chatHeader) entries.push(settings);
   if (actions.onOpenInPaseo) entries.push({ label: tr(surfaceStrings, "menus.openInPaseo"), icon: "ExternalLink", onSelect: actions.onOpenInPaseo });
+  if (chatHeader) {
+    if (actions.onOpenInPaseo) entries.push({ kind: "separator" });
+    entries.push(settings);
+  }
   entries.push({ label: bot.pinned ? tr(surfaceStrings, "menus.unpin") : tr(surfaceStrings, "menus.pinToTop"), icon: bot.pinned ? "PinOff" : "Pin", onSelect: actions.onTogglePin });
   entries.push({ label: actions.inSidebar ? tr(surfaceStrings, "menus.removeFromSidebar") : tr(surfaceStrings, "menus.showInSidebar"), icon: actions.inSidebar ? "PanelLeftClose" : "PanelLeft", onSelect: actions.onToggleSidebar });
   if (actions.onMoveUp || actions.onMoveDown) {

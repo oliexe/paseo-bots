@@ -71,15 +71,15 @@ async function agentComposer(agentId: string) {
   return client.composers({ agentId })[0];
 }
 
-/** Create an idle chat before handing a mobile draft to Paseo's attachment controls. */
-export async function startChatForAttachment({ store, hostKey, botId, forkId, createChat, nativeChat, onStarted, openAgent }: {
+/** Create an idle chat before handing a draft to Paseo's attachment controls. */
+export async function startChatForAttachment({ store, hostKey, botId, forkId, createChat, onStarted, openNativeChat, openAgent }: {
   store: Pick<ComposerDraftStore, "load" | "get" | "set">;
   hostKey: string;
   botId: string;
   forkId?: string;
   createChat(message: string): Promise<string>;
-  nativeChat: boolean;
   onStarted(id: string): void;
+  openNativeChat?(id: string): void;
   openAgent?(id: string): void;
 }): Promise<void> {
   const key = composerDraftKey(hostKey, botId, null, forkId);
@@ -106,8 +106,12 @@ export async function startChatForAttachment({ store, hostKey, botId, forkId, cr
       }
       return { text: "", attachments: [] };
     });
-    onStarted(id);
-    if (!nativeChat) openAgent?.(id);
+    if (openNativeChat) {
+      openNativeChat(id);
+    } else {
+      onStarted(id);
+      openAgent?.(id);
+    }
   } finally {
     release();
   }

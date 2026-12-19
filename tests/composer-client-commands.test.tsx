@@ -10,6 +10,7 @@ const state = vi.hoisted(() => ({
   paseo: {},
   toastError: vi.fn(),
   menu: vi.fn(),
+  agentChat: undefined as (() => null) | undefined,
   providerCommands: [] as { name: string; description: string; argumentHint: string; kind?: "command" | "skill" }[],
 }));
 
@@ -22,6 +23,7 @@ vi.mock("@getpaseo/plugin/client", () => ({
 vi.mock("@getpaseo/plugin/client/ui", async () => {
   const React = await import("react");
   return {
+    get AgentChat() { return state.agentChat; },
     Icon: "Icon",
     Modal: Object.assign("Modal", { Content: "ModalContent" }),
     ScrollView: "ScrollView",
@@ -88,6 +90,7 @@ beforeEach(() => {
   state.sendBehavior = "steer";
   state.paseo = {};
   state.providerCommands = [];
+  state.agentChat = undefined;
   chatSeq += 1;
 });
 
@@ -98,6 +101,7 @@ afterEach(async () => {
 
 async function mountComposer(options: {
   platform?: "ios" | "android" | "web";
+  onAttachNative?(): void;
   onOpenInPaseo?(): void;
   agentId?: string | null;
   running?: boolean;
@@ -144,6 +148,7 @@ async function mountComposer(options: {
         agentId={agentId}
         running={options.running ?? false}
         layout={{ compact: false, platform: options.platform ?? "web" }}
+        onAttachNative={options.onAttachNative}
         onOpenInPaseo={options.onOpenInPaseo}
         keyboardOpen={false}
         onStart={onStart}
@@ -337,34 +342,36 @@ describe("Composer inline skill slash commands", () => {
   });
 });
 
-it.each(["ios", "android", "web"] as const)("offers attachment navigation for existing native chats on %s", async (platform) => {
-  const open = vi.fn();
-  await mountComposer({ platform, onOpenInPaseo: open });
+it.each([
+  { agentId: "chat", supported: true, platform: "android" },
+  { agentId: "chat", supported: false, platform: "ios" },
+  { agentId: null, supported: true, platform: "ios" },
+  { agentId: null, supported: false, platform: "android" },
+] as const)("routes mobile attachments for $agentId on $platform (AgentChat: $supported)", async ({ agentId, supported, platform }) => {
+  const onAttachNative = vi.fn();
+  const onOpenInPaseo = vi.fn();
+  state.agentChat = supported ? () => null : undefined;
+  await mountComposer({ platform, agentId, onAttachNative, onOpenInPaseo });
   await act(async () => root!.root.findByProps({ accessibilityLabel: "Add attachment" }).props.onPress());
-  const entry = state.menu.mock.calls.at(-1)?.[0].entries.find((item: { label: string }) => item.label === "Attach in Paseo…");
-  entry?.onSelect();
-  expect(open).toHaveBeenCalledTimes(platform === "web" ? 0 : 1);
+  const entry = state.menu.mock.calls.at(-1)![0].entries.find((item: { label: string }) => item.label === "Attach in Paseo…");
+  expect(entry.icon).toBe(supported ? "Paperclip" : "ExternalLink");
+  entry.onSelect();
+  expect(onAttachNative).toHaveBeenCalledTimes(supported ? 1 : 0);
+  expect(onOpenInPaseo).toHaveBeenCalledTimes(supported ? 0 : 1);
 });
 
-async function draftAttachmentMenu(platform: "ios" | "android" | "web", onOpenInPaseo?: () => void) {
-  await mountComposer({ platform, agentId: null, onOpenInPaseo });
+async function attachmentMenu(platform: "ios" | "web", agentId: string | null, onOpenInPaseo?: () => void) {
+  await mountComposer({ platform, agentId, onOpenInPaseo });
   await act(async () => root!.root.findByProps({ accessibilityLabel: "Add attachment" }).props.onPress());
   return state.menu.mock.calls.at(-1)![0].entries as { label: string; onSelect(): void }[];
 }
 
-it.each(["ios", "android"] as const)("opens Paseo attachments from a draft on %s", async (platform) => {
-  const attach = vi.fn();
-  const entries = await draftAttachmentMenu(platform, attach);
-  entries.find((item) => item.label === "Attach in Paseo…")!.onSelect();
-  expect(attach).toHaveBeenCalledOnce();
-});
-
 it("offers only Paste text in a mobile draft without an attachment callback", async () => {
-  const entries = await draftAttachmentMenu("ios");
+  const entries = await attachmentMenu("ios", null);
   expect(entries.map((item) => item.label)).toEqual(["Paste text"]);
 });
 
-it("keeps Paseo attachment navigation out of web drafts", async () => {
-  const entries = await draftAttachmentMenu("web", vi.fn());
+it.each([null, "chat"])("keeps Paseo attachment navigation out of web chats (%s)", async (agentId) => {
+  const entries = await attachmentMenu("web", agentId, vi.fn());
   expect(entries.map((item) => item.label)).not.toContain("Attach in Paseo…");
 });
