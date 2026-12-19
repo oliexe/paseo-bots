@@ -1,4 +1,5 @@
 import { Platform } from "react-native";
+import type { LayoutChangeEvent, NativeScrollEvent, NativeSyntheticEvent } from "react-native";
 
 // Web-only DOM helpers for the composer and avatars: file picking, clipboard images, drag and
 // drop, picture scaling, textarea measuring and focus. Pickers are no-ops off the web.
@@ -344,6 +345,45 @@ export function trackSidebarPosition(list: WebList, scope: string): { capture():
   return { capture, dispose() { capture(); disposed = true; node.removeEventListener("scroll", capture);
     node.removeEventListener("wheel", userInput); node.removeEventListener("pointerdown", userInput); node.removeEventListener("keydown", userInput);
     stopVisibility(); resize?.disconnect(); mutation?.disconnect(); } };
+}
+
+// Per JS runtime, keyed by positionKey.
+const nativeSidebarPositions = new Map<string, number>();
+
+export function trackNativeSidebarPosition(list: () => { scrollTo(options: { y: number; animated: boolean }): void } | null) {
+  let scope = "";
+  let pending: number | undefined;
+  let y = 0;
+  let content = 0;
+  let viewport = 0;
+  const capture = () => {
+    if (!scope || pending !== undefined) return;
+    nativeSidebarPositions.delete(scope);
+    if (y > 0) nativeSidebarPositions.set(scope, y);
+    if (nativeSidebarPositions.size > 80) nativeSidebarPositions.delete(nativeSidebarPositions.keys().next().value!);
+  };
+  const restore = () => {
+    if (pending === undefined || !viewport || content - viewport < pending) return;
+    list()?.scrollTo({ y: pending, animated: false });
+    y = pending;
+    pending = undefined;
+  };
+  const scrollProps = {
+    scrollEventThrottle: 16,
+    onScroll(e: NativeSyntheticEvent<NativeScrollEvent>) { y = e.nativeEvent.contentOffset.y; capture(); },
+    onLayout(e: LayoutChangeEvent) { viewport = e.nativeEvent.layout.height; restore(); },
+    onContentSizeChange(_w: number, h: number) { content = h; restore(); },
+    onScrollBeginDrag() { pending = undefined; },
+  };
+  return {
+    track(next: string) {
+      scope = next;
+      pending = nativeSidebarPositions.get(next);
+      restore();
+      return { capture, dispose: capture };
+    },
+    scrollProps,
+  };
 }
 
 export interface PickedFile {
