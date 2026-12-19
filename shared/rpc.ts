@@ -429,3 +429,31 @@ export const chatConfigureRpc = defineRpc({
 });
 
 export type ChatConfigPatch = Omit<z.infer<typeof chatConfigureRpc.input>, "agentId">;
+
+/** Reports optional daemon capabilities used by the chat composer (e.g. provider switching). */
+export const chatCapabilitiesRpc = defineRpc({
+  name: "bots.chat.capabilities",
+  input: z.object({}),
+  output: z.object({ providerSwitching: z.boolean() }),
+});
+
+/** Switches an existing local bot chat to another provider when delivering the next message. */
+export const chatSwitchProviderRpc = defineRpc({
+  name: "bots.chat.switch-provider",
+  input: z.object({
+    agentId: AgentId,
+    provider: z.string().trim().min(1).max(200),
+    model: z.string().trim().min(1).max(200).nullable().optional(),
+    modeId: z.string().trim().min(1).max(200).nullable().optional(),
+    thinkingOptionId: z.string().trim().min(1).max(200).nullable().optional(),
+    providerOptions: z.record(z.string(), z.unknown()).optional(),
+    text: z.string(),
+    messageId: z.string().min(1).max(200).optional(),
+    images: z.array(z.object({ data: z.string(), mimeType: z.string() })).optional(),
+    attachments: z.array(z.record(z.string(), z.unknown())).optional(),
+    activeTurnBehavior: z.literal("queue").optional(),
+  }),
+  output: z.object({ ok: z.boolean(), queued: z.boolean().optional() }),
+});
+
+export type ChatSwitchProviderInput = z.infer<typeof chatSwitchProviderRpc.input>;

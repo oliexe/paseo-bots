@@ -621,7 +621,14 @@ export interface PluginServers {
   tools?: McpServerConfig | null;
 }
 
-export function buildAgentConfig(bot: Bot, library: Library, model: string, systemPrompt: string, plugin: PluginServers = {}) {
+export function buildAgentConfig(
+  bot: Bot,
+  library: Library,
+  model: string,
+  systemPrompt: string,
+  plugin: PluginServers = {},
+  options?: Record<string, unknown>,
+) {
   const mcpServers: Record<string, McpServerConfig> = {
     ...mcpServersRecord(botMcpServers(bot, library)),
     ...(plugin.apps ? { [APPS_MCP_NAME]: plugin.apps } : {}),
@@ -638,6 +645,7 @@ export function buildAgentConfig(bot: Bot, library: Library, model: string, syst
     provider: `${bot.provider}/${model}`,
     ...(bot.modeId ? { modeId: bot.modeId } : {}),
     ...(bot.thinkingOptionId ? { thinkingOptionId: bot.thinkingOptionId } : {}),
+    ...(options && Object.keys(options).length > 0 ? { options } : {}),
     systemPrompt,
     ...(Object.keys(mcpServers).length > 0 ? { mcpServers } : {}),
     ...(preapproved.length > 0 ? { toolPolicy: { preapproved } } : {}),

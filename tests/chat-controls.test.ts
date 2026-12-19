@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 import { ChatControls } from "../server/chat-controls";
 import { DaemonControl } from "../server/daemon-control";
 import { isSilentReply, replyExcerpt, replyNotification } from "../shared/notify";
+import { chatCapabilitiesRpc, chatSwitchProviderRpc } from "../shared/rpc";
 import { fakeHost, makeBot } from "./helpers";
 
 const base = {
@@ -232,5 +233,53 @@ describe("BotsHost workspace fallback", () => {
     await expect(host.chatOf("auto-rename")).resolves.toBeNull();
     await expect(host.chatOf("wrong-title")).resolves.toBeNull();
     await expect(host.chatOf("wrong-mode")).resolves.toBeNull();
+  });
+
+  it("exposes capabilities and switches providers only for bot chats", async () => {
+    const bot = makeBot({ id: "bot-1", name: "Inbox" });
+    const host = fakeHost([bot]);
+    vi.spyOn(host, "botIdOf").mockImplementation(async (id) => (id.startsWith("chat") ? "bot-1" : null));
+    const daemon = {
+      rename: vi.fn(async () => {}),
+      clearAttention: vi.fn(async () => {}),
+      deleteAgent: vi.fn(async () => {}),
+      configureAgent: vi.fn(async () => {}),
+      supportsProviderSwitching: vi.fn(async () => true),
+      switchAgentProvider: vi.fn(async () => ({ queued: true })),
+    };
+    const chats = new ChatControls(host, daemon, null);
+    const handlers = new Map<string, (input: never, context: never) => Promise<unknown>>();
+    chats.register({
+      handle: ((rpc: { name: string }, handler: (input: never, context: never) => Promise<unknown>) => {
+        handlers.set(rpc.name, handler);
+      }) as never,
+    });
+
+    await expect(handlers.get(chatCapabilitiesRpc.name)!({} as never, {} as never)).resolves.toEqual({
+      providerSwitching: true,
+    });
+    await expect(
+      handlers.get(chatSwitchProviderRpc.name)!(
+        {
+          agentId: "chat-1",
+          provider: "opencode",
+          model: "deepseek-v4",
+          text: "continue here",
+        } as never,
+        {} as never,
+      ),
+    ).resolves.toEqual({ ok: true, queued: true });
+    expect(daemon.switchAgentProvider).toHaveBeenCalledWith("chat-1", {
+      provider: "opencode",
+      model: "deepseek-v4",
+      text: "continue here",
+    });
+
+    await expect(
+      handlers.get(chatSwitchProviderRpc.name)!(
+        { agentId: "other-agent", provider: "opencode", text: "hi" } as never,
+        {} as never,
+      ),
+    ).rejects.toThrow(/Only bot chats/);
   });
 });
