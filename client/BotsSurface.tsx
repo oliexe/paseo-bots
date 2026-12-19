@@ -11,7 +11,7 @@ import { applyDefaults, DEFAULT_AUTO_RENAME, DEFAULT_BOT_DEFAULTS, DEFAULT_BOT_L
 import { saveTeam, tabOf, teamTabs, withoutBot } from "../shared/groups";
 import { addImportedBots } from "../shared/library";
 import { autoRenameModelLabel, chatSettingsDrift, displayTitle, formatProviderModel, startBotChat, syncBotWorkspaceTitle } from "../shared/chat";
-import { moveKey } from "../shared/sidebar";
+import { applyStoredOrdering, moveKey, reorderBotKeys } from "../shared/sidebar";
 import { chatTranscript } from "../shared/transcript";
 import { chatConfigureRpc, chatRenameRpc, chatSuggestTitleRpc, ensureBotHomeRpc, MAX_CHAT_TITLE_CHARS, mountRpc, exportBotRpc, importBotRpc, importTeamRpc, systemPromptRpc } from "../shared/rpc";
 import { botFromPreset, newBot } from "../shared/templates";
@@ -180,6 +180,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   const [drafts, setDrafts] = useState<Record<string, BotEdit>>({});
   // List state (collapsed groups, pins, order, display options) applies at once and saves behind.
   const [uiOverride, setUiOverride] = useState<BotListUi | null>(null);
+  const [botOrderOverride, setBotOrderOverride] = useState<{ scope: string | null; ids: string[] } | null>(null);
   const uiRef = useRef<BotListUi | null>(null);
   const paneRef = useRef<View>(null);
   const activeChatFileRef = useRef<ActiveChatFileContext | null>(null);
@@ -367,9 +368,19 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
     setDragWidths({});
     updateUi((current) => ({ ...current, [key]: Math.round(width) }));
   };
-  const allBots = settings.values.bots.map((bot) => drafts[bot.id] ? mergeBotEdit(bot, drafts[bot.id]!) : bot);
+  const rawBots = settings.values.bots.map((bot) => drafts[bot.id] ? mergeBotEdit(bot, drafts[bot.id]!) : bot);
+  const allBots = botOrderOverride && botOrderOverride.scope === null
+    ? applyStoredOrdering(rawBots, botOrderOverride.ids, (bot) => bot.id)
+    : rawBots;
   const library = settings.values.library ?? EMPTY_LIBRARY;
-  const groups = settings.values.groups ?? [];
+  const rawGroups = settings.values.groups ?? [];
+  const groups = botOrderOverride && botOrderOverride.scope !== null
+    ? rawGroups.map((group) =>
+        group.id === botOrderOverride.scope
+          ? { ...group, memberIds: applyStoredOrdering(group.memberIds, botOrderOverride.ids, (id) => id) }
+          : group,
+      )
+    : rawGroups;
   const listed = allBots
     .filter((bot) => listUi.showArchived || !bot.archived)
     .sort((a, b) => Number(b.pinned) - Number(a.pinned));
@@ -472,6 +483,47 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   };
 
   /**
+   * Moves a bot within its visible run (pinned vs unpinned, or team members excluding the
+   * Chief of Staff) while leaving hidden/archived or other-tab bots in place.
+   */
+  const reorderBots = (botId: string, targetIndex: number) => {
+    const shown = openTab?.bots ?? listed;
+    const group = openTab?.group;
+    if (group) {
+      const nextMembers = reorderBotKeys({
+        storedOrder: group.memberIds,
+        shown,
+        botId,
+        targetIndex,
+        leadId: group.leadId,
+      });
+      if (!nextMembers) return;
+      setBotOrderOverride({ scope: group.id, ids: nextMembers });
+      void commit((values) => ({
+        ...values,
+        groups: (values.groups ?? []).map((entry) =>
+          entry.id === group.id
+            ? { ...entry, memberIds: applyStoredOrdering(entry.memberIds, nextMembers, (id) => id), updatedAt: new Date().toISOString() }
+            : entry,
+        ),
+      })).finally(() => setBotOrderOverride((current) => (current?.ids === nextMembers ? null : current)));
+      return;
+    }
+    const nextBots = reorderBotKeys({
+      storedOrder: settings.values.bots.map((entry) => entry.id),
+      shown,
+      botId,
+      targetIndex,
+    });
+    if (!nextBots) return;
+    setBotOrderOverride({ scope: null, ids: nextBots });
+    void commit((values) => ({
+      ...values,
+      bots: applyStoredOrdering(values.bots, nextBots, (entry) => entry.id),
+    })).finally(() => setBotOrderOverride((current) => (current?.ids === nextBots ? null : current)));
+  };
+
+  /**
    * Swaps a bot with its neighbour as the list shows it: on a team's tab within the team,
    * whose Chief of Staff stays first; otherwise among the listed bots, where pinned and
    * unpinned bots keep their own runs.
@@ -481,22 +533,12 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
     const index = shown.findIndex((entry) => entry.id === bot.id);
     const neighbour = shown[index + delta];
     if (index === -1 || !neighbour) return undefined;
-    const swap = (ids: readonly string[]) => ids.map((id) => (id === bot.id ? neighbour.id : id === neighbour.id ? bot.id : id));
-    const group = openTab?.group;
-    if (group) {
-      if (bot.id === group.leadId || neighbour.id === group.leadId) return undefined;
-      return () =>
-        void commit((values) => ({
-          ...values,
-          groups: (values.groups ?? []).map((entry) => (entry.id === group.id ? { ...entry, memberIds: swap(entry.memberIds), updatedAt: new Date().toISOString() } : entry)),
-        }));
+    if (openTab?.group) {
+      if (bot.id === openTab.group.leadId || neighbour.id === openTab.group.leadId) return undefined;
+    } else if (neighbour.pinned !== bot.pinned) {
+      return undefined;
     }
-    if (neighbour.pinned !== bot.pinned) return undefined;
-    return () =>
-      void commit((values) => {
-        const order = swap(values.bots.map((entry) => entry.id));
-        return { ...values, bots: order.map((id) => values.bots.find((entry) => entry.id === id)!) };
-      });
+    return () => reorderBots(bot.id, index + delta);
   };
 
   /** Adds the bot to Paseo's own sidebar, under Bots, or takes it off. */
@@ -808,6 +850,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       onReorderChats={(botId, order) =>
         updateUi((current) => ({ ...current, chatOrder: { ...current.chatOrder, [botId]: order } }))
       }
+      onReorderBots={reorderBots}
       onDisplayMenu={openDisplayMenu}
       onEditTeam={setEditingTeam}
       onTeamMap={() => routed ? openScreen!(teamMapScreen()) : setTeamMap(true)}

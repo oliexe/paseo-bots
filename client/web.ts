@@ -955,14 +955,18 @@ export function installWebTooltips(appearance: () => WebTooltipAppearance): () =
   };
 }
 
-// ---------------------------------------------------------------- sidebar chat drag reorder
+// ---------------------------------------------------------------- sidebar drag reorder
 
 export interface SidebarChatDragState {
   draggedChatId: string | null;
 }
 
+export interface SidebarBotDragState {
+  draggedBotId: string | null;
+}
+
 interface DragRowElement {
-  style?: DomStyle;
+  style?: DomStyle & { backgroundColor?: string; borderRadius?: string };
   getAttribute?(name: string): string | null;
   getBoundingClientRect(): { top: number; bottom: number };
   closest?(selector: string): DragRowElement | null;
@@ -1004,6 +1008,10 @@ const AUTOSCROLL_MAX_STEP_PX = 10;
 const CHAT_ROW_SELECTOR = '[data-testid^="bot-chat-"]';
 const CHAT_KEBAB_SELECTOR = '[data-testid="chat-row-kebab"]';
 const CHAT_TEST_ID_PREFIX = "bot-chat-";
+const BOT_GROUP_SELECTOR = '[data-testid^="bot-group-"]';
+const BOT_ROW_SELECTOR = '[data-testid^="bot-row-"]';
+const BOT_ACTIONS_SELECTOR = '[data-testid="bot-row-actions"]';
+const BOT_GROUP_PREFIX = "bot-group-";
 const DRAG_SHADOW = "0 6px 20px rgba(0, 0, 0, 0.22)";
 const SIBLING_TRANSITION = "transform 180ms cubic-bezier(0.2, 0, 0, 1)";
 const MANAGED_STYLE_KEYS = ["transform", "transition", "opacity", "zIndex", "boxShadow", "pointerEvents", "willChange"] as const;
@@ -1014,26 +1022,30 @@ interface RowSnapshot {
   top: number;
   bottom: number;
   mid: number;
-  saved: Partial<Record<ManagedStyleKey, string | undefined>>;
+  saved: Partial<Record<ManagedStyleKey | "backgroundColor" | "borderRadius", string | undefined>>;
 }
 
-/**
- * Web-only pointer drag reordering for unpinned chat rows inside one BotGroup.
- * Lifts the dragged row along the vertical axis inside the group bounds and smoothly
- * reflows sibling rows like Paseo's native sidebar. Ignores touch, right-click, kebab, and < 5px clicks.
- */
-export function listenForSidebarChatReorder(
-  groupRef: unknown,
+interface VerticalDragReorderOptions {
+  enabled: boolean;
+  rowSelector: string;
+  testIdPrefix: string;
+  handleSelector?: string;
+  ignoreSelector?: string;
+  layoutMode?: "center" | "leading-edge";
+  dragSurfaceBackground?: string;
+  getPartition?: (id: string) => string | null;
+  onStateChange(draggedId: string | null): void;
+  onDrop(id: string, targetIndex: number): void;
+}
+
+function listenForVerticalDragReorder(
+  containerRef: unknown,
   scrollList: WebList,
-  options: {
-    enabled: boolean;
-    onStateChange(state: SidebarChatDragState): void;
-    onDrop(chatId: string, targetIndex: number): void;
-  },
+  options: VerticalDragReorderOptions,
 ): () => void {
   if (!web || !options.enabled) return () => {};
-  const groupNode = domNode(groupRef) as DragGroupElement | null;
-  if (!groupNode || typeof groupNode.querySelectorAll !== "function") return () => {};
+  const containerNode = domNode(containerRef) as DragGroupElement | null;
+  if (!containerNode || typeof containerNode.querySelectorAll !== "function") return () => {};
 
   const winHost = typeof window !== "undefined" ? (window as unknown as GlobalEventHost) : undefined;
   const globalHost = globalThis as unknown as GlobalEventHost;
@@ -1044,16 +1056,19 @@ export function listenForSidebarChatReorder(
     requestAnimationFrame?: (callback: () => void) => number;
     cancelAnimationFrame?: (id: number) => void;
   };
+  const layoutMode = options.layoutMode ?? "center";
 
   interface ActiveSession {
     pointerId: number;
-    chatId: string;
+    itemId: string;
     startX: number;
     startY: number;
     lastY: number;
     active: boolean;
     fromIndex: number;
     targetIndex: number;
+    minSlot: number;
+    maxSlot: number;
     startScrollTop: number;
     draggedSpan: number;
     minDy: number;
@@ -1104,21 +1119,42 @@ export function listenForSidebarChatReorder(
     return typeof node?.scrollTop === "number" ? node.scrollTop : 0;
   };
 
+  const idOf = (row: DragRowElement): string => {
+    const testId = row.getAttribute?.("data-testid") ?? "";
+    return testId.startsWith(options.testIdPrefix) ? testId.slice(options.testIdPrefix.length) : "";
+  };
+
   const readRows = () =>
-    Array.from(groupNode.querySelectorAll?.(CHAT_ROW_SELECTOR) ?? []).filter((row) =>
-      groupNode.contains ? groupNode.contains(row) : true,
+    Array.from(containerNode.querySelectorAll?.(options.rowSelector) ?? []).filter((row) =>
+      containerNode.contains ? containerNode.contains(row) : true,
     );
 
   const captureBaseline = (current: ActiveSession): boolean => {
     const rows = readRows();
-    const fromIndex = rows.findIndex((row) => row.getAttribute?.("data-testid") === `${CHAT_TEST_ID_PREFIX}${current.chatId}`);
+    const fromIndex = rows.findIndex((row) => idOf(row) === current.itemId);
     if (fromIndex === -1 || rows.length < 2) return false;
+
+    let minSlot = 0;
+    let maxSlot = rows.length - 1;
+    if (options.getPartition) {
+      const partition = options.getPartition(current.itemId);
+      if (partition === null) return false;
+      minSlot = fromIndex;
+      maxSlot = fromIndex;
+      while (minSlot > 0 && options.getPartition(idOf(rows[minSlot - 1]!)) === partition) minSlot -= 1;
+      while (maxSlot < rows.length - 1 && options.getPartition(idOf(rows[maxSlot + 1]!)) === partition) maxSlot += 1;
+      if (maxSlot - minSlot < 1) return false;
+    }
 
     const baseline: RowSnapshot[] = rows.map((el) => {
       const rect = el.getBoundingClientRect();
-      const saved: Partial<Record<ManagedStyleKey, string | undefined>> = {};
+      const saved: RowSnapshot["saved"] = {};
       if (el.style) {
         for (const key of MANAGED_STYLE_KEYS) saved[key] = el.style[key];
+        if (options.dragSurfaceBackground) {
+          saved.backgroundColor = el.style.backgroundColor;
+          saved.borderRadius = el.style.borderRadius;
+        }
       }
       return {
         el,
@@ -1129,8 +1165,8 @@ export function listenForSidebarChatReorder(
       };
     });
 
-    const first = baseline[0]!;
-    const last = baseline[baseline.length - 1]!;
+    const first = baseline[minSlot]!;
+    const last = baseline[maxSlot]!;
     const dragged = baseline[fromIndex]!;
     const draggedSpan =
       fromIndex < baseline.length - 1
@@ -1139,6 +1175,8 @@ export function listenForSidebarChatReorder(
 
     current.fromIndex = fromIndex;
     current.targetIndex = fromIndex;
+    current.minSlot = minSlot;
+    current.maxSlot = maxSlot;
     current.startScrollTop = readScrollTop();
     current.draggedSpan = Math.max(0, draggedSpan);
     current.minDy = first.top - dragged.top;
@@ -1152,20 +1190,21 @@ export function listenForSidebarChatReorder(
     const rawDy = clientY - current.startY + scrollDelta;
     const dy = Math.max(current.minDy, Math.min(current.maxDy, rawDy));
     const dragged = current.baseline[current.fromIndex]!;
-    const dragCenter = dragged.mid + dy;
 
     let targetIndex = current.fromIndex;
     if (dy > 0) {
-      for (let i = current.fromIndex + 1; i < current.baseline.length; i++) {
+      const edge = layoutMode === "leading-edge" ? dragged.bottom + dy : dragged.mid + dy;
+      for (let i = current.fromIndex + 1; i <= current.maxSlot; i++) {
         const row = current.baseline[i]!;
-        if (dragCenter >= row.mid || (i === current.baseline.length - 1 && dy >= current.maxDy - 1 && rawDy > 0)) {
+        if (edge >= row.mid || (i === current.maxSlot && dy >= current.maxDy - 1 && rawDy > 0)) {
           targetIndex = i;
         }
       }
     } else if (dy < 0) {
-      for (let i = current.fromIndex - 1; i >= 0; i--) {
+      const edge = layoutMode === "leading-edge" ? dragged.top + dy : dragged.mid + dy;
+      for (let i = current.fromIndex - 1; i >= current.minSlot; i--) {
         const row = current.baseline[i]!;
-        if (dragCenter <= row.mid || (i === 0 && dy <= current.minDy + 1 && rawDy < 0)) {
+        if (edge <= row.mid || (i === current.minSlot && dy <= current.minDy + 1 && rawDy < 0)) {
           targetIndex = i;
         }
       }
@@ -1173,16 +1212,21 @@ export function listenForSidebarChatReorder(
     current.targetIndex = targetIndex;
 
     if (dragged.el.style) {
-      dragged.el.style.transform = `translate3d(0px, ${Math.round(dy)}px, 0px) scale(1.02)`;
+      const scale = layoutMode === "leading-edge" ? "scale(1.01)" : "scale(1.02)";
+      dragged.el.style.transform = `translate3d(0px, ${Math.round(dy)}px, 0px) ${scale}`;
       dragged.el.style.transition = "none";
-      dragged.el.style.opacity = "0.92";
+      dragged.el.style.opacity = options.dragSurfaceBackground ? "1" : "0.92";
       dragged.el.style.zIndex = "1000";
       dragged.el.style.boxShadow = DRAG_SHADOW;
       dragged.el.style.pointerEvents = "none";
       dragged.el.style.willChange = "transform";
+      if (options.dragSurfaceBackground) {
+        dragged.el.style.backgroundColor = options.dragSurfaceBackground;
+        dragged.el.style.borderRadius = "8px";
+      }
     }
 
-    for (let i = 0; i < current.baseline.length; i++) {
+    for (let i = current.minSlot; i <= current.maxSlot; i++) {
       if (i === current.fromIndex) continue;
       const style = current.baseline[i]!.el.style;
       if (!style) continue;
@@ -1207,6 +1251,10 @@ export function listenForSidebarChatReorder(
       for (const key of MANAGED_STYLE_KEYS) {
         style[key] = row.saved[key] ?? "";
       }
+      if (options.dragSurfaceBackground) {
+        style.backgroundColor = row.saved.backgroundColor ?? "";
+        style.borderRadius = row.saved.borderRadius ?? "";
+      }
     }
   };
 
@@ -1228,7 +1276,7 @@ export function listenForSidebarChatReorder(
     if (!current) return;
     if (current.active) restoreRows(current);
     restoreBodyStyle(current);
-    if (emitReset && current.active) options.onStateChange({ draggedChatId: null });
+    if (emitReset && current.active) options.onStateChange(null);
   };
 
   const scrollStep = (current: ActiveSession, clientY: number): number => {
@@ -1295,7 +1343,7 @@ export function listenForSidebarChatReorder(
         document.body.style.userSelect = "none";
       }
       applyLayout(session, event.clientY);
-      options.onStateChange({ draggedChatId: session.chatId });
+      options.onStateChange(session.itemId);
     } else {
       applyLayout(session, event.clientY);
     }
@@ -1320,7 +1368,7 @@ export function listenForSidebarChatReorder(
     const droppedTo = current.active && current.targetIndex !== current.fromIndex ? current.targetIndex : null;
     cleanupSession(true);
     if (droppedTo !== null) {
-      options.onDrop(current.chatId, droppedTo);
+      options.onDrop(current.itemId, droppedTo);
     }
   };
 
@@ -1347,22 +1395,24 @@ export function listenForSidebarChatReorder(
     if (event.button !== undefined && event.button !== 0) return;
     if (event.pointerType === "touch") return;
     const target = event.target as DragRowElement | null | undefined;
-    if (target?.closest?.(CHAT_KEBAB_SELECTOR)) return;
-    const row = target?.closest?.(CHAT_ROW_SELECTOR);
-    if (!row || (groupNode.contains && !groupNode.contains(row))) return;
-    const testId = row.getAttribute?.("data-testid") ?? "";
-    const chatId = testId.startsWith(CHAT_TEST_ID_PREFIX) ? testId.slice(CHAT_TEST_ID_PREFIX.length) : "";
-    if (!chatId || readRows().length < 2) return;
+    if (options.ignoreSelector && target?.closest?.(options.ignoreSelector)) return;
+    if (options.handleSelector && !target?.closest?.(options.handleSelector)) return;
+    const row = target?.closest?.(options.rowSelector);
+    if (!row || (containerNode.contains && !containerNode.contains(row))) return;
+    const itemId = idOf(row);
+    if (!itemId || (options.getPartition && options.getPartition(itemId) === null) || readRows().length < 2) return;
 
     session = {
       pointerId: event.pointerId ?? 0,
-      chatId,
+      itemId,
       startX: event.clientX,
       startY: event.clientY,
       lastY: event.clientY,
       active: false,
       fromIndex: -1,
       targetIndex: -1,
+      minSlot: 0,
+      maxSlot: 0,
       startScrollTop: 0,
       draggedSpan: 0,
       minDy: 0,
@@ -1376,10 +1426,64 @@ export function listenForSidebarChatReorder(
     eventHost.addEventListener?.("blur", onBlur, false);
   };
 
-  groupNode.addEventListener("pointerdown", onPointerDown as unknown as (event: DomEvent) => void);
+  containerNode.addEventListener("pointerdown", onPointerDown as unknown as (event: DomEvent) => void);
   return () => {
-    groupNode.removeEventListener("pointerdown", onPointerDown as unknown as (event: DomEvent) => void);
+    containerNode.removeEventListener("pointerdown", onPointerDown as unknown as (event: DomEvent) => void);
     cleanupSession(true);
     stopClickSuppressor();
   };
+}
+
+/**
+ * Web-only pointer drag reordering for unpinned chat rows inside one BotGroup.
+ * Lifts the dragged row along the vertical axis inside the group bounds and smoothly
+ * reflows sibling rows like Paseo's native sidebar. Ignores touch, right-click, kebab, and < 5px clicks.
+ */
+export function listenForSidebarChatReorder(
+  groupRef: unknown,
+  scrollList: WebList,
+  options: {
+    enabled: boolean;
+    onStateChange(state: SidebarChatDragState): void;
+    onDrop(chatId: string, targetIndex: number): void;
+  },
+): () => void {
+  return listenForVerticalDragReorder(groupRef, scrollList, {
+    enabled: options.enabled,
+    rowSelector: CHAT_ROW_SELECTOR,
+    testIdPrefix: CHAT_TEST_ID_PREFIX,
+    ignoreSelector: CHAT_KEBAB_SELECTOR,
+    layoutMode: "center",
+    onStateChange: (draggedChatId) => options.onStateChange({ draggedChatId }),
+    onDrop: options.onDrop,
+  });
+}
+
+/**
+ * Web-only pointer drag reordering for variable-height BotGroups inside the sidebar,
+ * grabbed by their BotRow header.
+ */
+export function listenForSidebarBotReorder(
+  scrollList: WebList,
+  options: {
+    enabled: boolean;
+    dragSurfaceBackground?: string;
+    getPartition(botId: string): string | null;
+    onStateChange(state: SidebarBotDragState): void;
+    onDrop(botId: string, targetIndex: number): void;
+  },
+): () => void {
+  const container = scrollList?.getScrollableNode?.() ?? scrollList;
+  return listenForVerticalDragReorder(container, scrollList, {
+    enabled: options.enabled,
+    rowSelector: BOT_GROUP_SELECTOR,
+    testIdPrefix: BOT_GROUP_PREFIX,
+    handleSelector: BOT_ROW_SELECTOR,
+    ignoreSelector: BOT_ACTIONS_SELECTOR,
+    layoutMode: "leading-edge",
+    dragSurfaceBackground: options.dragSurfaceBackground,
+    getPartition: options.getPartition,
+    onStateChange: (draggedBotId) => options.onStateChange({ draggedBotId }),
+    onDrop: options.onDrop,
+  });
 }

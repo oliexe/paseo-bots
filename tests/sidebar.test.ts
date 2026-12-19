@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { pixelAvatar } from "../shared/avatar";
 import { darkBackground } from "../shared/pixel";
 import { botSettings, BotListUiSchema, DEFAULT_BOT_LIST_UI } from "../shared/bot";
-import { agentWaitingOn, aggregateBuckets, applyStoredOrdering, bucketRank, chatBucket, moveKey, orderChats, reorderKey } from "../shared/sidebar";
+import { agentWaitingOn, aggregateBuckets, applyStoredOrdering, bucketRank, chatBucket, moveKey, orderChats, reorderBotKeys, reorderKey } from "../shared/sidebar";
 
 describe("agentWaitingOn", () => {
   it("reads waitingOn and falls back to backgroundWork counts", () => {
@@ -115,6 +115,79 @@ describe("reorderKey", () => {
     expect(reorderKey(["a", "b", "c"], "missing", 0)).toBeNull();
     expect(reorderKey(["a", "b", "c"], "a", 1.5)).toBeNull();
     expect(reorderKey(["a"], "a", 0)).toBeNull();
+  });
+});
+
+describe("reorderBotKeys", () => {
+  it("reorders visible bots inside their pinned/unpinned partition while preserving hidden slots", () => {
+    const storedOrder = ["t1", "arch", "u1", "p1", "u2", "p2", "u3"];
+    const shown = [
+      { id: "p1", pinned: true },
+      { id: "p2", pinned: true },
+      { id: "u1", pinned: false },
+      { id: "u2", pinned: false },
+      { id: "u3", pinned: false },
+    ];
+    expect(reorderBotKeys({ storedOrder, shown, botId: "u1", targetIndex: 4 })).toEqual([
+      "t1",
+      "arch",
+      "u2",
+      "p1",
+      "u3",
+      "p2",
+      "u1",
+    ]);
+    // Unpinned bot clamped at unpinned start (cannot cross into pinned)
+    expect(reorderBotKeys({ storedOrder, shown, botId: "u3", targetIndex: 0 })).toEqual([
+      "t1",
+      "arch",
+      "u3",
+      "p1",
+      "u1",
+      "p2",
+      "u2",
+    ]);
+    expect(reorderBotKeys({ storedOrder, shown, botId: "u1", targetIndex: 0 })).toBeNull();
+    // Pinned bot cannot cross into unpinned
+    expect(reorderBotKeys({ storedOrder, shown, botId: "p1", targetIndex: 4 })).toEqual([
+      "t1",
+      "arch",
+      "u1",
+      "p2",
+      "u2",
+      "p1",
+      "u3",
+    ]);
+  });
+
+  it("keeps a team lead fixed at the top and preserves archived team members", () => {
+    const storedOrder = ["arch_m", "m1", "lead", "m2", "m3"];
+    const shown = [
+      { id: "lead", pinned: false },
+      { id: "m1", pinned: false },
+      { id: "m2", pinned: false },
+      { id: "m3", pinned: false },
+    ];
+    expect(reorderBotKeys({ storedOrder, shown, botId: "lead", targetIndex: 2, leadId: "lead" })).toBeNull();
+    expect(reorderBotKeys({ storedOrder, shown, botId: "m3", targetIndex: 0, leadId: "lead" })).toEqual([
+      "arch_m",
+      "m3",
+      "lead",
+      "m1",
+      "m2",
+    ]);
+    expect(reorderBotKeys({ storedOrder, shown, botId: "m1", targetIndex: 0, leadId: "lead" })).toBeNull();
+  });
+
+  it("returns null for missing bots, single-bot partitions, or non-integer targets", () => {
+    const shown = [
+      { id: "p1", pinned: true },
+      { id: "u1", pinned: false },
+      { id: "u2", pinned: false },
+    ];
+    expect(reorderBotKeys({ storedOrder: ["p1", "u1", "u2"], shown, botId: "p1", targetIndex: 2 })).toBeNull();
+    expect(reorderBotKeys({ storedOrder: ["p1", "u1", "u2"], shown, botId: "missing", targetIndex: 1 })).toBeNull();
+    expect(reorderBotKeys({ storedOrder: ["p1", "u1", "u2"], shown, botId: "u1", targetIndex: 1.5 })).toBeNull();
   });
 });
 
