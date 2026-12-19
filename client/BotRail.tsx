@@ -180,15 +180,15 @@ function RailBotButton({
       ];
       if (orderedChats.length > 0) {
         entries.push({ kind: "separator" });
-        for (const chat of orderedChats) {
-          entries.push({
+        entries.push(
+          ...orderedChats.map((chat): MenuEntry => ({
             label: displayTitle(chat.title),
             leading: <ChatStatusSlot colors={colors} tokens={tokens} bucket={chatBucket(chat)} />,
             selected: selection?.botId === bot.id && selection?.chatId === chat.id,
             trailing: pinnedIds.has(chat.id) ? t("sidebar.pinned") : undefined,
             onSelect: () => onSelect({ botId: bot.id, chatId: chat.id }),
-          });
-        }
+          })),
+        );
       }
       menu.open({
         anchor: { x: rect.x + rect.width + 6, y: rect.y - 4, width: 0, height: 0 },

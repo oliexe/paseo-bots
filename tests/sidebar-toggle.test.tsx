@@ -241,6 +241,8 @@ describe("BotRail", () => {
     expect(onSelect).toHaveBeenCalledWith({ botId: "b-run", chatId: null });
     spec.entries[3].onSelect();
     expect(onSelect).toHaveBeenCalledWith({ botId: "b-run", chatId: "c4" });
+    spec.entries[4].onSelect();
+    expect(onSelect).toHaveBeenCalledWith({ botId: "b-run", chatId: "c3" });
   });
 
   it("invokes New bot, Team map, and Skills & Tools footer callbacks", () => {
