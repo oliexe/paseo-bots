@@ -138,6 +138,25 @@ try {
     await see(chatRow("Trip planning"));
   });
 
+  await run("Toggle the sidebar and cancel bot archiving", async () => {
+    await press(button("Hide bots sidebar"));
+    await visible(page.getByTestId("bots-sidebar-column")).waitFor({ state: "hidden" });
+    await press(button("Show bots sidebar"));
+    await press(botRow(), { button: "right" });
+    let confirmation = "";
+    page.once("dialog", async (dialog) => {
+      confirmation = dialog.message();
+      await dialog.dismiss();
+    });
+    await press(text("Archive bot"));
+    check(confirmation.includes("Assistant") && confirmation.includes("Archived bots"), "missing archive warning");
+    await see(chatRow("Trip planning"));
+    check(!settings().bots.find((bot) => bot.name === "Assistant").archived, "cancel archived the bot");
+    await press(chatRow("Trip planning"), { button: "right" });
+    await see(text("Archive chat"));
+    await page.keyboard.press("Escape");
+  });
+
   await run("Pin the bot to Paseo's sidebar", async () => {
     await press(botRow(), { button: "right" });
     await press(text("Show in Paseo sidebar"), { wait: 1500 });
@@ -183,6 +202,18 @@ try {
     await see(text("Workspaces"));
     const workspaces = await page.getByText("Assistant", { exact: true }).filter({ visible: true }).count();
     check(workspaces >= 3, "the visible workspace isn't in Paseo's sidebar");
+  });
+
+  await run("Wrap long answer card questions", async () => {
+    const label = "每个版本都有独立的手动备份。".repeat(6) + "重置时如何处理现有备份？";
+    const result = await callTool(relayFor("In the open"), "show_card", {
+      card: { kind: "form", title: "Backups", fields: [{ kind: "textarea", id: "backup", label }] },
+    });
+    check(result.includes("cardId"), result);
+    const question = text(label);
+    await see(question);
+    check(await question.evaluate((el) => el.clientHeight > 30 && el.scrollWidth <= el.clientWidth + 1
+      && el.scrollHeight <= el.clientHeight + 1), "the question was clipped");
   });
 
   await run("Apply a proposal that deletes the bot and recreates it (#28)", async () => {

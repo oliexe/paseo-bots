@@ -584,6 +584,8 @@ export const panelStrings = defineStrings({
           resultsTitle: "Results",
           resultsInfo: "Every run has its own chat. A results chat also gets a card for each run with how it went.",
           postTo: "Post results to",
+          archiveRun: "Archive successful runs",
+          archiveHint: "Archive the run chat only after its result is posted. Failed or canceled runs stay open.",
           create: "Create routine",
         },
         webhook: {
@@ -1171,6 +1173,8 @@ export const panelStrings = defineStrings({
           resultsTitle: "结果",
           resultsInfo: "每次运行都有自己的聊天。结果聊天还会为每次运行收到一张说明运行情况的卡片。",
           postTo: "将结果发布到",
+          archiveRun: "归档成功运行的聊天",
+          archiveHint: "仅在发布结果后归档运行聊天。失败或取消的运行将保留。",
           create: "创建例行任务",
         },
         webhook: {
@@ -1763,6 +1767,8 @@ export const panelStrings = defineStrings({
           resultsTitle: "결과",
           resultsInfo: "실행마다 별도 채팅이 생겨요. 결과를 받을 채팅을 지정하면 실행 결과가 카드로도 올라와요.",
           postTo: "결과를 받을 채팅",
+          archiveRun: "성공한 실행 채팅 보관",
+          archiveHint: "결과를 게시한 후에만 실행 채팅을 보관해요. 실패하거나 취소된 실행은 열어 둬요.",
           create: "루틴 만들기",
         },
         webhook: {

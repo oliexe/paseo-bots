@@ -147,7 +147,7 @@ export function FormTextArea({ colors, minHeight = 96, monospace, onFocus, onBlu
 export function TextAreaField({ colors, label, hint, error, ...props }: AreaProps & { label?: string; hint?: string | null; error?: string | null }) {
   return (
     <View style={{ paddingVertical: 16, paddingHorizontal: 16, gap: 12 }}>
-      {label ? <RowText colors={colors} label={label} hint={hint} /> : null}
+      {label ? <RowText colors={colors} label={label} hint={hint} wrapLabel /> : null}
       <FormTextArea colors={colors} accessibilityLabel={label} {...props} />
       {error ? (
         <Text accessibilityRole="alert" style={{ fontSize: ui(12), color: colors.statusDanger }}>
@@ -365,10 +365,10 @@ export function Switch({ colors, value, onValueChange, label, disabled }: { colo
 // ---------------------------------------------------------------- rows
 
 /** Title + hint + optional error, with settingsStyles.rowTitle/rowHint/rowError. */
-export function RowText({ colors, label, hint, error, hintLines }: { colors: Colors; label: string; hint?: string | null; error?: string | null; hintLines?: number }) {
+export function RowText({ colors, label, hint, error, hintLines, wrapLabel }: { wrapLabel?: boolean; colors: Colors; label: string; hint?: string | null; error?: string | null; hintLines?: number }) {
   return (
     <View style={{ flex: 1, minWidth: 0 }}>
-      <Text numberOfLines={1} style={{ fontSize: ui(14), color: colors.foreground }}>
+      <Text numberOfLines={wrapLabel ? undefined : 1} style={{ fontSize: ui(14), color: colors.foreground }}>
         {label}
       </Text>
       {hint ? (

@@ -118,6 +118,7 @@ const RoutineSchema = z.object({
   schedule: RoutineScheduleSchema,
   /** A chat of the bot that gets a card for each run (OpenMausBot's results thread); runs themselves always get their own chat. */
   resultsChatId: z.string().nullable().default(null),
+  archiveRunChat: z.boolean().optional(),
   createdAt: z.string(),
 });
 export type Routine = z.infer<typeof RoutineSchema>;

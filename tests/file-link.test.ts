@@ -2,6 +2,12 @@ import { describe, expect, it } from "vitest";
 import { parseWorkspaceFileLink, parseWorkspaceLink } from "../shared/file-link";
 
 describe("parseWorkspaceFileLink", () => {
+  it("does not reinterpret foreign absolute paths as relative links", () => {
+    expect(parseWorkspaceLink("/settings", "C:/ws")).toBeNull();
+    expect(parseWorkspaceLink("C:/file.txt", "/ws")).toBeNull();
+    expect(parseWorkspaceLink("C%3A/file.txt", "/ws")).toBeNull();
+  });
+
   it("converts Windows file:/// and file://localhost/ links inside the workspace to relative paths", () => {
     const root = "C:\\Users\\alice\\.paseo\\plugin-data\\paseo-bots\\shared\\Bots\\bot-1";
     expect(

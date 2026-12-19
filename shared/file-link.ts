@@ -148,6 +148,7 @@ export function parseWorkspaceLink(href: string, workspaceRoot: string): ParsedW
   const trailingSlash = normalized.endsWith("/");
 
   const isAbsolute = windows ? /^\/?[A-Za-z]:\//.test(normalized) : normalized.startsWith("/");
+  if (!isAbsolute && (normalized.startsWith("/") || URI_SCHEME.test(normalized))) return null;
   if (isAbsolute) {
     const stripped = trailingSlash ? normalized.replace(/\/+$/, "") : normalized;
     const target = canonicalAbsolute(stripped, windows);

@@ -1,5 +1,5 @@
 import { useRpc } from "@getpaseo/plugin/client";
-import { copyText, Modal, SettingsAction, SettingsCard, SettingsRow, SettingsSection, useToast } from "@getpaseo/plugin/client/ui";
+import { copyText, Modal, SettingsAction, SettingsCard, SettingsRow, SettingsSection, SettingsSwitch, useToast } from "@getpaseo/plugin/client/ui";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useRef, useState } from "react";
 import { View } from "react-native";
@@ -321,6 +321,7 @@ function RoutineForm({ colors, bot, host, hostTimeZone, routine, onCancel, onSub
   const [name, setName] = useState(routine?.name ?? "");
   const [prompt, setPrompt] = useState(routine?.prompt ?? "");
   const [schedule, setSchedule] = useState<RoutineSchedule>(original);
+  const [archiveRunChat, setArchiveRunChat] = useState(routine?.archiveRunChat ?? false);
   const [resultsChatId, setResultsChatId] = useState<string | null>(routine?.resultsChatId ?? null);
   const [timeZone, setTimeZone] = useState((original.kind === "daily" || original.kind === "cron" ? original.timeZone : undefined) ?? hostTimeZone);
   const [intervalText, setIntervalText] = useState(String(original.kind === "interval" ? original.minutes : 60));
@@ -361,7 +362,7 @@ function RoutineForm({ colors, bot, host, hostTimeZone, routine, onCancel, onSub
       : interval ? { kind: "interval", minutes }
       : hook ? { kind: "webhook" }
       : { kind: "cron", expression: trimmedCron, timeZone };
-    onSubmit({ ...base, name: name.trim().slice(0, 80) || firstLine, prompt: prompt.trim(), schedule: savedSchedule, resultsChatId });
+    onSubmit({ ...base, name: name.trim().slice(0, 80) || firstLine, prompt: prompt.trim(), schedule: savedSchedule, resultsChatId, archiveRunChat: !!resultsChatId && archiveRunChat });
   };
 
   return (
@@ -440,6 +441,9 @@ function RoutineForm({ colors, bot, host, hostTimeZone, routine, onCancel, onSub
         <SettingsSection title={t("routines.form.resultsTitle")} info={t("routines.form.resultsInfo")}>
           <SettingsCard>
             <SelectRow colors={colors} inModal label={t("routines.form.postTo")} value={resultsChatId ?? OWN_CHAT} options={resultOptions} onValueChange={(value) => setResultsChatId(value === OWN_CHAT ? null : value)} />
+            {resultsChatId ? (
+              <SettingsSwitch label={t("routines.form.archiveRun")} hint={t("routines.form.archiveHint")} value={archiveRunChat} onValueChange={setArchiveRunChat} />
+            ) : null}
           </SettingsCard>
         </SettingsSection>
         <SheetFooter>
