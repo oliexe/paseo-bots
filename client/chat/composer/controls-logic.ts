@@ -5,9 +5,27 @@ import { isImeComposing, type ComposerKeyEvent } from "./logic";
 export type { ChatConfigPatch };
 
 export interface ChatControlOverride {
+  provider?: string;
   model?: string | null;
   thinkingOptionId?: string | null;
   modeId?: string | null;
+}
+
+export interface StagedProviderSwitch {
+  provider: string;
+  model: string | null;
+  thinkingOptionId: string | null;
+  modeId: string | null;
+}
+
+export interface PickerAgentProfile {
+  id: string;
+  name: string;
+  provider: string;
+  model?: string | null;
+  modeId?: string | null;
+  thinkingOptionId?: string | null;
+  color?: string | null;
 }
 
 export interface ProviderThinkingOption {
@@ -52,6 +70,7 @@ export interface LiveAgentControlState {
     thinkingOptionId?: string | null;
   } | null;
   status: string;
+  archivedAt?: string | null;
 }
 
 export interface ResolvedChatControls {
@@ -65,7 +84,9 @@ export interface ResolvedChatControls {
   modes: readonly ProviderModeOption[];
   modeId: string | null;
   modeLabel: string | null;
-  /** True for drafts (any host) and open local chats that aren't closed. */
+  /** True when the live chat has a pending cross-provider switch staged for the next send. */
+  isStagedSwitch?: boolean;
+  /** True for drafts (any host), staged switches, and open local chats that aren't closed. */
   canEdit: boolean;
   readOnlyReason: "remote" | "closed" | null;
 }
@@ -90,11 +111,17 @@ export function resolveChatControls(input: {
   agent?: LiveAgentControlState | null;
   providerEntry?: ProviderCatalogEntry | null;
   draftOverride?: ChatControlOverride | null;
+  stagedSwitch?: StagedProviderSwitch | null;
   isLocal: boolean;
   fallbackModelLabel: string;
 }): ResolvedChatControls {
-  const { bot, agent, providerEntry, draftOverride, isLocal, fallbackModelLabel } = input;
-  const providerId = agent?.provider || bot.provider;
+  const { bot, agent, providerEntry, draftOverride, stagedSwitch, isLocal, fallbackModelLabel } = input;
+  const activeStaged =
+    agent && isLocal && !agent.archivedAt && stagedSwitch && stagedSwitch.provider !== agent.provider
+      ? stagedSwitch
+      : null;
+  const providerId = activeStaged?.provider || agent?.provider || draftOverride?.provider || bot.provider;
+  const sameProvider = providerId === bot.provider;
   const models = (providerEntry?.models ?? []).filter((model) => model.isSelectable !== false);
   const fallback = defaultModel(models)?.model;
 
@@ -106,7 +133,24 @@ export function resolveChatControls(input: {
   let canEdit: boolean;
   let readOnlyReason: "remote" | "closed" | null;
 
-  if (agent) {
+  if (activeStaged) {
+    modelId = activeStaged.model ?? fallback?.id ?? null;
+    const selectedModel = modelId ? models.find((model) => model.id === modelId) : fallback;
+    thinkingOptions = selectedModel?.thinkingOptions ?? [];
+    thinkingOptionId =
+      thinkingOptions.length > 0
+        ? (activeStaged.thinkingOptionId && thinkingOptions.some((option) => option.id === activeStaged.thinkingOptionId)
+            ? activeStaged.thinkingOptionId
+            : defaultThinkingId(selectedModel))
+        : null;
+    modes = providerEntry?.modes ?? [];
+    modeId =
+      activeStaged.modeId && (modes.length === 0 || modes.some((mode) => mode.id === activeStaged.modeId))
+        ? activeStaged.modeId
+        : (providerEntry?.defaultModeId ?? modes[0]?.id ?? null);
+    canEdit = true;
+    readOnlyReason = null;
+  } else if (agent) {
     modelId = agent.model ?? agent.runtimeInfo?.model ?? null;
     // If a live model id isn't in the catalog, don't fall back to another model's thinking options.
     const selectedModel = modelId ? models.find((model) => model.id === modelId) : fallback;
@@ -120,22 +164,26 @@ export function resolveChatControls(input: {
         : null;
     modes = agent.availableModes?.length ? agent.availableModes : (providerEntry?.modes ?? []);
     modeId = agent.currentModeId ?? agent.runtimeInfo?.modeId ?? providerEntry?.defaultModeId ?? modes[0]?.id ?? null;
-    canEdit = isLocal && agent.status !== "closed";
-    readOnlyReason = agent.status === "closed" ? "closed" : !isLocal ? "remote" : null;
+    const archived = Boolean(agent.archivedAt);
+    canEdit = isLocal && !archived;
+    readOnlyReason = archived ? "closed" : !isLocal ? "remote" : null;
   } else {
-    modelId = draftOverride?.model !== undefined ? draftOverride.model : (bot.model ?? fallback?.id ?? null);
+    modelId = draftOverride?.model !== undefined ? draftOverride.model : (sameProvider ? bot.model : null) ?? fallback?.id ?? null;
     const selectedModel = modelId ? models.find((model) => model.id === modelId) : fallback;
     thinkingOptions = selectedModel?.thinkingOptions ?? [];
     thinkingOptionId =
       thinkingOptions.length > 0
         ? (draftOverride?.thinkingOptionId !== undefined
-            ? draftOverride.thinkingOptionId
-            : bot.thinkingOptionId && thinkingOptions.some((option) => option.id === bot.thinkingOptionId)
+            ? (sameProvider || draftOverride.thinkingOptionId === null || thinkingOptions.some((option) => option.id === draftOverride.thinkingOptionId)
+                ? draftOverride.thinkingOptionId
+                : defaultThinkingId(selectedModel))
+            : sameProvider && bot.thinkingOptionId && thinkingOptions.some((option) => option.id === bot.thinkingOptionId)
               ? bot.thinkingOptionId
               : defaultThinkingId(selectedModel))
         : null;
     modes = providerEntry?.modes ?? [];
-    modeId = draftOverride?.modeId !== undefined ? draftOverride.modeId : (bot.modeId ?? providerEntry?.defaultModeId ?? modes[0]?.id ?? null);
+    const inheritedMode = sameProvider || (bot.modeId && modes.some((mode) => mode.id === bot.modeId)) ? bot.modeId : null;
+    modeId = draftOverride?.modeId !== undefined ? draftOverride.modeId : (inheritedMode ?? providerEntry?.defaultModeId ?? modes[0]?.id ?? null);
     canEdit = true;
     readOnlyReason = null;
   }
@@ -164,6 +212,7 @@ export function resolveChatControls(input: {
     modes,
     modeId,
     modeLabel,
+    ...(activeStaged ? { isStagedSwitch: true } : {}),
     canEdit,
     readOnlyReason,
   };
@@ -208,14 +257,15 @@ export function modeIconName(modeId: string | null): string {
   return "Shield";
 }
 
-export type ComposerControlShortcut = "model" | "effort";
+export type ComposerControlShortcut = "model" | "effort" | "mode";
 
-/** Matches Paseo's default shortcuts (`Mod+/`, `Mod+Shift+/`) inside the composer. */
+/** Matches Paseo's default shortcuts (`Mod+/`, `Mod+Shift+/`, `Shift+Tab`) inside the composer. */
 export function resolveComposerControlShortcut(
   key: ComposerKeyEvent & { code?: string; altKey?: boolean; defaultPrevented?: boolean },
 ): ComposerControlShortcut | null {
   if (isImeComposing(key) || key.defaultPrevented) return null;
   const mod = Boolean(key.metaKey || key.ctrlKey);
+  if (!mod && !key.altKey && key.shiftKey && (key.key === "Tab" || key.code === "Tab")) return "mode";
   const isSlash = key.key === "/" || key.key === "?" || key.code === "Slash";
   if (mod && !key.altKey && isSlash) return key.shiftKey ? "effort" : "model";
   return null;
@@ -242,11 +292,149 @@ export function draftOverrideFromPatch(
   };
 }
 
+/** Builds a full draft override when selecting a model across any enabled provider. */
+export function resolveProviderSelection(
+  providerId: string,
+  modelId: string,
+  currentModeId: string | null,
+  currentThinkingId: string | null,
+  providers: readonly ProviderCatalogEntry[],
+): ChatControlOverride {
+  const entry = providers.find((candidate) => candidate.provider === providerId);
+  const models = (entry?.models ?? []).filter((model) => model.isSelectable !== false);
+  const targetModel = models.find((model) => model.id === modelId);
+  const thinkingOptions = targetModel?.thinkingOptions ?? [];
+  const thinkingOptionId =
+    thinkingOptions.length > 0
+      ? (currentThinkingId && thinkingOptions.some((option) => option.id === currentThinkingId)
+          ? currentThinkingId
+          : defaultThinkingId(targetModel))
+      : null;
+  const modes = entry?.modes ?? [];
+  const modeId =
+    currentModeId && modes.some((mode) => mode.id === currentModeId)
+      ? currentModeId
+      : (entry?.defaultModeId ?? modes[0]?.id ?? null);
+  return { provider: providerId, model: modelId, thinkingOptionId, modeId };
+}
+
+/** Resolves an agent profile into a complete draft override for new chats. */
+export function profileDraftOverride(
+  profile: PickerAgentProfile,
+  providers: readonly ProviderCatalogEntry[],
+): ChatControlOverride {
+  const entry = providers.find((candidate) => candidate.provider === profile.provider);
+  const models = (entry?.models ?? []).filter((model) => model.isSelectable !== false);
+  const model = profile.model ?? defaultModel(models)?.model.id ?? null;
+  const targetModel = model ? models.find((candidate) => candidate.id === model) : undefined;
+  const thinkingOptions = targetModel?.thinkingOptions ?? [];
+  const thinkingOptionId =
+    thinkingOptions.length > 0
+      ? (profile.thinkingOptionId && thinkingOptions.some((option) => option.id === profile.thinkingOptionId)
+          ? profile.thinkingOptionId
+          : defaultThinkingId(targetModel))
+      : null;
+  const modes = entry?.modes ?? [];
+  const modeId =
+    profile.modeId && (modes.length === 0 || modes.some((mode) => mode.id === profile.modeId))
+      ? profile.modeId
+      : (entry?.defaultModeId ?? modes[0]?.id ?? null);
+  return { provider: profile.provider, model, thinkingOptionId, modeId };
+}
+
+/** Resolves a same-provider agent profile into a live chat `ChatConfigPatch`, or null for other providers. */
+export function profileLivePatch(
+  profile: PickerAgentProfile,
+  controls: ResolvedChatControls,
+): ChatConfigPatch | null {
+  if (profile.provider !== controls.providerId) return null;
+  const modelId = profile.model ?? defaultModel(controls.models)?.model.id ?? controls.modelId ?? null;
+  const targetModel = modelId ? controls.models.find((candidate) => candidate.id === modelId) : undefined;
+  const thinkingOptions = targetModel?.thinkingOptions ?? [];
+  const thinkingOptionId =
+    thinkingOptions.length > 0
+      ? (profile.thinkingOptionId && thinkingOptions.some((option) => option.id === profile.thinkingOptionId)
+          ? profile.thinkingOptionId
+          : defaultThinkingId(targetModel))
+      : null;
+  const modeId =
+    profile.modeId && (controls.modes.length === 0 || controls.modes.some((mode) => mode.id === profile.modeId))
+      ? profile.modeId
+      : null;
+  return {
+    ...(modelId ? { modelId } : {}),
+    ...(thinkingOptionId ? { thinkingOptionId } : {}),
+    ...(modeId ? { modeId } : {}),
+  };
+}
+
+/** Checks whether a profile's settings match the resolved composer controls. */
+export function profileMatchesControls(
+  profile: PickerAgentProfile,
+  controls: Pick<ResolvedChatControls, "providerId" | "modelId" | "thinkingOptionId" | "modeId" | "models">,
+  providers: readonly ProviderCatalogEntry[],
+): boolean {
+  if (profile.provider !== controls.providerId) return false;
+  const entry = providers.find((candidate) => candidate.provider === profile.provider);
+  const models = ((entry?.models ?? controls.models) ?? []).filter((model) => model.isSelectable !== false);
+  const expectedModelId = profile.model ?? defaultModel(models)?.model.id ?? null;
+  if (expectedModelId !== controls.modelId) return false;
+  if (profile.thinkingOptionId && profile.thinkingOptionId !== controls.thinkingOptionId) return false;
+  if (profile.modeId && profile.modeId !== controls.modeId) return false;
+  return true;
+}
+
+/** Concise metadata subtitle shown beside or under a profile name in the picker. */
+export function formatPickerProfileSummary(
+  profile: PickerAgentProfile,
+  providers: readonly ProviderCatalogEntry[],
+  fallbackModelLabel: string,
+): string {
+  const entry = providers.find((candidate) => candidate.provider === profile.provider);
+  const providerLabel = entry?.label ?? profile.provider;
+  const models = (entry?.models ?? []).filter((model) => model.isSelectable !== false);
+  const resolvedModelId = profile.model ?? defaultModel(models)?.model.id ?? null;
+  const modelEntry = resolvedModelId ? models.find((candidate) => candidate.id === resolvedModelId) : undefined;
+  const modelLabel = modelEntry?.label ?? resolvedModelId ?? fallbackModelLabel;
+  const thinkingLabel = profile.thinkingOptionId
+    ? (modelEntry?.thinkingOptions?.find((option) => option.id === profile.thinkingOptionId)?.label ?? profile.thinkingOptionId)
+    : null;
+  const modeLabel = profile.modeId
+    ? (entry?.modes?.find((mode) => mode.id === profile.modeId)?.label ?? profile.modeId)
+    : null;
+  return [providerLabel, modelLabel, thinkingLabel, modeLabel].filter(Boolean).join(" · ");
+}
+
+/** Applies a toolbar patch onto an active staged provider switch. */
+export function stagedSwitchFromPatch(
+  current: StagedProviderSwitch,
+  patch: ChatConfigPatch,
+  models: readonly ProviderModelOption[],
+): StagedProviderSwitch {
+  const nextModel = patch.modelId !== undefined ? patch.modelId : current.model;
+  const clearsThinking =
+    patch.modelId !== undefined &&
+    patch.thinkingOptionId === undefined &&
+    !(models.find((model) => model.id === patch.modelId)?.thinkingOptions?.length);
+  return {
+    provider: current.provider,
+    model: nextModel,
+    thinkingOptionId:
+      patch.thinkingOptionId !== undefined
+        ? patch.thinkingOptionId
+        : clearsThinking
+          ? null
+          : current.thinkingOptionId,
+    modeId: patch.modeId !== undefined ? patch.modeId : current.modeId,
+  };
+}
+
 /** Applies unsent draft toolbar overrides onto the bot config passed to `startBotChat`. */
 export function applyDraftOverrideToBot(bot: Bot, override: ChatControlOverride | null | undefined): Bot {
   if (!override) return bot;
   return {
     ...bot,
+    ...(override.provider !== undefined ? { provider: override.provider } : {}),
     ...(override.model !== undefined ? { model: override.model } : {}),
     ...(override.thinkingOptionId !== undefined ? { thinkingOptionId: override.thinkingOptionId } : {}),
     ...(override.modeId !== undefined ? { modeId: override.modeId } : {}),

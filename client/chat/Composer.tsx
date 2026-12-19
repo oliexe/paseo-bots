@@ -6,6 +6,7 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode, 
 import { ActivityIndicator, Platform, Pressable, Text, View, useWindowDimensions, type TextInput as NativeTextInput } from "react-native";
 import { newAttachmentId, normalizeMimeType, preflightFile, toWire, type ComposerAttachment } from "../../shared/attachments";
 import type { Bot } from "../../shared/bot";
+import { formatProviderModel } from "../../shared/chat";
 import { uploadRpc } from "../../shared/rpc";
 import { expandLearn, LEARN_COMMAND } from "../../shared/skills";
 import { AttachmentPill, PendingAttachmentPill } from "../AttachmentPill";
@@ -22,14 +23,18 @@ import type { AgentStepsLevel } from "./stream/model";
 import { CommandMenu } from "./composer/CommandMenu";
 import { ContextMeter } from "./composer/ContextMeter";
 import { AgentControls } from "./composer/AgentControls";
+import type { PickerRefreshResult } from "./composer/ModelProfilePicker";
 import {
   draftOverrideFromPatch,
   nextCycleId,
   resolveChatControls,
   resolveComposerControlShortcut,
+  stagedSwitchFromPatch,
   type ChatConfigPatch,
   type ChatControlOverride,
+  type PickerAgentProfile,
   type ProviderCatalogEntry,
+  type StagedProviderSwitch,
 } from "./composer/controls-logic";
 import {
   COMPOSER_ACTION_SCOPE,
@@ -99,11 +104,25 @@ interface ComposerProps {
   agent?: PaseoAgent | null;
   /** Provider catalog entry for this chat's provider (models, thinking options, modes). */
   providerEntry?: ProviderCatalogEntry | null;
+  /** Enabled providers on the host (for draft cross-provider switching & search). */
+  providers?: readonly ProviderCatalogEntry[];
+  /** Saved agent profiles on the host. */
+  profiles?: readonly PickerAgentProfile[];
+  onRefreshProviders?(): Promise<PickerRefreshResult | void>;
   /** Unsent per-draft overrides when `agentId === null`. */
   draftOverride?: ChatControlOverride;
   onDraftOverride?(patch: ChatControlOverride): void;
   /** Updates model, thinking level or approval mode on a live local bot chat. */
   onConfigureChat?(patch: ChatConfigPatch): Promise<void>;
+  /** True when the host supports switching providers mid-chat via `switchAgentProvider`. */
+  supportsProviderSwitching?: boolean;
+  /** Pending cross-provider switch staged for the next sent message on a live chat. */
+  stagedSwitch?: StagedProviderSwitch | null;
+  onStageSwitch?(next: StagedProviderSwitch | null): void;
+  onSwitchProvider?(
+    message: OutgoingMessage & { activeTurnBehavior?: "queue" },
+    target: StagedProviderSwitch,
+  ): Promise<void>;
   stepsLevel?: AgentStepsLevel;
   onStepsLevelChange?(level: AgentStepsLevel): void;
   onStart(message: OutgoingMessage): Promise<void>;
@@ -146,9 +165,16 @@ function ChatComposer({
   keyboardOpen,
   agent,
   providerEntry,
+  providers,
+  profiles,
+  onRefreshProviders,
   draftOverride,
   onDraftOverride,
   onConfigureChat,
+  supportsProviderSwitching = false,
+  stagedSwitch = null,
+  onStageSwitch,
+  onSwitchProvider,
   stepsLevel,
   onStepsLevelChange,
   onStart,
@@ -397,6 +423,13 @@ function ChatComposer({
     const messageId = newMessageId();
     const wire = toWire(message.attachments);
     rememberSent(messageId, outgoing, message.attachments);
+    if (agentId && activeStagedSwitch && onSwitchProvider) {
+      await onSwitchProvider(
+        { text: outgoing, messageId, ...wire, ...(running ? { activeTurnBehavior: "queue" as const } : {}) },
+        activeStagedSwitch,
+      );
+      return;
+    }
     if (agentId && host.api) {
       // `activeTurnBehavior` is forwarded to the daemon as-is (send_agent_message_request).
       const options = {
@@ -620,6 +653,10 @@ function ChatComposer({
   // ------------------------------------------------------------ controls & shortcuts
 
   const showControls = providerEntry !== undefined || Boolean(agent);
+  const activeStagedSwitch =
+    agentId && host.isLocal && supportsProviderSwitching && stagedSwitch && agent?.provider && stagedSwitch.provider !== agent.provider
+      ? stagedSwitch
+      : null;
   const controls = useMemo(
     () =>
       resolveChatControls({
@@ -627,16 +664,21 @@ function ChatComposer({
         agent,
         providerEntry,
         draftOverride,
+        stagedSwitch: activeStagedSwitch,
         isLocal: host.isLocal,
         fallbackModelLabel: t("composer.controls.defaultModel"),
       }),
-    [bot, agent, providerEntry, draftOverride, host.isLocal, t],
+    [bot, agent, providerEntry, draftOverride, activeStagedSwitch, host.isLocal, t],
   );
 
   const applyControlPatch = async (patch: ChatConfigPatch) => {
     if (!controls.canEdit || configuring) return;
     if (agentId === null) {
       onDraftOverride?.(draftOverrideFromPatch(patch, controls.models));
+      return;
+    }
+    if (activeStagedSwitch && onStageSwitch) {
+      onStageSwitch(stagedSwitchFromPatch(activeStagedSwitch, patch, controls.models));
       return;
     }
     if (!onConfigureChat) return;
@@ -660,11 +702,19 @@ function ChatComposer({
     if (next) void applyControlPatch({ modeId: next });
   };
 
-  const shortcutScope = useBotActionScope(COMPOSER_ACTION_SCOPE, { active: showControls && controls.canEdit && inputFocused });
+  const archived = Boolean(agent?.archivedAt);
+  const canSwitchProvider = agentId === null || (!archived && Boolean(host.isLocal && supportsProviderSwitching && onStageSwitch && onSwitchProvider));
+  const canConfigureBaseProvider = host.isLocal && !archived;
+  const canOpenModelPicker =
+    (controls.canEdit && controls.models.length > 0) ||
+    (canSwitchProvider && ((providers?.length ?? 0) > 1 || (profiles?.length ?? 0) > 0));
+
+  const hasEditableControls = controls.canEdit || canOpenModelPicker;
+  const shortcutScope = useBotActionScope(COMPOSER_ACTION_SCOPE, { active: showControls && hasEditableControls && inputFocused });
   useBotActionHandler(
     COMPOSER_ACTIONS.modelToggle,
     () => openModelRef.current?.(),
-    { enabled: showControls && controls.canEdit && !configuring && controls.models.length > 0, scope: shortcutScope },
+    { enabled: showControls && !configuring && canOpenModelPicker, scope: shortcutScope },
   );
   useBotActionHandler(
     COMPOSER_ACTIONS.effortCycle,
@@ -691,15 +741,16 @@ function ChatComposer({
     if (commandsVisible && count > 0) {
       if (key.key === "ArrowDown") return consume(() => setActiveCommand((index) => (index + 1) % count));
       if (key.key === "ArrowUp") return consume(() => setActiveCommand((index) => (index - 1 + count) % count));
-      if ((key.key === "Enter" && !key.shiftKey) || key.key === "Tab") return consume(() => selectCommand(commandList[Math.min(activeCommand, count - 1)]!));
+      if ((key.key === "Enter" && !key.shiftKey) || (key.key === "Tab" && !key.shiftKey)) return consume(() => selectCommand(commandList[Math.min(activeCommand, count - 1)]!));
     }
     if (menuVisible && key.key === "Escape") return consume(() => setCommandsDismissed(true));
     // Paseo's Escape shortcut interrupts the agent.
     if (key.key === "Escape" && canInterrupt) return consume(() => void stop());
-    if (!hasPluginShortcuts && showControls && controls.canEdit && !configuring) {
+    if (!hasPluginShortcuts && showControls && hasEditableControls && !configuring) {
       const shortcut = resolveComposerControlShortcut(key);
-      if (shortcut === "model" && controls.models.length > 0) return consume(() => openModelRef.current?.());
-      if (shortcut === "effort" && controls.thinkingOptions.length >= 2) return consume(cycleThinking);
+      if (shortcut === "model" && canOpenModelPicker) return consume(() => openModelRef.current?.());
+      if (shortcut === "effort" && controls.canEdit && controls.thinkingOptions.length >= 2) return consume(cycleThinking);
+      if (shortcut === "mode" && controls.canEdit && controls.modes.length >= 2) return consume(cycleMode);
     }
     const action = resolveEnterKey(key, { submitOnEnter: desktopWeb, running, canQueue });
     // While a send or upload is in flight Enter falls through to a newline, like Paseo.
@@ -772,6 +823,38 @@ function ChatComposer({
                 ))}
               </View>
             ) : null}
+            {activeStagedSwitch ? (
+              <View
+                style={{
+                  flexDirection: "row",
+                  alignItems: "center",
+                  gap: 6,
+                  paddingHorizontal: 10,
+                  paddingVertical: 5,
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: tokens.borderAccent,
+                  backgroundColor: colors.surface2,
+                  alignSelf: "flex-start",
+                  maxWidth: "100%",
+                }}
+              >
+                <Icon name="ArrowLeftRight" size={12} color={colors.accent} />
+                <Text numberOfLines={1} style={{ flexShrink: 1, fontSize: ui(12), color: colors.foreground }}>
+                  {t("composer.controls.stagedSwitchNotice", {
+                    target: formatProviderModel(activeStagedSwitch.provider, activeStagedSwitch.model, providers),
+                  })}
+                </Text>
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={t("composer.controls.cancelSwitch")}
+                  hitSlop={6}
+                  onPress={() => onStageSwitch?.(null)}
+                >
+                  <Icon name="X" size={12} color={colors.foregroundMuted} />
+                </Pressable>
+              </View>
+            ) : null}
             <TextInput
               ref={inputRef}
               accessibilityLabel={t("composer.messageBot", { name: bot.name })}
@@ -801,11 +884,19 @@ function ChatComposer({
                     hostId={host.isLocal ? undefined : host.key}
                     compact={layout.compact}
                     controls={controls}
+                    baseProviderId={agent?.provider || controls.providerId}
+                    canConfigureBaseProvider={canConfigureBaseProvider}
+                    providers={providers}
+                    profiles={profiles}
+                    canSwitchProvider={canSwitchProvider}
+                    onRefreshProviders={onRefreshProviders}
                     showAgentControls={showControls}
                     stepsLevel={stepsLevel}
                     onStepsLevelChange={onStepsLevelChange}
                     busy={configuring}
                     openModelRef={openModelRef}
+                    onDraftOverride={onDraftOverride}
+                    onStageSwitch={agentId !== null ? onStageSwitch : undefined}
                     onPatch={(patch) => void applyControlPatch(patch)}
                   />
                 ) : null}

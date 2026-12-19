@@ -2,11 +2,18 @@ import { describe, expect, it } from "vitest";
 import {
   applyDraftOverrideToBot,
   draftOverrideFromPatch,
+  formatPickerProfileSummary,
   modeIconName,
   modelSelectionPatch,
   nextCycleId,
+  profileDraftOverride,
+  profileLivePatch,
+  profileMatchesControls,
   resolveChatControls,
   resolveComposerControlShortcut,
+  resolveProviderSelection,
+  stagedSwitchFromPatch,
+  type PickerAgentProfile,
   type ProviderCatalogEntry,
 } from "../client/chat/composer/controls-logic";
 import { makeBot } from "./helpers";
@@ -99,15 +106,31 @@ describe("composer chat controls logic", () => {
     expect(remoteActive.canEdit).toBe(false);
     expect(remoteActive.readOnlyReason).toBe("remote");
 
-    const closedActive = resolveChatControls({
+    const dormantClosed = resolveChatControls({
       bot,
-      agent: { provider: "antigravity", model: "gemini-4-neon", currentModeId: "auto", status: "closed" },
+      agent: { provider: "antigravity", model: "gemini-4-neon", currentModeId: "auto", status: "closed", archivedAt: null },
       providerEntry: entry,
       isLocal: true,
       fallbackModelLabel: "Default",
     });
-    expect(closedActive.canEdit).toBe(false);
-    expect(closedActive.readOnlyReason).toBe("closed");
+    expect(dormantClosed.canEdit).toBe(true);
+    expect(dormantClosed.readOnlyReason).toBeNull();
+
+    const archivedActive = resolveChatControls({
+      bot,
+      agent: {
+        provider: "antigravity",
+        model: "gemini-4-neon",
+        currentModeId: "auto",
+        status: "closed",
+        archivedAt: "2026-12-16T00:00:00Z",
+      },
+      providerEntry: entry,
+      isLocal: true,
+      fallbackModelLabel: "Default",
+    });
+    expect(archivedActive.canEdit).toBe(false);
+    expect(archivedActive.readOnlyReason).toBe("closed");
 
     const remoteDraft = resolveChatControls({
       bot,
@@ -174,7 +197,8 @@ describe("composer chat controls logic", () => {
 
     expect(resolveComposerControlShortcut({ key: "/", metaKey: true })).toBe("model");
     expect(resolveComposerControlShortcut({ key: "?", ctrlKey: true, shiftKey: true, code: "Slash" })).toBe("effort");
-    expect(resolveComposerControlShortcut({ key: "Tab", shiftKey: true })).toBeNull();
+    expect(resolveComposerControlShortcut({ key: "Tab", shiftKey: true })).toBe("mode");
+    expect(resolveComposerControlShortcut({ key: "Tab" })).toBeNull();
     expect(resolveComposerControlShortcut({ key: "/", metaKey: true, isComposing: true })).toBeNull();
     expect(resolveComposerControlShortcut({ key: "/", metaKey: true, defaultPrevented: true })).toBeNull();
 
@@ -227,5 +251,144 @@ describe("composer chat controls logic", () => {
     expect(resolved.modelId).toBe("first-open");
     expect(resolved.modelLabel).toBe("First Open");
     expect(resolved.thinkingOptionId).toBe("auto");
+  });
+
+  it("switches providers and applies profiles on drafts, and restricts live profiles to active provider", () => {
+    const opencode: ProviderCatalogEntry = {
+      provider: "opencode",
+      label: "OpenCode",
+      defaultModeId: "default",
+      modes: [{ id: "default", label: "Default" }],
+      models: [
+        {
+          id: "opencode-go/deepseek-v4.1-flash",
+          label: "DeepSeek V4.1 Flash",
+          isDefault: true,
+          thinkingOptions: [{ id: "medium", label: "Medium", isDefault: true }],
+        },
+      ],
+    };
+    const allProviders = [entry, opencode];
+    const codingProfile: PickerAgentProfile = {
+      id: "prof-coding",
+      name: "Coding Fast",
+      provider: "opencode",
+      model: "opencode-go/deepseek-v4.1-flash",
+      modeId: "default",
+      thinkingOptionId: "medium",
+    };
+    const planProfile: PickerAgentProfile = {
+      id: "prof-plan",
+      name: "Planner",
+      provider: "antigravity",
+      model: "claude-opus-5-5",
+      modeId: "plan",
+      thinkingOptionId: "max",
+    };
+
+    const crossOverride = resolveProviderSelection(
+      "opencode",
+      "opencode-go/deepseek-v4.1-flash",
+      "plan",
+      "high",
+      allProviders,
+    );
+    expect(crossOverride).toEqual({
+      provider: "opencode",
+      model: "opencode-go/deepseek-v4.1-flash",
+      thinkingOptionId: "medium",
+      modeId: "default",
+    });
+
+    const bot = makeBot({ provider: "antigravity", model: "gemini-4-neon", thinkingOptionId: "high", modeId: "auto" });
+    const draftResolved = resolveChatControls({
+      bot,
+      agent: null,
+      providerEntry: opencode,
+      draftOverride: profileDraftOverride(codingProfile, allProviders),
+      isLocal: true,
+      fallbackModelLabel: "Default",
+    });
+    expect(draftResolved.providerId).toBe("opencode");
+    expect(draftResolved.modelId).toBe("opencode-go/deepseek-v4.1-flash");
+    expect(draftResolved.thinkingOptionId).toBe("medium");
+    expect(draftResolved.modeId).toBe("default");
+    expect(profileMatchesControls(codingProfile, draftResolved, allProviders)).toBe(true);
+    expect(profileMatchesControls(planProfile, draftResolved, allProviders)).toBe(false);
+    expect(formatPickerProfileSummary(codingProfile, allProviders, "Default")).toBe(
+      "OpenCode · DeepSeek V4.1 Flash · Medium · Default",
+    );
+
+    const startedBot = applyDraftOverrideToBot(bot, draftResolved ? profileDraftOverride(codingProfile, allProviders) : {});
+    expect(startedBot).toMatchObject({
+      provider: "opencode",
+      model: "opencode-go/deepseek-v4.1-flash",
+      thinkingOptionId: "medium",
+      modeId: "default",
+    });
+
+    const liveControls = resolveChatControls({
+      bot,
+      agent: {
+        provider: "antigravity",
+        model: "gemini-4-neon",
+        thinkingOptionId: "high",
+        currentModeId: "auto",
+        status: "idle",
+      },
+      providerEntry: entry,
+      isLocal: true,
+      fallbackModelLabel: "Default",
+    });
+    expect(profileLivePatch(codingProfile, liveControls)).toBeNull();
+    expect(profileLivePatch(planProfile, liveControls)).toEqual({
+      modelId: "claude-opus-5-5",
+      thinkingOptionId: "max",
+      modeId: "plan",
+    });
+
+    // Staged cross-provider switch overrides a finished or closed live chat cleanly.
+    const stagedClosed = resolveChatControls({
+      bot,
+      agent: {
+        provider: "antigravity",
+        model: "gemini-4-neon",
+        thinkingOptionId: "high",
+        currentModeId: "auto",
+        status: "closed",
+      },
+      providerEntry: opencode,
+      stagedSwitch: {
+        provider: "opencode",
+        model: "opencode-go/deepseek-v4.1-flash",
+        thinkingOptionId: "medium",
+        modeId: "default",
+      },
+      isLocal: true,
+      fallbackModelLabel: "Default",
+    });
+    expect(stagedClosed.providerId).toBe("opencode");
+    expect(stagedClosed.modelId).toBe("opencode-go/deepseek-v4.1-flash");
+    expect(stagedClosed.isStagedSwitch).toBe(true);
+    expect(stagedClosed.canEdit).toBe(true);
+    expect(stagedClosed.readOnlyReason).toBeNull();
+
+    expect(
+      stagedSwitchFromPatch(
+        {
+          provider: "opencode",
+          model: "opencode-go/deepseek-v4.1-flash",
+          thinkingOptionId: "medium",
+          modeId: "default",
+        },
+        { thinkingOptionId: "low" },
+        opencode.models!,
+      ),
+    ).toEqual({
+      provider: "opencode",
+      model: "opencode-go/deepseek-v4.1-flash",
+      thinkingOptionId: "low",
+      modeId: "default",
+    });
   });
 });

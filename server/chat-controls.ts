@@ -1,6 +1,6 @@
 import type { PluginHookEvents, PluginServerContext } from "@getpaseo/plugin/server";
 import { replyNotification } from "../shared/notify";
-import { chatConfigureRpc, chatRenameRpc, chatSeenRpc, chatSuggestTitleRpc } from "../shared/rpc";
+import { chatCapabilitiesRpc, chatConfigureRpc, chatRenameRpc, chatSeenRpc, chatSuggestTitleRpc, chatSwitchProviderRpc } from "../shared/rpc";
 import type { EndedTurn } from "./activity";
 import { suggestChatTitle } from "./chat-title";
 import type { DaemonControl } from "./daemon-control";
@@ -22,7 +22,8 @@ export class ChatControls {
 
   constructor(
     private readonly host: BotsHost,
-    private readonly daemon: Pick<DaemonControl, "rename" | "clearAttention" | "deleteAgent" | "configureAgent">,
+    private readonly daemon: Pick<DaemonControl, "rename" | "clearAttention" | "deleteAgent" | "configureAgent"> &
+      Partial<Pick<DaemonControl, "supportsProviderSwitching" | "switchAgentProvider">>,
     private readonly notifier: Notifier | null,
     private readonly now: () => number = Date.now,
   ) {}
@@ -45,6 +46,15 @@ export class ChatControls {
         ...(modeId !== undefined ? { modeId } : {}),
       });
       return { ok: true };
+    });
+    server.handle(chatCapabilitiesRpc, async () => ({
+      providerSwitching: (await this.daemon.supportsProviderSwitching?.()) === true,
+    }));
+    server.handle(chatSwitchProviderRpc, async ({ agentId, ...input }) => {
+      if (!(await this.host.botIdOf(agentId))) throw new Error("Only bot chats can switch providers here.");
+      if (!this.daemon.switchAgentProvider) throw new Error("Provider switching is unavailable on this host.");
+      const result = await this.daemon.switchAgentProvider(agentId, input);
+      return { ok: true, ...(result.queued ? { queued: true } : {}) };
     });
   }
 
