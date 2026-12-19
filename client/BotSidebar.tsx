@@ -166,8 +166,9 @@ export function BotSidebar(props: BotSidebarProps) {
 
 function SidebarCollapseButton({ colors, touch, onPress }: { colors: Colors; touch: boolean; onPress(): void }) {
   const t = useStrings(surfaceStrings);
+  const tokens = nativeTokens(colors);
   const { hovered, hoverProps } = useHover();
-  const size = touch ? 36 : 30;
+  const size = touch ? 36 : 34;
   return (
     <Pressable
       testID="bots-sidebar-collapse"
@@ -180,9 +181,9 @@ function SidebarCollapseButton({ colors, touch, onPress }: { colors: Colors; tou
       style={({ pressed }) => ({
         width: size,
         height: size,
-        borderRadius: 7,
+        borderRadius: 6,
         borderWidth: 1,
-        borderColor: hovered || pressed ? nativeTokens(colors).borderAccent : colors.border,
+        borderColor: hovered || pressed ? tokens.borderAccent : colors.border,
         alignItems: "center",
         justifyContent: "center",
         flexShrink: 0,

@@ -6,6 +6,7 @@ import { DeviceStore } from "../client/device-store";
 const mockState = vi.hoisted(() => ({
   platformOS: "web" as "web" | "android",
   chatsByBot: {} as Record<string, Array<Record<string, unknown>>>,
+  useBotChatsCalls: [] as Array<unknown>,
   menuOpen: vi.fn(),
   openLibrary: vi.fn(),
 }));
@@ -19,10 +20,14 @@ vi.mock("../client/Avatar", () => ({
 }));
 vi.mock("../client/data", () => ({
   useBotHost: () => ({ key: "local", label: "Local", online: true, isLocal: true, api: {} }),
-  useBotChats: (_host: unknown, botId: string) => ({
-    data: mockState.chatsByBot[botId] ?? [],
-    isLoading: false,
-  }),
+  useBotChats: (_host: unknown, bot: string | { id: string }) => {
+    mockState.useBotChatsCalls.push(bot);
+    const botId = typeof bot === "string" ? bot : bot.id;
+    return {
+      data: mockState.chatsByBot[botId] ?? [],
+      isLoading: false,
+    };
+  },
 }));
 vi.mock("../client/navigation", () => ({
   useOpenLibrary: () => mockState.openLibrary,
@@ -46,7 +51,6 @@ vi.mock("react-native", async () => {
   const React = await import("react");
   const Pressable = ({ children, style, ...rest }: Record<string, unknown>) =>
     React.createElement("Pressable", { ...rest, style: typeof style === "function" ? style({ pressed: false }) : style }, typeof children === "function" ? children({ pressed: false }) : (children as React.ReactNode));
-  const value = () => ({ setValue: vi.fn() });
   return {
     Alert: { alert: vi.fn() },
     Animated: {
@@ -124,6 +128,7 @@ function makeChat(id: string, title: string, overrides: Record<string, unknown> 
 beforeEach(() => {
   mockState.platformOS = "web";
   mockState.chatsByBot = {};
+  mockState.useBotChatsCalls = [];
   mockState.menuOpen.mockReset();
   mockState.openLibrary.mockReset();
 });
@@ -268,6 +273,37 @@ describe("BotRail", () => {
     expect(onTeamMap).toHaveBeenCalledTimes(1);
     expect(mockState.openLibrary).toHaveBeenCalledTimes(1);
   });
+
+  it("passes the full Bot object to useBotChats and opens bot actions on long press", async () => {
+    const bot = { ...makeBot("custom-cwd", "Kuma"), cwd: "/work/custom", chatWorkspace: "visible" as const };
+    const onBotMenu = vi.fn();
+    let root!: ReactTestRenderer;
+    act(() => {
+      root = create(
+        <BotRail
+          colors={colors}
+          bots={[bot]}
+          openTab={null}
+          selection={null}
+          ui={DEFAULT_BOT_LIST_UI}
+          localHost={localHost}
+          touch
+          bottomInset={0}
+          onExpand={vi.fn()}
+          onSelect={vi.fn()}
+          onNewBot={vi.fn()}
+          onTeamMap={vi.fn()}
+          onBotMenu={onBotMenu}
+        />,
+      );
+    });
+    expect(mockState.useBotChatsCalls).toContain(bot);
+    await act(async () => {
+      root.root.findByProps({ testID: "rail-bot-custom-cwd" }).props.onLongPress();
+      await Promise.resolve();
+    });
+    expect(onBotMenu).toHaveBeenCalledWith(bot, { x: 0, y: 100, width: 44, height: 44 }, "context");
+  });
 });
 
 describe("BotSidebar collapse button", () => {
@@ -318,19 +354,67 @@ describe("BotSidebar collapse button", () => {
 });
 
 describe("ResizeHandle touch pill", () => {
-  it("renders drag-only pill handle on native Android/touch layouts", () => {
+  it("renders drag-only pill handle on native Android/touch layouts and supports anchorLeft", () => {
     mockState.platformOS = "android";
     let root!: ReactTestRenderer;
     act(() => {
       root = create(
-        <ResizeHandle side="right" width={280} touch colors={colors} onResize={vi.fn()} onCommit={vi.fn()} />,
+        <ResizeHandle side="right" anchorLeft={280} width={280} touch colors={colors} onResize={vi.fn()} onCommit={vi.fn()} />,
       );
     });
     const pill = root.root.findByProps({ testID: "bots-resize-pill" });
+    expect(pill.props.style).toMatchObject({ left: 276 });
     expect(pill.props.onStartShouldSetPanResponder()).toBe(false);
     expect(pill.props.onMoveShouldSetPanResponder({}, { dx: 3, dy: 0 })).toBe(false);
     expect(pill.props.onMoveShouldSetPanResponder({}, { dx: 8, dy: 2 })).toBe(true);
     expect(pill.props.onMoveShouldSetPanResponder({}, { dx: 8, dy: 12 })).toBe(false);
+  });
+
+  it("positions desktop web handle with anchorLeft and cleans up pointer listeners on unmount", () => {
+    mockState.platformOS = "web";
+    const addEventListener = vi.fn();
+    const removeEventListener = vi.fn();
+    const g = globalThis as unknown as {
+      addEventListener?: typeof addEventListener;
+      removeEventListener?: typeof removeEventListener;
+    };
+    const prevAdd = g.addEventListener;
+    const prevRemove = g.removeEventListener;
+    g.addEventListener = addEventListener;
+    g.removeEventListener = removeEventListener;
+    try {
+      let root!: ReactTestRenderer;
+      act(() => {
+        root = create(
+          <ResizeHandle
+            testID="bots-resize-handle"
+            side="right"
+            anchorLeft={320}
+            width={320}
+            colors={colors}
+            onResize={vi.fn()}
+          />,
+        );
+      });
+      const handle = root.root.findByProps({ testID: "bots-resize-handle" }).findByType("View" as never);
+      expect(handle.props.style[0]).toMatchObject({ left: 315 });
+
+      act(() => {
+        handle.props.onPointerDown({ nativeEvent: { clientX: 320 } });
+      });
+      expect(addEventListener).toHaveBeenCalledTimes(3);
+
+      act(() => {
+        root.unmount();
+      });
+      expect(removeEventListener).toHaveBeenCalledTimes(3);
+      expect(removeEventListener).toHaveBeenCalledWith("pointermove", expect.any(Function));
+      expect(removeEventListener).toHaveBeenCalledWith("pointerup", expect.any(Function));
+      expect(removeEventListener).toHaveBeenCalledWith("pointercancel", expect.any(Function));
+    } finally {
+      g.addEventListener = prevAdd;
+      g.removeEventListener = prevRemove;
+    }
   });
 });
 

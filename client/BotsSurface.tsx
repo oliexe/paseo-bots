@@ -37,7 +37,7 @@ import { TeamTabsRow, TeamTabSwitcher } from "./teams/TeamTabs";
 import { ResizeHandle, SlideOver } from "./ui/Columns";
 import { hasTouchScreen, webViewportWidth } from "./web";
 import { readCachedSurfaceWidth, rememberSurfaceWidth } from "./surface-width";
-import { fitColumns, isStacked, isTouchLayout, RAIL_WIDTH, resolveSidebarDragEnd, SIDEBAR_COLLAPSE_THRESHOLD, sidebarMaxWidth } from "../shared/layout";
+import { fitColumns, isStacked, isTouchLayout, RAIL_WIDTH, resolveSidebarDragEnd, SIDEBAR_COLLAPSE_THRESHOLD, SIDEBAR_EXPAND_THRESHOLD, sidebarMaxWidth } from "../shared/layout";
 import { confirmDialog, errorText, nativeTokens } from "./native";
 import { measureAnchor, MenuProvider, useMenu } from "./ui/Menu";
 import { useTooltipTheme } from "./ui/Tooltip";
@@ -370,6 +370,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
     ? Math.max(RAIL_WIDTH, Math.min(maxListWidth, dragWidths.list))
     : columns.list;
   const willCollapse = sidebarOpen && dragWidths.list !== undefined && liveListWidth < SIDEBAR_COLLAPSE_THRESHOLD;
+  const willExpand = !sidebarOpen && dragWidths.list !== undefined && liveListWidth >= SIDEBAR_EXPAND_THRESHOLD;
   const isTouch = isTouchLayout(layout, hasTouchScreen());
   const commitWidth = (key: "listWidth" | "panelWidth", width: number) => {
     setDragWidths({});
@@ -992,57 +993,60 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
                 backgroundColor: nativeTokens(colors).surfaceSidebar,
               }}
             >
-              <View style={sidebarOpen ? { flex: 1, opacity: willCollapse ? 0.55 : 1 } : { display: "none" }}>
+              <View style={sidebarOpen || willExpand ? { flex: 1, overflow: "hidden", opacity: willCollapse ? 0.55 : willExpand ? 0.65 : 1 } : { display: "none" }}>
                 {sidebar}
               </View>
               {!sidebarOpen ? (
-                <BotRail
-                  colors={colors}
-                  bots={listed}
-                  openTab={openTab}
-                  selection={selection}
-                  ui={listUi}
-                  localHost={localHost}
-                  touch={isTouch}
-                  bottomInset={bottomInset}
-                  onExpand={() => setSidebarOpen(true)}
-                  onSelect={select}
-                  onNewBot={() => setCreating(true)}
-                  onTeamMap={() => routed ? openScreen!(teamMapScreen()) : setTeamMap(true)}
-                  onBotMenu={openBotMenu}
-                />
+                <View style={willExpand ? { display: "none" } : { flex: 1, width: RAIL_WIDTH }}>
+                  <BotRail
+                    colors={colors}
+                    bots={listed}
+                    openTab={openTab}
+                    selection={selection}
+                    ui={listUi}
+                    localHost={localHost}
+                    touch={isTouch}
+                    bottomInset={bottomInset}
+                    onExpand={() => setSidebarOpen(true)}
+                    onSelect={select}
+                    onNewBot={() => setCreating(true)}
+                    onTeamMap={() => setTeamMap(true)}
+                    onBotMenu={openBotMenu}
+                  />
+                </View>
               ) : null}
-              <ResizeHandle
-                side="right"
-                width={liveListWidth}
-                touch={isTouch}
-                colors={colors}
-                onResize={(width) => setDragWidths((current) => ({ ...current, list: width }))}
-                onCommit={(width) => commitWidth("listWidth", width)}
-                onDragEnd={({ startWidth, dx, cancelled }) => {
-                  setDragWidths((current) => ({ ...current, list: undefined }));
-                  if (cancelled) return;
-                  const outcome = resolveSidebarDragEnd({
-                    wasCollapsed: !sidebarOpen,
-                    startWidth,
-                    dx,
-                    maxWidth: sidebarMaxWidth(surfaceWidth, panel.open && selection ? listUi.panelWidth : null),
-                  });
-                  if (!outcome) return;
-                  if (outcome.collapsed) {
-                    setSidebarOpen(false);
-                  } else {
-                    setSidebarOpen(true);
-                    commitWidth("listWidth", outcome.width);
-                  }
-                }}
-              />
             </View>
             <View ref={paneRef} collapsable={false} style={{ flex: 1, minWidth: 0 }}>{pane}</View>
+            <ResizeHandle
+              testID={isTouch ? "bots-resize-pill" : "bots-resize-handle"}
+              side="right"
+              anchorLeft={liveListWidth}
+              width={liveListWidth}
+              touch={isTouch}
+              colors={colors}
+              onResize={(width) => setDragWidths((current) => ({ ...current, list: width }))}
+              onDragEnd={({ startWidth, dx, cancelled }) => {
+                setDragWidths((current) => ({ ...current, list: undefined }));
+                if (cancelled) return;
+                const outcome = resolveSidebarDragEnd({
+                  wasCollapsed: !sidebarOpen,
+                  startWidth,
+                  dx,
+                  maxWidth: maxListWidth,
+                });
+                if (!outcome) return;
+                if (outcome.collapsed) {
+                  setSidebarOpen(false);
+                } else {
+                  setSidebarOpen(true);
+                  commitWidth("listWidth", outcome.width);
+                }
+              }}
+            />
             {settingsPanel && columns.panel !== null ? (
               <View style={{ width: columns.panel, borderLeftWidth: 1, borderLeftColor: colors.border }}>
                 {settingsPanel}
-                <ResizeHandle side="left" width={columns.panel} onResize={(width) => setDragWidths((current) => ({ ...current, panel: width }))} onCommit={(width) => commitWidth("panelWidth", width)} />
+                <ResizeHandle side="left" width={columns.panel} colors={colors} onResize={(width) => setDragWidths((current) => ({ ...current, panel: width }))} onCommit={(width) => commitWidth("panelWidth", width)} />
               </View>
             ) : null}
           </View>

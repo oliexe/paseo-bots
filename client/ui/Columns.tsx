@@ -13,13 +13,15 @@ const win = globalThis as unknown as {
 };
 
 export interface ResizeHandleProps {
+  testID?: string;
   side: "left" | "right";
+  /** Pixel x-offset within a shared row container, keeping the handle above sibling panes. */
+  anchorLeft?: number;
   width: number;
   touch?: boolean;
   colors?: Pick<PluginTheme["colors"], "border" | "accent" | "foregroundMuted">;
   onResize(width: number): void;
-  onCommit(width: number): void;
-  onDragStart?(): void;
+  onCommit?(width: number): void;
   onDragEnd?(result: { startWidth: number; dx: number; cancelled: boolean }): void;
 }
 
@@ -29,33 +31,37 @@ export interface ResizeHandleProps {
  * chat-biased centered pill handle so quick taps and list scrolling never misfire.
  */
 export function ResizeHandle({
+  testID,
   side,
+  anchorLeft,
   width,
   touch = false,
   colors,
   onResize,
   onCommit,
-  onDragStart,
   onDragEnd,
 }: ResizeHandleProps) {
   const latest = useRef(width);
   latest.current = width;
   const onResizeRef = useRef(onResize);
   const onCommitRef = useRef(onCommit);
-  const onDragStartRef = useRef(onDragStart);
   const onDragEndRef = useRef(onDragEnd);
   onResizeRef.current = onResize;
   onCommitRef.current = onCommit;
-  onDragStartRef.current = onDragStart;
   onDragEndRef.current = onDragEnd;
   const sideRef = useRef(side);
   sideRef.current = side;
+  const activeCleanupRef = useRef<(() => void) | null>(null);
   const [dragging, setDragging] = useState(false);
   const [hovered, setHovered] = useState(false);
   const t = useStrings(surfaceStrings);
 
+  useEffect(() => () => {
+    activeCleanupRef.current?.();
+  }, []);
+
   const isWeb = Platform.OS === "web";
-  const showTouchPill = touch || !isWeb;
+  const showTouchPill = touch;
   const startWidthRef = useRef(width);
 
   const nativeResponder = useRef(
@@ -66,7 +72,6 @@ export function ResizeHandle({
       onPanResponderGrant: () => {
         startWidthRef.current = latest.current;
         setDragging(true);
-        onDragStartRef.current?.();
       },
       onPanResponderMove: (_event, gesture) => {
         const signed = sideRef.current === "right" ? gesture.dx : -gesture.dx;
@@ -78,7 +83,7 @@ export function ResizeHandle({
         if (onDragEndRef.current) {
           onDragEndRef.current({ startWidth: startWidthRef.current, dx: signed, cancelled: false });
         } else if (Math.abs(signed) >= SIDEBAR_DRAG_MIN_DX) {
-          onCommitRef.current(latest.current);
+          onCommitRef.current?.(latest.current);
         }
       },
       onPanResponderTerminate: () => {
@@ -89,6 +94,7 @@ export function ResizeHandle({
   ).current;
 
   const beginWebDrag = (event: { nativeEvent: { clientX?: number; pageX?: number } }) => {
+    activeCleanupRef.current?.();
     const startX = event.nativeEvent.clientX ?? event.nativeEvent.pageX ?? 0;
     const startWidth = latest.current;
     let moved = false;
@@ -98,6 +104,7 @@ export function ResizeHandle({
       win.removeEventListener?.("pointermove", move);
       win.removeEventListener?.("pointerup", up);
       win.removeEventListener?.("pointercancel", cancel);
+      if (activeCleanupRef.current === cleanup) activeCleanupRef.current = null;
     };
 
     const move: PointerListener = (next) => {
@@ -107,7 +114,6 @@ export function ResizeHandle({
       if (!moved) {
         moved = true;
         setDragging(true);
-        onDragStartRef.current?.();
       }
       onResizeRef.current(startWidth + signed);
     };
@@ -119,12 +125,13 @@ export function ResizeHandle({
       if (onDragEndRef.current) {
         onDragEndRef.current({ startWidth, dx: cancelled ? 0 : lastSigned, cancelled });
       } else if (!cancelled) {
-        onCommitRef.current(latest.current);
+        onCommitRef.current?.(latest.current);
       }
     };
 
     const up: PointerListener = () => finish(false);
     const cancel: PointerListener = () => finish(true);
+    activeCleanupRef.current = cleanup;
     win.addEventListener?.("pointermove", move);
     win.addEventListener?.("pointerup", up);
     win.addEventListener?.("pointercancel", cancel);
@@ -135,46 +142,32 @@ export function ResizeHandle({
     const pillColor = dragging
       ? colors?.accent ?? "#3b82f6"
       : colors?.foregroundMuted ?? "#71717a";
+    const pillStyle = {
+      position: "absolute" as const,
+      top: "50%" as const,
+      marginTop: -48,
+      height: 96,
+      width: 44,
+      zIndex: 20,
+      justifyContent: "center" as const,
+      alignItems: side === "right" ? ("flex-start" as const) : ("flex-end" as const),
+      paddingLeft: side === "right" ? 6 : 0,
+      paddingRight: side === "left" ? 6 : 0,
+      ...(anchorLeft !== undefined ? { left: anchorLeft - 4 } : side === "right" ? { right: -40 } : { left: -40 }),
+    };
     const pillProps = isWeb
       ? {
           onPointerDown: beginWebDrag,
-          style: [
-            {
-              position: "absolute" as const,
-              top: "50%" as const,
-              marginTop: -48,
-              height: 96,
-              width: 44,
-              zIndex: 20,
-              justifyContent: "center" as const,
-              alignItems: side === "right" ? ("flex-start" as const) : ("flex-end" as const),
-              paddingLeft: side === "right" ? 6 : 0,
-              paddingRight: side === "left" ? 6 : 0,
-              ...(side === "right" ? { right: -40 } : { left: -40 }),
-            },
-            { cursor: "col-resize", touchAction: "none" } as object,
-          ],
+          style: [pillStyle, { cursor: "col-resize", touchAction: "none" } as object],
         }
       : {
           ...nativeResponder.panHandlers,
-          style: {
-            position: "absolute" as const,
-            top: "50%" as const,
-            marginTop: -48,
-            height: 96,
-            width: 44,
-            zIndex: 20,
-            justifyContent: "center" as const,
-            alignItems: side === "right" ? ("flex-start" as const) : ("flex-end" as const),
-            paddingLeft: side === "right" ? 6 : 0,
-            paddingRight: side === "left" ? 6 : 0,
-            ...(side === "right" ? { right: -40 } : { left: -40 }),
-          },
+          style: pillStyle,
         };
 
     return (
       <View
-        testID="bots-resize-pill"
+        testID={testID ?? "bots-resize-pill"}
         accessibilityRole="adjustable"
         accessibilityLabel={t("ui.resize")}
         {...pillProps}
@@ -197,6 +190,7 @@ export function ResizeHandle({
 
   return (
     <View
+      testID={testID}
       accessibilityRole="adjustable"
       accessibilityLabel={t("ui.resize")}
       onPointerDown={beginWebDrag}
@@ -210,7 +204,7 @@ export function ResizeHandle({
           width: 10,
           zIndex: 10,
           alignItems: "center",
-          [side]: -5,
+          ...(anchorLeft !== undefined ? { left: anchorLeft - 5 } : { [side]: -5 }),
         },
         { cursor: "col-resize", touchAction: "none" } as object,
       ]}

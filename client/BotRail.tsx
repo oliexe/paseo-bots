@@ -141,7 +141,7 @@ function RailBotButton({
   const btnRef = useRef<View>(null);
   const { hovered, hoverProps } = useHover();
   const host = useBotHost(bot.hostId, localHost);
-  const chats = useBotChats(host, bot.id);
+  const chats = useBotChats(host, bot);
   const allChats = chats.data ?? [];
   const byId = new Map(allChats.map((chat) => [chat.id, chat]));
   const pinnedForBot = listUi.pinnedChats
@@ -210,6 +210,7 @@ function RailBotButton({
       accessibilityState={{ selected }}
       {...tooltip(label, "bottom")}
       onPress={openMenu}
+      onLongPress={() => void measureAnchor(btnRef).then((anchor) => anchor && onBotMenu(bot, anchor, "context"))}
       {...contextMenuProps((anchor) => onBotMenu(bot, anchor, "context"))}
       {...hoverProps}
       style={({ pressed }) => ({
@@ -284,6 +285,7 @@ function RailIconButton({
   onPress(): void;
 }) {
   const { hovered, hoverProps } = useHover();
+  const tokens = nativeTokens(colors);
   const size = touch ? 40 : 32;
   return (
     <Pressable
@@ -299,7 +301,7 @@ function RailIconButton({
         height: size,
         borderRadius: 8,
         borderWidth: bordered ? 1 : 0,
-        borderColor: bordered ? (hovered || pressed ? nativeTokens(colors).borderAccent : colors.border) : "transparent",
+        borderColor: bordered ? (hovered || pressed ? tokens.borderAccent : colors.border) : "transparent",
         alignItems: "center",
         justifyContent: "center",
         backgroundColor: pressed ? colors.surface2 : hovered ? colors.surface1 : "transparent",
