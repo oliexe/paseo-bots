@@ -40,7 +40,7 @@ export interface AgentControlsProps {
   canSwitchProvider?: boolean;
   onRefreshProviders?(): Promise<PickerRefreshResult | void>;
   onOpenProfileEditor?(profile: PickerAgentProfile | null): void;
-  onSetOption?(key: string, value: unknown): void;
+  onSetOptions?(options: Record<string, unknown>): void;
   showAgentControls?: boolean;
   stepsLevel?: AgentStepsLevel;
   onStepsLevelChange?(level: AgentStepsLevel): void;
@@ -48,7 +48,7 @@ export interface AgentControlsProps {
   openModelRef?: MutableRefObject<(() => void) | null>;
   onDraftOverride?(patch: ChatControlOverride): void;
   onStageSwitch?(next: StagedProviderSwitch | null): void;
-  onPatch(patch: ChatConfigPatch): void;
+  onPatch(patch: ChatConfigPatch, optionsPatch?: Record<string, unknown>): void;
 }
 
 function optionIconName(raw: string | undefined, fallback: string): string {
@@ -235,7 +235,7 @@ export function AgentControls({
   canSwitchProvider = false,
   onRefreshProviders,
   onOpenProfileEditor,
-  onSetOption,
+  onSetOptions,
   showAgentControls = true,
   stepsLevel,
   onStepsLevelChange,
@@ -325,6 +325,8 @@ export function AgentControls({
               }
             }}
             onSelectProfile={(profile) => {
+              const profileOptions =
+                profile.options && Object.keys(profile.options).length > 0 ? { ...profile.options } : undefined;
               if (onStageSwitch) {
                 if (profile.provider === baseProviderId) {
                   onStageSwitch(null);
@@ -333,7 +335,7 @@ export function AgentControls({
                   const baseModels = (baseEntry?.models ?? controls.models).filter((model) => model.isSelectable !== false);
                   const baseModes = baseEntry?.modes ?? controls.modes;
                   const patch = profileLivePatch(profile, { ...controls, providerId: baseProviderId, models: baseModels, modes: baseModes });
-                  if (patch) onPatch(patch);
+                  if (patch || profileOptions) onPatch(patch ?? {}, profileOptions);
                   return;
                 }
                 const next = profileDraftOverride(profile, pickerProviders);
@@ -342,6 +344,7 @@ export function AgentControls({
                   model: next.model ?? null,
                   thinkingOptionId: next.thinkingOptionId ?? null,
                   modeId: next.modeId ?? null,
+                  ...(next.options ? { options: next.options } : {}),
                 });
                 return;
               }
@@ -350,7 +353,7 @@ export function AgentControls({
                 return;
               }
               const patch = profileLivePatch(profile, controls);
-              if (patch) onPatch(patch);
+              if (patch || profileOptions) onPatch(patch ?? {}, profileOptions);
             }}
             onClose={onClose}
           />
@@ -491,12 +494,12 @@ export function AgentControls({
                 iconOnly={compact}
                 hideChevron
                 selectedAccent={Boolean(controls.optionValues[control.key] ?? control.defaultValue)}
-                editable={controls.canEdit && Boolean(onSetOption)}
+                editable={controls.canEdit && Boolean(onSetOptions)}
                 busy={busy}
                 maxWidth={96}
                 leading={(color) => <Icon name={optionIconName(control.icon, "Sparkles")} size={13} color={color} />}
                 text={control.label}
-                onPress={() => onSetOption?.(control.key, !Boolean(controls.optionValues[control.key] ?? control.defaultValue))}
+                onPress={() => onSetOptions?.({ [control.key]: !Boolean(controls.optionValues[control.key] ?? control.defaultValue) })}
               />
             ) : (
               <OptionSelectControl
@@ -505,10 +508,10 @@ export function AgentControls({
                 control={control}
                 value={controls.optionValues[control.key]}
                 compact={compact}
-                editable={controls.canEdit && Boolean(onSetOption)}
+                editable={controls.canEdit && Boolean(onSetOptions)}
                 busy={busy}
                 readOnlyHint={readOnlyHint}
-                onSelect={(nextValue) => onSetOption?.(control.key, nextValue)}
+                onSelect={(nextValue) => onSetOptions?.({ [control.key]: nextValue })}
               />
             ),
           )

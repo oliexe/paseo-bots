@@ -150,7 +150,7 @@ async function mountComposer(options: {
   onRefreshProviders?: () => Promise<{ providers?: readonly ProviderCatalogEntry[]; profiles?: readonly PickerAgentProfile[] } | void>;
   onSaveProfile?: (profile: PickerAgentProfile) => Promise<void>;
   onDeleteProfile?: (profileId: string) => Promise<void>;
-  onSetOption?: (key: string, value: unknown) => Promise<void>;
+  onSetOptions?: (options: Record<string, unknown>) => Promise<void>;
   onStageSwitch?: (next: StagedProviderSwitch | null) => void;
   onSwitchProvider?: (
     message: { text: string; messageId: string; images: unknown[]; attachments: unknown[]; activeTurnBehavior?: "queue" },
@@ -198,45 +198,54 @@ async function mountComposer(options: {
       } as never)
     : null;
 
+  const renderComposer = (overrides: { providers?: readonly ProviderCatalogEntry[] } = {}) => (
+    <Composer
+      colors={{
+        surface0: "#000",
+        surface1: "#111",
+        surface2: "#222",
+        foreground: "#fff",
+        foregroundMuted: "#aaa",
+        border: "#333",
+        accent: "#0af",
+        accentForeground: "#000",
+      } as never}
+      bot={bot}
+      host={host}
+      agentId={agentId}
+      agent={agent}
+      providerEntry={providerEntryActive}
+      providers={overrides.providers ?? options.providers}
+      profiles={options.profiles}
+      providerControls={options.providerControls}
+      supportsProviderSwitching={options.supportsProviderSwitching}
+      stagedSwitch={options.stagedSwitch}
+      onRefreshProviders={options.onRefreshProviders}
+      onSaveProfile={options.onSaveProfile}
+      onDeleteProfile={options.onDeleteProfile}
+      onSetOptions={options.onSetOptions}
+      onStageSwitch={options.onStageSwitch}
+      onSwitchProvider={options.onSwitchProvider}
+      onDraftOverride={onDraftOverride}
+      onConfigureChat={isLocal && agentId ? onConfigureChat : undefined}
+      running={options.running ?? false}
+      layout={{ compact: options.compact ?? false, platform: "web" }}
+      keyboardOpen={false}
+      onStart={vi.fn(async () => {})}
+    />
+  );
+
   await act(async () => {
-    root = create(
-      <Composer
-        colors={{
-          surface0: "#000",
-          surface1: "#111",
-          surface2: "#222",
-          foreground: "#fff",
-          foregroundMuted: "#aaa",
-          border: "#333",
-          accent: "#0af",
-          accentForeground: "#000",
-        } as never}
-        bot={bot}
-        host={host}
-        agentId={agentId}
-        agent={agent}
-        providerEntry={providerEntryActive}
-        providers={options.providers}
-        profiles={options.profiles}
-        providerControls={options.providerControls}
-        supportsProviderSwitching={options.supportsProviderSwitching}
-        stagedSwitch={options.stagedSwitch}
-        onRefreshProviders={options.onRefreshProviders}
-        onSaveProfile={options.onSaveProfile}
-        onDeleteProfile={options.onDeleteProfile}
-        onSetOption={options.onSetOption}
-        onStageSwitch={options.onStageSwitch}
-        onSwitchProvider={options.onSwitchProvider}
-        onDraftOverride={onDraftOverride}
-        onConfigureChat={isLocal && agentId ? onConfigureChat : undefined}
-        running={options.running ?? false}
-        layout={{ compact: options.compact ?? false, platform: "web" }}
-        keyboardOpen={false}
-        onStart={vi.fn(async () => {})}
-      />,
-    );
+    root = create(renderComposer());
     await Promise.resolve();
   });
+
+  const rerenderWithProviders = async (nextProviders: readonly ProviderCatalogEntry[]) => {
+    await act(async () => {
+      root!.update(renderComposer({ providers: nextProviders }));
+      await Promise.resolve();
+    });
+  };
 
   const input = () => root!.root.findByType("TextInput" as never);
   const pressShortcut = async (key: string, mods: { metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean; code?: string } = {}) => {
@@ -248,7 +257,7 @@ async function mountComposer(options: {
     return preventDefault;
   };
 
-  return { onConfigureChat, onDraftOverride, pressShortcut };
+  return { onConfigureChat, onDraftOverride, pressShortcut, rerenderWithProviders };
 }
 
 let pickerRoot: ReactTestRenderer | undefined;
@@ -678,5 +687,98 @@ describe("Composer runtime agent controls UI & shortcuts", () => {
     expect(onSaveProfile).toHaveBeenCalledWith(
       expect.objectContaining({ name: "Speedy", provider: "antigravity" }),
     );
+  });
+
+  it("applies profile options on live chats and preserves typed modal edits across provider refetches", async () => {
+    const onConfigureChat = vi.fn(async () => {});
+    const onSetOptions = vi.fn(async () => {});
+    const onSaveProfile = vi.fn(async () => {});
+    const profiles: PickerAgentProfile[] = [
+      {
+        id: "p-fast",
+        name: "Fast Planner",
+        provider: "antigravity",
+        model: "claude-opus-5-5",
+        modeId: "plan",
+        thinkingOptionId: "medium",
+        options: { fast_mode: true },
+      },
+    ];
+
+    const opencodeEntry: ProviderCatalogEntry = {
+      provider: "opencode",
+      label: "OpenCode",
+      defaultModeId: "default",
+      modes: [{ id: "default", label: "Default" }],
+      models: [{ id: "deepseek-v4", label: "DeepSeek V4", isDefault: true }],
+    };
+
+    const mounted = await mountComposer({
+      providers: [providerEntry, opencodeEntry],
+      profiles,
+      onConfigureChat,
+      onSetOptions,
+      onSaveProfile,
+    });
+
+    await mounted.pressShortcut("/", { metaKey: true });
+    const { picker } = await openRenderedPicker();
+    await act(async () => {
+      picker.findByProps({ accessibilityRole: "tab", accessibilityLabel: "Profiles" }).props.onPress();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      picker.findByProps({ accessibilityRole: "menuitem", accessibilityLabel: "Fast Planner" }).props.onPress();
+      await Promise.resolve();
+    });
+
+    expect(onConfigureChat).toHaveBeenCalledWith({
+      modelId: "claude-opus-5-5",
+      thinkingOptionId: "medium",
+      modeId: "plan",
+    });
+    expect(onSetOptions).toHaveBeenCalledWith({ fast_mode: true });
+
+    // Reopen picker -> edit existing profile -> type a new name -> parent re-renders with new providers array ref.
+    await mounted.pressShortcut("/", { metaKey: true });
+    const { picker: picker2 } = await openRenderedPicker();
+    await act(async () => {
+      picker2.findByProps({ accessibilityRole: "tab", accessibilityLabel: "Profiles" }).props.onPress();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      picker2.findByProps({ accessibilityRole: "button", accessibilityLabel: "Edit profile: Fast Planner" }).props.onPress();
+      await Promise.resolve();
+    });
+
+    const nameInput = root!.root.findByProps({ accessibilityLabel: "Profile name" });
+    await act(async () => {
+      nameInput.props.onChangeText("Edited Cross-Provider");
+      await Promise.resolve();
+    });
+
+    // Change provider in modal; typed name should survive and stale antigravity options should be cleared on save.
+    const selectRows = root!.root.findAllByProps({ label: "Provider" });
+    await act(async () => {
+      selectRows[0]!.props.onValueChange("opencode");
+      await Promise.resolve();
+    });
+
+    // Re-render Composer with a fresh providers array reference (simulating background useProviders refetch).
+    await mounted.rerenderWithProviders([{ ...providerEntry }, { ...opencodeEntry }]);
+
+    await act(async () => {
+      root!.root.findByProps({ accessibilityRole: "button", accessibilityLabel: "Save profile" }).props.onPress();
+      await Promise.resolve();
+    });
+
+    expect(onSaveProfile).toHaveBeenCalledWith({
+      id: "p-fast",
+      name: "Edited Cross-Provider",
+      provider: "opencode",
+      model: null,
+      thinkingOptionId: null,
+      modeId: null,
+    });
   });
 });

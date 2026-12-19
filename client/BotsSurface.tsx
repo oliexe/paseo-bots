@@ -53,7 +53,7 @@ import { useSurfaceVisibility } from "./useSurfaceVisibility";
 import { useDeviceStorage } from "./chat/composer/storage";
 import { forkHistory } from "./chat/stream/fork";
 import { useDraftStore } from "./chat/composer/drafts";
-import { applyDraftOverrideToBot, type ChatConfigPatch, type ChatControlOverride, type PickerAgentProfile, type ProviderOptionControl, type StagedProviderSwitch } from "./chat/composer/controls-logic";
+import { applyDraftOverrideToBot, mergeDraftOverride, type ChatConfigPatch, type ChatControlOverride, type PickerAgentProfile, type ProviderOptionControl, type StagedProviderSwitch } from "./chat/composer/controls-logic";
 import { readRememberedBotSelection, writeRememberedBotSelection } from "./chat/composer/preferences";
 import { composerDraftKey, type ClientSlashCommandKind } from "./chat/composer/logic";
 import { beginDraftCreation } from "./chat/composer/draft-creation";
@@ -1349,24 +1349,51 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
     onArchiveChat(host, id, kind);
   };
 
+  const appliedConfigRef = useRef<{ chatId: string; selection: ChatControlOverride } | null>(null);
+  useEffect(() => {
+    appliedConfigRef.current = null;
+  }, [selection.chatId, chat.agent?.provider, chat.agent?.model, chat.agent?.thinkingOptionId, chat.agent?.currentModeId, chat.agent?.options]);
+
+  const persistLiveBotSelection = (chatId: string, update: Partial<ChatControlOverride>) => {
+    const base: ChatControlOverride =
+      appliedConfigRef.current?.chatId === chatId
+        ? appliedConfigRef.current.selection
+        : {
+            provider: chat.agent?.provider || bot.provider,
+            model: chat.agent?.model ?? null,
+            thinkingOptionId: chat.agent?.thinkingOptionId ?? null,
+            modeId: chat.agent?.currentModeId ?? null,
+            ...(chat.agent?.options && Object.keys(chat.agent.options).length > 0 ? { options: chat.agent.options } : {}),
+          };
+    const mergedOptions =
+      update.options !== undefined ? { ...(base.options ?? {}), ...update.options } : base.options;
+    const next: ChatControlOverride = {
+      ...base,
+      ...update,
+      ...(mergedOptions && Object.keys(mergedOptions).length > 0 ? { options: mergedOptions } : {}),
+    };
+    appliedConfigRef.current = { chatId, selection: next };
+    writeRememberedBotSelection(deviceStorage, host.key, bot.id, next);
+  };
+
   const configureChat = async (patch: ChatConfigPatch) => {
     const id = selection.chatId;
     if (!id) return;
     await configureRpc({ agentId: id, ...patch });
-    writeRememberedBotSelection(deviceStorage, host.key, bot.id, {
-      provider: chat.agent?.provider || bot.provider,
-      model: patch.modelId !== undefined ? patch.modelId : (chat.agent?.model ?? null),
-      thinkingOptionId: patch.thinkingOptionId !== undefined ? patch.thinkingOptionId : (chat.agent?.thinkingOptionId ?? null),
-      modeId: patch.modeId !== undefined ? patch.modeId : (chat.agent?.currentModeId ?? null),
+    persistLiveBotSelection(id, {
+      ...(patch.modelId !== undefined ? { model: patch.modelId } : {}),
+      ...(patch.thinkingOptionId !== undefined ? { thinkingOptionId: patch.thinkingOptionId } : {}),
+      ...(patch.modeId !== undefined ? { modeId: patch.modeId } : {}),
     });
     if (host.api) await host.api.agents.ref(id).refresh().catch(() => {});
     void queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", host.key, bot.id] });
   };
 
-  const setChatOption = async (key: string, value: unknown) => {
+  const setChatOptions = async (optionsPatch: Record<string, unknown>) => {
     const id = selection.chatId;
-    if (!id || !host.api) return;
-    await host.api.agents.ref(id).setOptions({ [key]: value });
+    if (!id || !host.api || Object.keys(optionsPatch).length === 0) return;
+    await host.api.agents.ref(id).setOptions(optionsPatch);
+    persistLiveBotSelection(id, { options: optionsPatch });
     await host.api.agents.ref(id).refresh().catch(() => {});
     void queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", host.key, bot.id] });
   };
@@ -1376,7 +1403,14 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
         const current = await host.api!.config.get();
         const existing = current.config.agentProfiles ?? [];
         const updated = existing.some((entry) => entry.id === nextProfile.id)
-          ? existing.map((entry) => (entry.id === nextProfile.id ? { ...entry, ...nextProfile } : entry))
+          ? existing.map((entry) => {
+              if (entry.id !== nextProfile.id) return entry;
+              const merged = { ...entry, ...nextProfile };
+              if (nextProfile.provider !== entry.provider && !nextProfile.options) {
+                delete merged.options;
+              }
+              return merged;
+            })
           : [...existing, nextProfile];
         await host.api!.config.patch({ agentProfiles: updated as never });
         await queryClient.invalidateQueries({ queryKey: ["paseo-bots", "profiles", host.key] });
@@ -1471,11 +1505,11 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
       onRefreshProviders={refreshProviders}
       onSaveProfile={saveProfile}
       onDeleteProfile={deleteProfile}
-      onSetOption={selection.chatId && host.isLocal ? setChatOption : undefined}
+      onSetOptions={selection.chatId && host.isLocal ? setChatOptions : undefined}
       draftOverride={draftOverride}
       onDraftOverride={(patch) => {
         setDraftOverride((current) => {
-          const next = { ...current, ...patch };
+          const next = mergeDraftOverride(current, patch, bot.provider);
           writeRememberedBotSelection(deviceStorage, host.key, bot.id, next);
           return next;
         });

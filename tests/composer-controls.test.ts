@@ -5,6 +5,7 @@ import {
   draftOverrideFromPatch,
   formatPickerProfileSummary,
   isUnattendedMode,
+  mergeDraftOverride,
   modeIconName,
   modelSelectionPatch,
   nextCycleId,
@@ -471,5 +472,37 @@ describe("composer chat controls logic", () => {
     // Editing bot settings later supersedes the older remembered preference.
     const botEdited = makeBot({ id: "bot-pref", updatedAt: "2026-12-19T12:00:00.000Z" });
     expect(readRememberedBotSelection(storage, "local", botEdited)).toBeNull();
+  });
+
+  it("drops stale draft options on provider/profile switches while preserving same-provider options", () => {
+    const withOptions = mergeDraftOverride(
+      { provider: "antigravity", model: "gemini-4-neon", options: { fast_mode: true } },
+      { model: "claude-opus-5-5" },
+      "antigravity",
+    );
+    expect(withOptions).toEqual({
+      provider: "antigravity",
+      model: "claude-opus-5-5",
+      options: { fast_mode: true },
+    });
+
+    const switchedProvider = mergeDraftOverride(
+      withOptions,
+      { provider: "opencode", model: "opencode-go/deepseek-v4.1-flash", thinkingOptionId: "medium", modeId: "default" },
+      "antigravity",
+    );
+    expect(switchedProvider).toEqual({
+      provider: "opencode",
+      model: "opencode-go/deepseek-v4.1-flash",
+      thinkingOptionId: "medium",
+      modeId: "default",
+    });
+
+    const switchedProfileWithOptions = mergeDraftOverride(
+      switchedProvider,
+      { provider: "antigravity", model: "gemini-4-neon", options: { effort_tier: "priority" } },
+      "antigravity",
+    );
+    expect(switchedProfileWithOptions.options).toEqual({ effort_tier: "priority" });
   });
 });

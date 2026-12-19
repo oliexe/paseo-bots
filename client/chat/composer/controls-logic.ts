@@ -539,6 +539,23 @@ export function stagedSwitchFromPatch(
   };
 }
 
+/**
+ * Merges a draft toolbar or profile/provider patch onto the current draft override.
+ * Provider/profile switches (`patch.provider !== undefined`) drop stale options from the previous
+ * provider or profile unless the patch explicitly supplies new `options`.
+ */
+export function mergeDraftOverride(
+  current: ChatControlOverride,
+  patch: ChatControlOverride,
+  _baseProvider?: string,
+): ChatControlOverride {
+  const next: ChatControlOverride = { ...current, ...patch };
+  if (patch.provider !== undefined && patch.options === undefined) {
+    delete next.options;
+  }
+  return next;
+}
+
 /** Applies unsent draft toolbar overrides onto the bot config passed to `startBotChat`. */
 export function applyDraftOverrideToBot(bot: Bot, override: ChatControlOverride | null | undefined): Bot {
   if (!override) return bot;

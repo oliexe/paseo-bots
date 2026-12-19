@@ -1,6 +1,6 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import { Modal, SettingsCard, SettingsSection, useToast } from "@getpaseo/plugin/client/ui";
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { defaultModel } from "../../../shared/bot";
 import { newUuid } from "../../../shared/uuid";
 import { useStrings } from "../../i18n";
@@ -47,14 +47,6 @@ export function ProfileEditorModal({
   const [saving, setSaving] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
-  useEffect(() => {
-    setName(profile?.name ?? "");
-    setProvider(profile?.provider || defaultProvider || providers[0]?.provider || "");
-    setModel(profile?.model ?? "");
-    setThinkingOptionId(profile?.thinkingOptionId ?? "");
-    setModeId(profile?.modeId ?? "");
-  }, [profile, defaultProvider, providers]);
-
   const providerEntry = providers.find((entry) => entry.provider === provider);
   const models = useMemo(
     () => (providerEntry?.models ?? []).filter((entry) => entry.isSelectable !== false),
@@ -73,14 +65,17 @@ export function ProfileEditorModal({
     if (!canSave) return;
     setSaving(true);
     try {
+      const { options: existingOptions, ...profileRest } = profile ?? {};
+      const keepOptions = Boolean(profile && provider === profile.provider && existingOptions && Object.keys(existingOptions).length > 0);
       await onSave({
-        ...(profile ?? {}),
+        ...profileRest,
         id: profile?.id ?? newUuid(),
         name: trimmedName,
         provider,
         model: model || null,
         thinkingOptionId: thinkingOptionId || null,
         modeId: modeId || null,
+        ...(keepOptions ? { options: existingOptions } : {}),
       });
       onClose();
     } catch (error) {

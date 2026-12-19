@@ -65,7 +65,7 @@ export interface ChatPaneProps {
   onRefreshProviders?(): Promise<PickerRefreshResult | void>;
   onSaveProfile?(profile: PickerAgentProfile): Promise<void>;
   onDeleteProfile?(profileId: string): Promise<void>;
-  onSetOption?(key: string, value: unknown): Promise<void>;
+  onSetOptions?(options: Record<string, unknown>): Promise<void>;
   /** Unsent per-draft overrides when `chatId === null`. */
   draftOverride?: ChatControlOverride;
   onDraftOverride?(patch: ChatControlOverride): void;
@@ -108,7 +108,7 @@ export interface OutgoingMessage {
   attachments: ReturnType<typeof toWire>["attachments"];
 }
 
-export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, sidebarOpen, onToggleSidebar, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, providerEntry, providers, profiles, providerControls, onRefreshProviders, onSaveProfile, onDeleteProfile, onSetOption, draftOverride, onDraftOverride, onConfigureChat, supportsProviderSwitching, stagedSwitch, onStageSwitch, onSwitchProvider, forkId, onFork, nativeChat, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat, onOpenAgentInPaseo }: ChatPaneProps) {
+export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, sidebarOpen, onToggleSidebar, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, providerEntry, providers, profiles, providerControls, onRefreshProviders, onSaveProfile, onDeleteProfile, onSetOptions, draftOverride, onDraftOverride, onConfigureChat, supportsProviderSwitching, stagedSwitch, onStageSwitch, onSwitchProvider, forkId, onFork, nativeChat, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat, onOpenAgentInPaseo }: ChatPaneProps) {
   const t = useStrings(surfaceStrings);
   const subagents = useChatSubagents(host, chatId);
   const running = chat.agent?.status === "running" || chat.agent?.status === "initializing";
@@ -201,7 +201,7 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
         onRefreshProviders={onRefreshProviders}
         onSaveProfile={onSaveProfile}
         onDeleteProfile={onDeleteProfile}
-        onSetOption={onSetOption}
+        onSetOptions={onSetOptions}
         draftOverride={draftOverride}
         onDraftOverride={onDraftOverride}
         onConfigureChat={onConfigureChat}
