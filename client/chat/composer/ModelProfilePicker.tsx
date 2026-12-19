@@ -66,6 +66,7 @@ export interface ModelProfilePickerProps {
   /** True on drafts or local chats supporting `providerSwitching`. */
   canSwitchProvider: boolean;
   onRefreshProviders?(): Promise<PickerRefreshResult | void>;
+  onOpenProfileEditor?(profile: PickerAgentProfile | null): void;
   onSelectModel(providerId: string, modelId: string): void;
   onSelectProfile(profile: PickerAgentProfile): void;
   onClose(): void;
@@ -96,6 +97,7 @@ export function ModelProfilePicker({
   profiles,
   canSwitchProvider,
   onRefreshProviders,
+  onOpenProfileEditor,
   onSelectModel,
   onSelectProfile,
   onClose,
@@ -296,10 +298,36 @@ export function ModelProfilePicker({
           </View>
         }
         trailing={
-          selected ? (
-            <Icon name="Check" size={15} color={colors.foregroundMuted} />
-          ) : !enabled ? (
-            <Icon name="Lock" size={12} color={colors.foregroundMuted} />
+          selected || !enabled || onOpenProfileEditor ? (
+            <View style={{ flexDirection: "row", alignItems: "center", gap: 4 }}>
+              {onOpenProfileEditor ? (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityLabel={`${t("composer.controls.editProfile")}: ${profile.name}`}
+                  hitSlop={6}
+                  onPressIn={(event) => event.stopPropagation()}
+                  onPress={() => {
+                    onClose();
+                    onOpenProfileEditor(profile);
+                  }}
+                  style={({ pressed }) => ({
+                    width: 22,
+                    height: 22,
+                    borderRadius: 4,
+                    alignItems: "center",
+                    justifyContent: "center",
+                    opacity: pressed ? 0.65 : 0.8,
+                  })}
+                >
+                  <Icon name="Pencil" size={12} color={colors.foregroundMuted} />
+                </Pressable>
+              ) : null}
+              {selected ? (
+                <Icon name="Check" size={15} color={colors.foregroundMuted} />
+              ) : !enabled ? (
+                <Icon name="Lock" size={12} color={colors.foregroundMuted} />
+              ) : null}
+            </View>
           ) : undefined
         }
         onLayout={(y, height) => rowLayouts.current.set(rowKey, { y, height })}
@@ -354,10 +382,40 @@ export function ModelProfilePicker({
   const listContent = (
     <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
       {listHeaderTitle ? (
-        <View style={{ height: 34, paddingHorizontal: 12, justifyContent: "center" }}>
-          <Text numberOfLines={1} style={{ fontSize: ui(13), fontWeight: "500", color: colors.foreground }}>
+        <View
+          style={{
+            height: 34,
+            paddingHorizontal: 12,
+            flexDirection: "row",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 8,
+          }}
+        >
+          <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontSize: ui(13), fontWeight: "500", color: colors.foreground }}>
             {listHeaderTitle}
           </Text>
+          {activeTab === PROFILES_TAB && onOpenProfileEditor ? (
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel={t("composer.controls.createProfile")}
+              hitSlop={6}
+              onPress={() => {
+                onClose();
+                onOpenProfileEditor(null);
+              }}
+              style={({ pressed }) => ({
+                width: 24,
+                height: 24,
+                borderRadius: 6,
+                alignItems: "center",
+                justifyContent: "center",
+                opacity: pressed ? 0.65 : 1,
+              })}
+            >
+              <Icon name="Plus" size={14} color={colors.foregroundMuted} />
+            </Pressable>
+          ) : null}
         </View>
       ) : null}
       {bannerText ? (

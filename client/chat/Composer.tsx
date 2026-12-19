@@ -24,6 +24,7 @@ import { CommandMenu } from "./composer/CommandMenu";
 import { ContextMeter } from "./composer/ContextMeter";
 import { AgentControls } from "./composer/AgentControls";
 import type { PickerRefreshResult } from "./composer/ModelProfilePicker";
+import { ProfileEditorModal } from "./composer/ProfileEditorModal";
 import {
   applyOptimisticControlPatch,
   draftOverrideFromPatch,
@@ -36,6 +37,7 @@ import {
   type ChatControlOverride,
   type PickerAgentProfile,
   type ProviderCatalogEntry,
+  type ProviderOptionControl,
   type StagedProviderSwitch,
 } from "./composer/controls-logic";
 import {
@@ -110,7 +112,11 @@ interface ComposerProps {
   providers?: readonly ProviderCatalogEntry[];
   /** Saved agent profiles on the host. */
   profiles?: readonly PickerAgentProfile[];
+  providerControls?: { controls?: readonly ProviderOptionControl[]; options?: Record<string, unknown> } | null;
   onRefreshProviders?(): Promise<PickerRefreshResult | void>;
+  onSaveProfile?(profile: PickerAgentProfile): Promise<void>;
+  onDeleteProfile?(profileId: string): Promise<void>;
+  onSetOption?(key: string, value: unknown): Promise<void>;
   /** Unsent per-draft overrides when `agentId === null`. */
   draftOverride?: ChatControlOverride;
   onDraftOverride?(patch: ChatControlOverride): void;
@@ -169,7 +175,11 @@ function ChatComposer({
   providerEntry,
   providers,
   profiles,
+  providerControls,
   onRefreshProviders,
+  onSaveProfile,
+  onDeleteProfile,
+  onSetOption,
   draftOverride,
   onDraftOverride,
   onConfigureChat,
@@ -658,6 +668,7 @@ function ChatComposer({
   // ------------------------------------------------------------ controls & shortcuts
 
   const showControls = providerEntry !== undefined || Boolean(agent);
+  const [editingProfile, setEditingProfile] = useState<PickerAgentProfile | null | undefined>(undefined);
   const activeStagedSwitch =
     agentId && host.isLocal && supportsProviderSwitching && stagedSwitch && agent?.provider && stagedSwitch.provider !== agent.provider
       ? stagedSwitch
@@ -670,10 +681,11 @@ function ChatComposer({
         providerEntry,
         draftOverride,
         stagedSwitch: activeStagedSwitch,
+        draftControls: providerControls,
         isLocal: host.isLocal,
         fallbackModelLabel: t("composer.controls.defaultModel"),
       }),
-    [bot, agent, providerEntry, draftOverride, activeStagedSwitch, host.isLocal, t],
+    [bot, agent, providerEntry, draftOverride, activeStagedSwitch, providerControls, host.isLocal, t],
   );
   const controls = useMemo(
     () => applyOptimisticControlPatch(baseControls, agentId !== null && !activeStagedSwitch ? optimisticPatch : null),
@@ -707,6 +719,24 @@ function ChatComposer({
           setOptimisticPatch(null);
         }
       }
+    }
+  };
+
+  const applyOptionChange = async (key: string, value: unknown) => {
+    if (!controls.canEdit) return;
+    if (agentId === null) {
+      onDraftOverride?.({ options: { ...(draftOverride?.options ?? {}), [key]: value } });
+      return;
+    }
+    if (activeStagedSwitch && onStageSwitch) {
+      onStageSwitch({ ...activeStagedSwitch, options: { ...(activeStagedSwitch.options ?? {}), [key]: value } });
+      return;
+    }
+    if (!onSetOption) return;
+    try {
+      await onSetOption(key, value);
+    } catch (error) {
+      toast.error(t("composer.controls.updateError", { error: errorText(error) }));
     }
   };
 
@@ -936,6 +966,8 @@ function ChatComposer({
                     profiles={profiles}
                     canSwitchProvider={canSwitchProvider}
                     onRefreshProviders={onRefreshProviders}
+                    onOpenProfileEditor={onSaveProfile ? (profile) => setEditingProfile(profile) : undefined}
+                    onSetOption={(key, value) => void applyOptionChange(key, value)}
                     showAgentControls={showControls}
                     stepsLevel={stepsLevel}
                     onStepsLevelChange={onStepsLevelChange}
@@ -989,6 +1021,17 @@ function ChatComposer({
             updateAttachments((current) => [...current, { kind: "text", id: newAttachmentId(), name: title, size: pasted.length, text: pasted }]);
             setPasting(false);
           }}
+        />
+      ) : null}
+      {editingProfile !== undefined && onSaveProfile ? (
+        <ProfileEditorModal
+          colors={colors}
+          profile={editingProfile}
+          providers={providers ?? (providerEntry ? [providerEntry] : [])}
+          defaultProvider={controls.providerId}
+          onSave={onSaveProfile}
+          onDelete={onDeleteProfile}
+          onClose={() => setEditingProfile(undefined)}
         />
       ) : null}
     </View>

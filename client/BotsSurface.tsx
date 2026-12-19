@@ -7,7 +7,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { ActivityIndicator, BackHandler, Dimensions, type LayoutRectangle, Platform, Pressable, Text, View } from "react-native";
 import { randomSeed } from "../shared/avatar";
-import { applyDefaults, DEFAULT_AUTO_RENAME, DEFAULT_BOT_DEFAULTS, DEFAULT_BOT_LIST_UI, EMPTY_LIBRARY, newBotId, newGroupId, presetFromBot, pushHistory, type Bot, type BotGroup, type BotListUi, type Library } from "../shared/bot";
+import { applyDefaults, DEFAULT_AUTO_RENAME, DEFAULT_BOT_DEFAULTS, DEFAULT_BOT_LIST_UI, defaultModel, EMPTY_LIBRARY, newBotId, newGroupId, presetFromBot, pushHistory, type Bot, type BotGroup, type BotListUi, type Library } from "../shared/bot";
 import { saveTeam, tabOf, teamTabs, withoutBot } from "../shared/groups";
 import { addImportedBots } from "../shared/library";
 import { autoRenameModelLabel, chatSettingsDrift, displayTitle, formatProviderModel, startBotChat, syncBotWorkspaceTitle } from "../shared/chat";
@@ -53,7 +53,8 @@ import { useSurfaceVisibility } from "./useSurfaceVisibility";
 import { useDeviceStorage } from "./chat/composer/storage";
 import { forkHistory } from "./chat/stream/fork";
 import { useDraftStore } from "./chat/composer/drafts";
-import { applyDraftOverrideToBot, type ChatConfigPatch, type ChatControlOverride, type StagedProviderSwitch } from "./chat/composer/controls-logic";
+import { applyDraftOverrideToBot, type ChatConfigPatch, type ChatControlOverride, type PickerAgentProfile, type ProviderOptionControl, type StagedProviderSwitch } from "./chat/composer/controls-logic";
+import { readRememberedBotSelection, writeRememberedBotSelection } from "./chat/composer/preferences";
 import { composerDraftKey, type ClientSlashCommandKind } from "./chat/composer/logic";
 import { beginDraftCreation } from "./chat/composer/draft-creation";
 import { createCustomChatLinkHandlers, type ActiveChatFileContext, type FileLinkEvent } from "./file-link-click";
@@ -1222,7 +1223,17 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
   const composerDrafts = useDraftStore();
   const activeFork = useRef<symbol | null>(null);
   useEffect(() => () => { activeFork.current = null; }, [selectionIdentity, visible]);
-  const [draftOverride, setDraftOverride] = useState<ChatControlOverride>({});
+  const deviceStorage = useDeviceStorage();
+  const [draftOverride, setDraftOverride] = useState<ChatControlOverride>(() =>
+    !selection.chatId ? (readRememberedBotSelection(deviceStorage, host.key, bot) ?? {}) : {},
+  );
+  useEffect(() => {
+    if (!selection.chatId && draftOverride.provider && providers.data?.length) {
+      if (!providers.data.some((entry) => entry.provider === draftOverride.provider)) {
+        setDraftOverride({});
+      }
+    }
+  }, [selection.chatId, draftOverride.provider, providers.data]);
   const [stagedSwitch, setStagedSwitch] = useState<StagedProviderSwitch | null>(null);
   useEffect(() => {
     if (stagedSwitch && chat.agent?.provider && stagedSwitch.provider === chat.agent.provider) {
@@ -1235,6 +1246,33 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
       : null;
   const activeProviderId = activeStagedSwitch?.provider || chat.agent?.provider || draftOverride.provider || bot.provider;
   const providerEntry = providers.data?.find((entry) => entry.provider === activeProviderId) ?? null;
+  const draftModelForControls = activeStagedSwitch
+    ? activeStagedSwitch.model
+    : (draftOverride.model !== undefined
+        ? draftOverride.model
+        : activeProviderId === bot.provider
+          ? bot.model
+          : null) ?? defaultModel((providerEntry?.models ?? []).filter((model) => model.isSelectable !== false))?.model.id ?? null;
+  const providerControlsCwd = agent?.cwd || bot.cwd || "/";
+  const providerControls = useQuery({
+    queryKey: ["paseo-bots", "provider-controls", host.key, activeProviderId, draftModelForControls, providerControlsCwd],
+    enabled: Boolean(host.api && activeProviderId && (!selection.chatId || activeStagedSwitch)),
+    staleTime: 60_000,
+    retry: false,
+    queryFn: async () => {
+      if (typeof host.api?.providers?.listControls !== "function") return null;
+      const spec = draftModelForControls ? `${activeProviderId}/${draftModelForControls}` : activeProviderId;
+      try {
+        const res = await host.api.providers.listControls({ provider: spec, cwd: providerControlsCwd });
+        return {
+          controls: (res.controls ?? []) as ProviderOptionControl[],
+          options: res.options ?? {},
+        };
+      } catch {
+        return null;
+      }
+    },
+  });
   // Settings only a new chat picks up (provider, soul, skills, tools) changed since this one started (#54).
   const drift = useMemo<ChatDriftNotice | null>(() => {
     const found = selection.chatId ? chatSettingsDrift(bot, chat.agent) : null;
@@ -1262,6 +1300,7 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
         bot: effectiveBot,
         library,
         ...(host.isLocal ? { agentId } : {}),
+        ...(draftOverride.options && Object.keys(draftOverride.options).length > 0 ? { options: draftOverride.options } : {}),
         plugin,
         placement,
         prompt: message.text,
@@ -1314,9 +1353,44 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
     const id = selection.chatId;
     if (!id) return;
     await configureRpc({ agentId: id, ...patch });
+    writeRememberedBotSelection(deviceStorage, host.key, bot.id, {
+      provider: chat.agent?.provider || bot.provider,
+      model: patch.modelId !== undefined ? patch.modelId : (chat.agent?.model ?? null),
+      thinkingOptionId: patch.thinkingOptionId !== undefined ? patch.thinkingOptionId : (chat.agent?.thinkingOptionId ?? null),
+      modeId: patch.modeId !== undefined ? patch.modeId : (chat.agent?.currentModeId ?? null),
+    });
     if (host.api) await host.api.agents.ref(id).refresh().catch(() => {});
     void queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", host.key, bot.id] });
   };
+
+  const setChatOption = async (key: string, value: unknown) => {
+    const id = selection.chatId;
+    if (!id || !host.api) return;
+    await host.api.agents.ref(id).setOptions({ [key]: value });
+    await host.api.agents.ref(id).refresh().catch(() => {});
+    void queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", host.key, bot.id] });
+  };
+
+  const saveProfile = host.api && typeof host.api.config?.patch === "function"
+    ? async (nextProfile: PickerAgentProfile) => {
+        const current = await host.api!.config.get();
+        const existing = current.config.agentProfiles ?? [];
+        const updated = existing.some((entry) => entry.id === nextProfile.id)
+          ? existing.map((entry) => (entry.id === nextProfile.id ? { ...entry, ...nextProfile } : entry))
+          : [...existing, nextProfile];
+        await host.api!.config.patch({ agentProfiles: updated as never });
+        await queryClient.invalidateQueries({ queryKey: ["paseo-bots", "profiles", host.key] });
+      }
+    : undefined;
+
+  const deleteProfile = host.api && typeof host.api.config?.patch === "function"
+    ? async (profileId: string) => {
+        const current = await host.api!.config.get();
+        const existing = current.config.agentProfiles ?? [];
+        await host.api!.config.patch({ agentProfiles: existing.filter((entry) => entry.id !== profileId) as never });
+        await queryClient.invalidateQueries({ queryKey: ["paseo-bots", "profiles", host.key] });
+      }
+    : undefined;
 
   const switchChatProvider = async (
     message: OutgoingMessage & { activeTurnBehavior?: "queue" },
@@ -1330,11 +1404,19 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
       model: target.model,
       modeId: target.modeId,
       thinkingOptionId: target.thinkingOptionId,
+      ...(target.options && Object.keys(target.options).length > 0 ? { providerOptions: target.options } : {}),
       text: message.text,
       messageId: message.messageId,
       ...(message.images.length ? { images: message.images } : {}),
       ...(message.attachments.length ? { attachments: message.attachments } : {}),
       ...(message.activeTurnBehavior ? { activeTurnBehavior: message.activeTurnBehavior } : {}),
+    });
+    writeRememberedBotSelection(deviceStorage, host.key, bot.id, {
+      provider: target.provider,
+      model: target.model,
+      thinkingOptionId: target.thinkingOptionId,
+      modeId: target.modeId,
+      ...(target.options ? { options: target.options } : {}),
     });
     setStagedSwitch((current) => (current?.provider === target.provider ? null : current));
     if (host.api) await host.api.agents.ref(id).refresh().catch(() => {});
@@ -1385,9 +1467,19 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
       providerEntry={providerEntry}
       providers={providers.data}
       profiles={profiles.data}
+      providerControls={providerControls.data}
       onRefreshProviders={refreshProviders}
+      onSaveProfile={saveProfile}
+      onDeleteProfile={deleteProfile}
+      onSetOption={selection.chatId && host.isLocal ? setChatOption : undefined}
       draftOverride={draftOverride}
-      onDraftOverride={(patch) => setDraftOverride((current) => ({ ...current, ...patch }))}
+      onDraftOverride={(patch) => {
+        setDraftOverride((current) => {
+          const next = { ...current, ...patch };
+          writeRememberedBotSelection(deviceStorage, host.key, bot.id, next);
+          return next;
+        });
+      }}
       onConfigureChat={selection.chatId && host.isLocal ? configureChat : undefined}
       supportsProviderSwitching={supportsProviderSwitching}
       stagedSwitch={activeStagedSwitch}

@@ -18,7 +18,13 @@ import {
   stagedSwitchFromPatch,
   type PickerAgentProfile,
   type ProviderCatalogEntry,
+  type ProviderOptionControl,
 } from "../client/chat/composer/controls-logic";
+import {
+  COMPOSER_PREFS_KEY,
+  readRememberedBotSelection,
+  writeRememberedBotSelection,
+} from "../client/chat/composer/preferences";
 import { makeBot } from "./helpers";
 
 const entry: ProviderCatalogEntry = {
@@ -418,5 +424,52 @@ describe("composer chat controls logic", () => {
       thinkingOptionId: "low",
       modeId: "default",
     });
+  });
+
+  it("resolves provider option controls and remembers per-bot preferences until bot settings update", () => {
+    const controls: ProviderOptionControl[] = [
+      { type: "toggle", key: "fast_mode", label: "Fast mode", defaultValue: false },
+      {
+        type: "select",
+        key: "service_tier",
+        label: "Tier",
+        defaultValue: "standard",
+        choices: [
+          { value: "standard", label: "Standard" },
+          { value: "priority", label: "Priority" },
+        ],
+      },
+    ];
+    const bot = makeBot({ provider: "antigravity", model: "gemini-4-neon" });
+    const draft = resolveChatControls({
+      bot,
+      agent: null,
+      providerEntry: entry,
+      draftOverride: { options: { fast_mode: true } },
+      draftControls: { controls, options: { fast_mode: false, service_tier: "standard" } },
+      isLocal: true,
+      fallbackModelLabel: "Default",
+    });
+    expect(draft.optionControls).toHaveLength(2);
+    expect(draft.optionValues).toEqual({ fast_mode: true, service_tier: "standard" });
+
+    let stored: string | null = null;
+    const storage = {
+      readItemSync: (key: string) => (key === COMPOSER_PREFS_KEY ? stored : null),
+      writeItem: async (_key: string, value: string) => {
+        stored = value;
+      },
+    };
+    const botOld = makeBot({ id: "bot-pref", updatedAt: "2026-12-19T10:00:00.000Z" });
+    writeRememberedBotSelection(storage, "local", "bot-pref", { provider: "opencode", model: "deepseek-v4", options: { fast_mode: true } }, Date.parse("2026-12-19T11:00:00.000Z"));
+    expect(readRememberedBotSelection(storage, "local", botOld)).toEqual({
+      provider: "opencode",
+      model: "deepseek-v4",
+      options: { fast_mode: true },
+    });
+
+    // Editing bot settings later supersedes the older remembered preference.
+    const botEdited = makeBot({ id: "bot-pref", updatedAt: "2026-12-19T12:00:00.000Z" });
+    expect(readRememberedBotSelection(storage, "local", botEdited)).toBeNull();
   });
 });

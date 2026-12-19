@@ -446,6 +446,7 @@ export const chatSwitchProviderRpc = defineRpc({
     model: z.string().trim().min(1).max(200).nullable().optional(),
     modeId: z.string().trim().min(1).max(200).nullable().optional(),
     thinkingOptionId: z.string().trim().min(1).max(200).nullable().optional(),
+    providerOptions: z.record(z.string(), z.unknown()).optional(),
     text: z.string(),
     messageId: z.string().min(1).max(200).optional(),
     images: z.array(z.object({ data: z.string(), mimeType: z.string() })).optional(),

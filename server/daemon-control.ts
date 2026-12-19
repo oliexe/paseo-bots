@@ -122,6 +122,7 @@ export class DaemonControl {
       ...(input.model !== undefined ? { model: input.model } : {}),
       ...(input.modeId !== undefined ? { modeId: input.modeId } : {}),
       ...(input.thinkingOptionId !== undefined ? { thinkingOptionId: input.thinkingOptionId } : {}),
+      ...(input.providerOptions !== undefined ? { providerOptions: input.providerOptions } : {}),
       text: input.text,
       ...(input.messageId !== undefined ? { messageId: input.messageId } : {}),
       ...(input.images?.length ? { images: input.images } : {}),

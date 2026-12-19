@@ -15,7 +15,7 @@ import { useAgentStepsLevel } from "./chat/stream/steps-preference";
 import { BookmarksSheet, useMessageBookmarks } from "./chat/Bookmarks";
 import { pendingBookmarkReveal, requestBookmarkReveal, takeBookmarkReveal } from "./chat/bookmark-reveal";
 import { insertDraftText, useDraftStore } from "./chat/composer/drafts";
-import type { ChatConfigPatch, ChatControlOverride, PickerAgentProfile, ProviderCatalogEntry, StagedProviderSwitch } from "./chat/composer/controls-logic";
+import type { ChatConfigPatch, ChatControlOverride, PickerAgentProfile, ProviderCatalogEntry, ProviderOptionControl, StagedProviderSwitch } from "./chat/composer/controls-logic";
 import type { PickerRefreshResult } from "./chat/composer/ModelProfilePicker";
 import { composerDraftKey, type ClientSlashCommandKind } from "./chat/composer/logic";
 import { useChatSubagents, type BotHost } from "./data";
@@ -61,7 +61,11 @@ export interface ChatPaneProps {
   providers?: readonly ProviderCatalogEntry[];
   /** Saved agent profiles on the host. */
   profiles?: readonly PickerAgentProfile[];
+  providerControls?: { controls?: readonly ProviderOptionControl[]; options?: Record<string, unknown> } | null;
   onRefreshProviders?(): Promise<PickerRefreshResult | void>;
+  onSaveProfile?(profile: PickerAgentProfile): Promise<void>;
+  onDeleteProfile?(profileId: string): Promise<void>;
+  onSetOption?(key: string, value: unknown): Promise<void>;
   /** Unsent per-draft overrides when `chatId === null`. */
   draftOverride?: ChatControlOverride;
   onDraftOverride?(patch: ChatControlOverride): void;
@@ -104,7 +108,7 @@ export interface OutgoingMessage {
   attachments: ReturnType<typeof toWire>["attachments"];
 }
 
-export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, sidebarOpen, onToggleSidebar, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, providerEntry, providers, profiles, onRefreshProviders, draftOverride, onDraftOverride, onConfigureChat, supportsProviderSwitching, stagedSwitch, onStageSwitch, onSwitchProvider, forkId, onFork, nativeChat, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat, onOpenAgentInPaseo }: ChatPaneProps) {
+export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, sidebarOpen, onToggleSidebar, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, providerEntry, providers, profiles, providerControls, onRefreshProviders, onSaveProfile, onDeleteProfile, onSetOption, draftOverride, onDraftOverride, onConfigureChat, supportsProviderSwitching, stagedSwitch, onStageSwitch, onSwitchProvider, forkId, onFork, nativeChat, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat, onOpenAgentInPaseo }: ChatPaneProps) {
   const t = useStrings(surfaceStrings);
   const subagents = useChatSubagents(host, chatId);
   const running = chat.agent?.status === "running" || chat.agent?.status === "initializing";
@@ -193,7 +197,11 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
         providerEntry={providerEntry}
         providers={providers}
         profiles={profiles}
+        providerControls={providerControls}
         onRefreshProviders={onRefreshProviders}
+        onSaveProfile={onSaveProfile}
+        onDeleteProfile={onDeleteProfile}
+        onSetOption={onSetOption}
         draftOverride={draftOverride}
         onDraftOverride={onDraftOverride}
         onConfigureChat={onConfigureChat}

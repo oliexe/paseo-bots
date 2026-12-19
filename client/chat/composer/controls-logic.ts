@@ -9,6 +9,7 @@ export interface ChatControlOverride {
   model?: string | null;
   thinkingOptionId?: string | null;
   modeId?: string | null;
+  options?: Record<string, unknown>;
 }
 
 export interface StagedProviderSwitch {
@@ -16,6 +17,7 @@ export interface StagedProviderSwitch {
   model: string | null;
   thinkingOptionId: string | null;
   modeId: string | null;
+  options?: Record<string, unknown>;
 }
 
 export interface PickerAgentProfile {
@@ -26,7 +28,30 @@ export interface PickerAgentProfile {
   modeId?: string | null;
   thinkingOptionId?: string | null;
   color?: string | null;
+  options?: Record<string, unknown>;
 }
+
+export type ProviderOptionControl =
+  | {
+      type: "toggle";
+      key: string;
+      label: string;
+      description?: string;
+      tooltip?: string;
+      icon?: string;
+      defaultValue?: boolean;
+    }
+  | {
+      type: "select";
+      key: string;
+      label: string;
+      description?: string;
+      tooltip?: string;
+      icon?: string;
+      desktopTrigger?: "label" | "icon";
+      defaultValue?: string;
+      choices: readonly { value: string; label: string; description?: string }[];
+    };
 
 export interface ProviderThinkingOption {
   id: string;
@@ -73,6 +98,8 @@ export interface LiveAgentControlState {
   } | null;
   status: string;
   archivedAt?: string | null;
+  controls?: readonly ProviderOptionControl[] | null;
+  options?: Record<string, unknown> | null;
 }
 
 export interface ResolvedChatControls {
@@ -86,6 +113,8 @@ export interface ResolvedChatControls {
   modes: readonly ProviderModeOption[];
   modeId: string | null;
   modeLabel: string | null;
+  optionControls: readonly ProviderOptionControl[];
+  optionValues: Record<string, unknown>;
   /** True when the live chat has a pending cross-provider switch staged for the next send. */
   isStagedSwitch?: boolean;
   /** True for drafts (any host), staged switches, and open local chats that aren't closed. */
@@ -114,10 +143,11 @@ export function resolveChatControls(input: {
   providerEntry?: ProviderCatalogEntry | null;
   draftOverride?: ChatControlOverride | null;
   stagedSwitch?: StagedProviderSwitch | null;
+  draftControls?: { controls?: readonly ProviderOptionControl[]; options?: Record<string, unknown> } | null;
   isLocal: boolean;
   fallbackModelLabel: string;
 }): ResolvedChatControls {
-  const { bot, agent, providerEntry, draftOverride, stagedSwitch, isLocal, fallbackModelLabel } = input;
+  const { bot, agent, providerEntry, draftOverride, stagedSwitch, draftControls, isLocal, fallbackModelLabel } = input;
   const activeStaged =
     agent && isLocal && !agent.archivedAt && stagedSwitch && stagedSwitch.provider !== agent.provider
       ? stagedSwitch
@@ -203,6 +233,14 @@ export function resolveChatControls(input: {
   const modeLabel =
     (modeId ? modes.find((mode) => mode.id === modeId)?.label : undefined) ?? modeId ?? null;
 
+  const optionControls: readonly ProviderOptionControl[] =
+    !agent || activeStaged ? (draftControls?.controls ?? []) : (agent.controls ?? []);
+  const optionValues: Record<string, unknown> = activeStaged
+    ? { ...(draftControls?.options ?? {}), ...(activeStaged.options ?? {}) }
+    : !agent
+      ? { ...(draftControls?.options ?? {}), ...(draftOverride?.options ?? {}) }
+      : { ...(agent.options ?? {}) };
+
   return {
     providerId,
     models,
@@ -214,6 +252,8 @@ export function resolveChatControls(input: {
     modes,
     modeId,
     modeLabel,
+    optionControls,
+    optionValues,
     ...(activeStaged ? { isStagedSwitch: true } : {}),
     canEdit,
     readOnlyReason,
@@ -402,7 +442,13 @@ export function profileDraftOverride(
     profile.modeId && (modes.length === 0 || modes.some((mode) => mode.id === profile.modeId))
       ? profile.modeId
       : (entry?.defaultModeId ?? modes[0]?.id ?? null);
-  return { provider: profile.provider, model, thinkingOptionId, modeId };
+  return {
+    provider: profile.provider,
+    model,
+    thinkingOptionId,
+    modeId,
+    ...(profile.options && Object.keys(profile.options).length > 0 ? { options: { ...profile.options } } : {}),
+  };
 }
 
 /** Resolves a same-provider agent profile into a live chat `ChatConfigPatch`, or null for other providers. */
@@ -489,6 +535,7 @@ export function stagedSwitchFromPatch(
           ? null
           : current.thinkingOptionId,
     modeId: patch.modeId !== undefined ? patch.modeId : current.modeId,
+    ...(current.options ? { options: current.options } : {}),
   };
 }
 

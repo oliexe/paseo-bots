@@ -1,6 +1,6 @@
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatConfigPatch, ChatControlOverride, PickerAgentProfile, ProviderCatalogEntry, StagedProviderSwitch } from "../client/chat/composer/controls-logic";
+import type { ChatConfigPatch, ChatControlOverride, PickerAgentProfile, ProviderCatalogEntry, ProviderOptionControl, StagedProviderSwitch } from "../client/chat/composer/controls-logic";
 import type { BotHost } from "../client/data";
 import { Composer } from "../client/chat/Composer";
 import { makeBot } from "./helpers";
@@ -33,11 +33,15 @@ vi.mock("@getpaseo/plugin/client/ui", async () => {
   return {
     Icon: "Icon",
     ProviderIcon: "ProviderIcon",
-    Modal: Object.assign("Modal", { Content: "ModalContent" }),
+    Modal: Object.assign(
+      (props: { children?: import("react").ReactNode }) => React.createElement("Modal", props, props.children),
+      { Content: "ModalContent" },
+    ),
     ScrollView: "ScrollView",
     SettingsAction: "SettingsAction",
     SettingsCard: "SettingsCard",
     SettingsRow: "SettingsRow",
+    SettingsSection: "SettingsSection",
     TextInput: React.forwardRef((props: object, _ref) => React.createElement("TextInput", props)),
     useToast: () => ({ error: state.toastError, show: vi.fn() }),
   };
@@ -64,8 +68,10 @@ vi.mock("../client/AttachmentPill", () => ({
 vi.mock("../client/keyboard", () => ({ homeIndicatorInset: () => 0 }));
 vi.mock("../client/native", () => ({
   CONTENT_MAX_WIDTH: 768,
+  MONO_FONT: "mono",
+  MONO_PROPS: {},
   errorText: (error: unknown) => (error instanceof Error ? error.message : String(error)),
-  nativeTokens: () => ({ dark: true, borderAccent: "#333", foregroundExtraMuted: "#666" }),
+  nativeTokens: () => ({ dark: true, borderAccent: "#333", foregroundExtraMuted: "#666", surface3: "#333" }),
   placeholderColor: () => "#888",
   useHover: () => ({ hovered: false, hoverProps: {} }),
   withAlpha: (color: string) => color,
@@ -138,9 +144,13 @@ async function mountComposer(options: {
   providerEntry?: ProviderCatalogEntry;
   providers?: readonly ProviderCatalogEntry[];
   profiles?: readonly PickerAgentProfile[];
+  providerControls?: { controls?: readonly ProviderOptionControl[]; options?: Record<string, unknown> } | null;
   supportsProviderSwitching?: boolean;
   stagedSwitch?: StagedProviderSwitch | null;
   onRefreshProviders?: () => Promise<{ providers?: readonly ProviderCatalogEntry[]; profiles?: readonly PickerAgentProfile[] } | void>;
+  onSaveProfile?: (profile: PickerAgentProfile) => Promise<void>;
+  onDeleteProfile?: (profileId: string) => Promise<void>;
+  onSetOption?: (key: string, value: unknown) => Promise<void>;
   onStageSwitch?: (next: StagedProviderSwitch | null) => void;
   onSwitchProvider?: (
     message: { text: string; messageId: string; images: unknown[]; attachments: unknown[]; activeTurnBehavior?: "queue" },
@@ -208,9 +218,13 @@ async function mountComposer(options: {
         providerEntry={providerEntryActive}
         providers={options.providers}
         profiles={options.profiles}
+        providerControls={options.providerControls}
         supportsProviderSwitching={options.supportsProviderSwitching}
         stagedSwitch={options.stagedSwitch}
         onRefreshProviders={options.onRefreshProviders}
+        onSaveProfile={options.onSaveProfile}
+        onDeleteProfile={options.onDeleteProfile}
+        onSetOption={options.onSetOption}
         onStageSwitch={options.onStageSwitch}
         onSwitchProvider={options.onSwitchProvider}
         onDraftOverride={onDraftOverride}
@@ -611,5 +625,58 @@ describe("Composer runtime agent controls UI & shortcuts", () => {
 
     expect(onConfigureChat).toHaveBeenCalledTimes(2);
     expect(onConfigureChat).toHaveBeenNthCalledWith(2, { modeId: "default" });
+  });
+
+  it("toggles provider options on drafts and opens profile creation/edit modals from the picker", async () => {
+    const onDraftOverride = vi.fn();
+    const onSaveProfile = vi.fn(async () => {});
+    const onDeleteProfile = vi.fn(async () => {});
+    const controls: ProviderOptionControl[] = [
+      { type: "toggle", key: "fast_mode", label: "Fast mode", defaultValue: false },
+    ];
+    const profiles: PickerAgentProfile[] = [
+      { id: "p1", name: "Planner", provider: "antigravity", model: "claude-opus-5-5" },
+    ];
+
+    const mounted = await mountComposer({
+      agentId: null,
+      providers: [providerEntry],
+      profiles,
+      providerControls: { controls, options: { fast_mode: false } },
+      onDraftOverride,
+      onSaveProfile,
+      onDeleteProfile,
+    });
+
+    const toggleBtn = root!.root.findByProps({ accessibilityRole: "button", accessibilityLabel: "Fast mode" });
+    await act(async () => {
+      toggleBtn.props.onPress();
+      await Promise.resolve();
+    });
+    expect(onDraftOverride).toHaveBeenCalledWith({ options: { fast_mode: true } });
+
+    await mounted.pressShortcut("/", { metaKey: true });
+    const { picker } = await openRenderedPicker();
+    await act(async () => {
+      picker.findByProps({ accessibilityRole: "tab", accessibilityLabel: "Profiles" }).props.onPress();
+      await Promise.resolve();
+    });
+    await act(async () => {
+      picker.findByProps({ accessibilityRole: "button", accessibilityLabel: "New profile" }).props.onPress();
+      await Promise.resolve();
+    });
+
+    const nameInput = root!.root.findByProps({ accessibilityLabel: "Profile name" });
+    await act(async () => {
+      nameInput.props.onChangeText("Speedy");
+      await Promise.resolve();
+    });
+    await act(async () => {
+      root!.root.findByProps({ accessibilityRole: "button", accessibilityLabel: "Save profile" }).props.onPress();
+      await Promise.resolve();
+    });
+    expect(onSaveProfile).toHaveBeenCalledWith(
+      expect.objectContaining({ name: "Speedy", provider: "antigravity" }),
+    );
   });
 });
