@@ -1,4 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
+import { startChatForAttachment } from "../client/chat/composer/draft-creation";
 import { listenForDraftMutation, mutateDraft, type DraftContent } from "../client/chat/composer/draft-mutations";
 import { appendDraftText, restoreFailedSend, type ComposerDraft } from "../client/chat/composer/logic";
 import type { ComposerAttachment } from "../shared/attachments";
@@ -25,6 +26,32 @@ function mounted(store: ReturnType<typeof memory>, key: string, initial: DraftCo
   removers.push(remove);
   return { current: () => current, apply, remove };
 }
+
+describe("starting a chat for mobile attachments", () => {
+  it.each([
+    { nativeChat: true, expected: ["started:chat"] },
+    { nativeChat: false, expected: ["started:chat", "open:chat"] },
+  ])("selects the new chat and opens a separate tab only when needed (nativeChat: $nativeChat)", async ({ nativeChat, expected }) => {
+    const events: string[] = [];
+    await startChatForAttachment({
+      store: memory(), hostKey: "host", botId: "bot", nativeChat,
+      createChat: async () => "chat",
+      onStarted: (id) => events.push(`started:${id}`),
+      openAgent: (id) => events.push(`open:${id}`),
+    });
+    expect(events).toEqual(expected);
+  });
+
+  it("preserves the draft text and attachments when creation fails", async () => {
+    const store = memory({ "new:host:bot": content("unsent", [note("pasted")]) });
+    await expect(startChatForAttachment({
+      store, hostKey: "host", botId: "bot", nativeChat: true,
+      createChat: async () => { throw new Error("offline"); },
+      onStarted: vi.fn(),
+    })).rejects.toThrow("offline");
+    expect(store.values.get("new:host:bot")).toEqual(content("unsent", [note("pasted")]));
+  });
+});
 
 describe("draft mutations across tab switches", () => {
   it("restores a failed send around newer unpersisted typing without focusing", async () => {

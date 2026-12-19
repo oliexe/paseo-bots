@@ -367,7 +367,7 @@ function ChatComposer({
           pasteGuard.current = draftCreationGuard(drafts, draftKey);
           setPasting(true);
         } }];
-    if (layout.platform !== "web" && agentId && onOpenInPaseo) {
+    if (layout.platform !== "web" && onOpenInPaseo) {
       entries.push({ label: t("composer.attachPaseo"), icon: "ExternalLink", onSelect: onOpenInPaseo });
     }
     menu.open({ anchor, align: "start", width: 220, title: t("composer.addAttachment"), entries });

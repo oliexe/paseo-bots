@@ -54,6 +54,8 @@ export interface ChatPaneProps {
   onTogglePanel(): void;
   /** Creates the chat with its first message. */
   onStart(message: OutgoingMessage): Promise<void>;
+  /** Opens Paseo's attachment controls for a draft without sending a message. */
+  onStartForAttach?(): Promise<void>;
   /** Provider catalog entry for this chat's provider (models, thinking options, modes). */
   providerEntry?: ProviderCatalogEntry | null;
   /** Unsent per-draft overrides when `chatId === null`. */
@@ -89,7 +91,7 @@ export interface OutgoingMessage {
   attachments: ReturnType<typeof toWire>["attachments"];
 }
 
-export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, sidebarOpen, onToggleSidebar, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, providerEntry, draftOverride, onDraftOverride, onConfigureChat, forkId, onFork, nativeChat, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat, onOpenAgentInPaseo }: ChatPaneProps) {
+export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, sidebarOpen, onToggleSidebar, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, onStartForAttach, providerEntry, draftOverride, onDraftOverride, onConfigureChat, forkId, onFork, nativeChat, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat, onOpenAgentInPaseo }: ChatPaneProps) {
   const t = useStrings(surfaceStrings);
   const subagents = useChatSubagents(host, chatId);
   const running = chat.agent?.status === "running" || chat.agent?.status === "initializing";
@@ -186,7 +188,7 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
         keyboardOpen={keyboardOpen}
         onStart={onStart}
         forkId={forkId}
-        onOpenInPaseo={onOpenInPaseo}
+        onOpenInPaseo={chatId === null ? onStartForAttach : onOpenInPaseo}
         onClientCommand={onClientCommand}
       />
       </View>

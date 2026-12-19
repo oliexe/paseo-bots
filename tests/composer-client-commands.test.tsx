@@ -346,8 +346,25 @@ it.each(["ios", "android", "web"] as const)("offers attachment navigation for ex
   expect(open).toHaveBeenCalledTimes(platform === "web" ? 0 : 1);
 });
 
-it("keeps attachment navigation out of an unsent mobile draft", async () => {
-  await mountComposer({ platform: "ios", agentId: null, onOpenInPaseo: vi.fn() });
+async function draftAttachmentMenu(platform: "ios" | "android" | "web", onOpenInPaseo?: () => void) {
+  await mountComposer({ platform, agentId: null, onOpenInPaseo });
   await act(async () => root!.root.findByProps({ accessibilityLabel: "Add attachment" }).props.onPress());
-  expect(state.menu.mock.calls.at(-1)?.[0].entries.map((item: { label: string }) => item.label)).toEqual(["Paste text"]);
+  return state.menu.mock.calls.at(-1)![0].entries as { label: string; onSelect(): void }[];
+}
+
+it.each(["ios", "android"] as const)("opens Paseo attachments from a draft on %s", async (platform) => {
+  const attach = vi.fn();
+  const entries = await draftAttachmentMenu(platform, attach);
+  entries.find((item) => item.label === "Attach in Paseo…")!.onSelect();
+  expect(attach).toHaveBeenCalledOnce();
+});
+
+it("offers only Paste text in a mobile draft without an attachment callback", async () => {
+  const entries = await draftAttachmentMenu("ios");
+  expect(entries.map((item) => item.label)).toEqual(["Paste text"]);
+});
+
+it("keeps Paseo attachment navigation out of web drafts", async () => {
+  const entries = await draftAttachmentMenu("web", vi.fn());
+  expect(entries.map((item) => item.label)).not.toContain("Attach in Paseo…");
 });

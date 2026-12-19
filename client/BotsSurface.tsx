@@ -55,7 +55,7 @@ import { forkHistory } from "./chat/stream/fork";
 import { useDraftStore } from "./chat/composer/drafts";
 import { applyDraftOverrideToBot, type ChatConfigPatch, type ChatControlOverride } from "./chat/composer/controls-logic";
 import { composerDraftKey, type ClientSlashCommandKind } from "./chat/composer/logic";
-import { beginDraftCreation } from "./chat/composer/draft-creation";
+import { beginDraftCreation, startChatForAttachment } from "./chat/composer/draft-creation";
 import { createCustomChatLinkHandlers, type ActiveChatFileContext, type FileLinkEvent } from "./file-link-click";
 
 type Colors = PluginTheme["colors"];
@@ -1193,7 +1193,8 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
   const cachedChats = host.isLocal && chatId ? queryClient.getQueryData<PaseoAgent[]>(["paseo-bots", "chats", host.key, bot.id]) ?? [] : [];
   const agent = (chat.agent?.workspaceId && chat.agent.cwd ? chat.agent : null)
     ?? (chatId ? cachedChats.find((entry) => entry.id === chatId && entry.workspaceId && entry.cwd) : undefined);
-  const useNative = nativeChat && visible && host.online && typeof AgentChat === "function" && !!chatId;
+  const canUseNative = nativeChat && host.online && typeof AgentChat === "function";
+  const useNative = canUseNative && visible && !!chatId;
   useEffect(() => {
     if (useNative || !host.isLocal || !host.online || !agent?.workspaceId || !agent.cwd) return;
     const ctx: ActiveChatFileContext = { workspaceId: agent.workspaceId, cwd: agent.cwd, serverId: host.key };
@@ -1219,36 +1220,53 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
     };
   }, [selection.chatId, bot, chat.agent, providers.data]);
 
-  const start = async (message: OutgoingMessage, title?: string) => {
+  const createChat = async (message: string, firstTurn?: Omit<OutgoingMessage, "text">, title?: string) => {
     if (!host.api) throw new Error(t("surface.offline", { host: host.label }));
     const effectiveBot = applyDraftOverrideToBot(bot, draftOverride);
+    // The bot's folder holds its memory and skills even when it works elsewhere.
+    const home = await ensureHome({ botId: bot.id });
+    const placement = effectiveBot.cwd ? { path: effectiveBot.cwd, projectRoot: null } : { path: home.path, projectRoot: home.root };
+    const { systemPrompt } = await compose({ bot: effectiveBot, local: host.isLocal, message });
+    // The plugin's tools and connected apps go through this host's relay, so only bots here get them.
+    const agentId = newUuid();
+    const plugin = host.isLocal ? await mountServers({ botId: effectiveBot.id, agentId }) : {};
+    const id = await startBotChat(host.api, {
+      bot: effectiveBot,
+      library,
+      ...(host.isLocal ? { agentId } : {}),
+      plugin,
+      placement,
+      title,
+      systemPrompt,
+      ...(firstTurn ? {
+        prompt: message,
+        images: firstTurn.images,
+        attachments: firstTurn.attachments,
+        clientMessageId: firstTurn.messageId,
+      } : {}),
+    });
+    void queryClient.invalidateQueries({ queryKey: ["paseo-bots", "all-workspaces", host.key] });
+    await queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", host.key, bot.id] });
+    return id;
+  };
+
+  const start = async ({ text, ...firstTurn }: OutgoingMessage, title?: string) => {
     const release = beginDraftCreation(composerDrafts, composerDraftKey(host.key, bot.id, null, selection.forkId));
     try {
-      // The bot's folder holds its memory and skills even when it works elsewhere.
-      const home = await ensureHome({ botId: bot.id });
-      const placement = effectiveBot.cwd ? { path: effectiveBot.cwd, projectRoot: null } : { path: home.path, projectRoot: home.root };
-      const { systemPrompt } = await compose({ bot: effectiveBot, local: host.isLocal, message: message.text });
-      // The plugin's tools and connected apps go through this host's relay, so only bots here get them.
-      const agentId = newUuid();
-      const plugin = host.isLocal ? await mountServers({ botId: effectiveBot.id, agentId }) : {};
-      const id = await startBotChat(host.api, {
-        bot: effectiveBot,
-        library,
-        ...(host.isLocal ? { agentId } : {}),
-        plugin,
-        placement,
-        prompt: message.text,
-        title,
-        systemPrompt,
-        images: message.images,
-        attachments: message.attachments,
-        clientMessageId: message.messageId,
-      });
-      void queryClient.invalidateQueries({ queryKey: ["paseo-bots", "all-workspaces", host.key] });
-      await queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", host.key, bot.id] });
-      onStarted(id);
+      onStarted(await createChat(text, firstTurn, title));
     } finally {
       release();
+    }
+  };
+
+  const startForAttach = async () => {
+    try {
+      await startChatForAttachment({
+        store: composerDrafts, hostKey: host.key, botId: bot.id, forkId: selection.forkId,
+        createChat, nativeChat: canUseNative, onStarted, openAgent: openAgentInPaseo,
+      });
+    } catch (error) {
+      toast.error(t("surface.startError", { error: errorText(error) }));
     }
   };
 
@@ -1311,6 +1329,7 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
       onBotMenu={onBotMenu}
       onTogglePanel={onTogglePanel}
       onStart={start}
+      onStartForAttach={chatId === null && layout.platform !== "web" && (canUseNative || openAgentInPaseo) ? startForAttach : undefined}
       providerEntry={providerEntry}
       draftOverride={draftOverride}
       onDraftOverride={(patch) => setDraftOverride((current) => ({ ...current, ...patch }))}
