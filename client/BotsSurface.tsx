@@ -3,7 +3,7 @@ import type { PaseoAgent } from "./paseo";
 import type { PluginHostNavigationActions, PluginOpenScreenInput, PluginScreenProps } from "@getpaseo/plugin/client";
 import { useRpc } from "@getpaseo/plugin/client";
 import { AgentChat, copyText, Icon, SettingsAction, SettingsCard, useToast } from "@getpaseo/plugin/client/ui";
-import { useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useSyncExternalStore, useEffect, useMemo, useRef, useState, type MutableRefObject } from "react";
 import { ActivityIndicator, BackHandler, Dimensions, type LayoutRectangle, Platform, Pressable, Text, View } from "react-native";
 import { randomSeed } from "../shared/avatar";
@@ -13,14 +13,14 @@ import { addImportedBots } from "../shared/library";
 import { autoRenameModelLabel, chatSettingsDrift, displayTitle, formatProviderModel, startBotChat, syncBotWorkspaceTitle } from "../shared/chat";
 import { moveKey } from "../shared/sidebar";
 import { chatTranscript } from "../shared/transcript";
-import { chatConfigureRpc, chatRenameRpc, chatSuggestTitleRpc, ensureBotHomeRpc, MAX_CHAT_TITLE_CHARS, mountRpc, exportBotRpc, importBotRpc, importTeamRpc, systemPromptRpc } from "../shared/rpc";
+import { chatCapabilitiesRpc, chatConfigureRpc, chatRenameRpc, chatSuggestTitleRpc, chatSwitchProviderRpc, ensureBotHomeRpc, MAX_CHAT_TITLE_CHARS, mountRpc, exportBotRpc, importBotRpc, importTeamRpc, systemPromptRpc } from "../shared/rpc";
 import { botFromPreset, newBot } from "../shared/templates";
 import { AvatarTheme } from "./Avatar";
 import { AutoRenameDialog, botMenuEntries, chatMenuEntries, ExportDialog, NewBotDialog, RenameDialog } from "./BotDialogs";
 import { BotSidebar, type ChatMenuContext, type MenuSource, type Selection } from "./BotSidebar";
 import { ChatPane, type ChatDriftNotice, type OutgoingMessage } from "./ChatPane";
 import { getPluginClient, playAudioDataUrl } from "./plugin-client";
-import { useBotHost, useChatInvalidation, useHostResolver, useProviders, type BotHost, type LocalHost } from "./data";
+import { useAgentProfiles, useBotHost, useChatInvalidation, useHostResolver, useProviders, type BotHost, type LocalHost } from "./data";
 import { archiveBotChat } from "./chat-archive";
 import { takeIntent } from "./intent";
 import { LibraryView } from "./library/LibraryView";
@@ -53,7 +53,7 @@ import { useSurfaceVisibility } from "./useSurfaceVisibility";
 import { useDeviceStorage } from "./chat/composer/storage";
 import { forkHistory } from "./chat/stream/fork";
 import { useDraftStore } from "./chat/composer/drafts";
-import { applyDraftOverrideToBot, type ChatConfigPatch, type ChatControlOverride } from "./chat/composer/controls-logic";
+import { applyDraftOverrideToBot, type ChatConfigPatch, type ChatControlOverride, type StagedProviderSwitch } from "./chat/composer/controls-logic";
 import { composerDraftKey, type ClientSlashCommandKind } from "./chat/composer/logic";
 import { beginDraftCreation } from "./chat/composer/draft-creation";
 import { createCustomChatLinkHandlers, type ActiveChatFileContext, type FileLinkEvent } from "./file-link-click";
@@ -1188,7 +1188,24 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
   const compose = useRpc(systemPromptRpc);
   const mountServers = useRpc(mountRpc);
   const configureRpc = useRpc(chatConfigureRpc);
+  const capabilitiesRpc = useRpc(chatCapabilitiesRpc);
+  const switchProviderRpc = useRpc(chatSwitchProviderRpc);
   const providers = useProviders(host);
+  const profiles = useAgentProfiles(host);
+  const capabilities = useQuery({
+    queryKey: ["paseo-bots", "chat-capabilities", host.key],
+    enabled: host.isLocal && host.online,
+    staleTime: 60_000,
+    retry: false,
+    queryFn: async () => {
+      try {
+        return await capabilitiesRpc({});
+      } catch {
+        return { providerSwitching: false };
+      }
+    },
+  });
+  const supportsProviderSwitching = Boolean(host.isLocal && capabilities.data?.providerSwitching);
   const queryClient = useQueryClient();
   const cachedChats = host.isLocal && chatId ? queryClient.getQueryData<PaseoAgent[]>(["paseo-bots", "chats", host.key, bot.id]) ?? [] : [];
   const agent = (chat.agent?.workspaceId && chat.agent.cwd ? chat.agent : null)
@@ -1206,7 +1223,17 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
   const activeFork = useRef<symbol | null>(null);
   useEffect(() => () => { activeFork.current = null; }, [selectionIdentity, visible]);
   const [draftOverride, setDraftOverride] = useState<ChatControlOverride>({});
-  const activeProviderId = chat.agent?.provider || bot.provider;
+  const [stagedSwitch, setStagedSwitch] = useState<StagedProviderSwitch | null>(null);
+  useEffect(() => {
+    if (stagedSwitch && chat.agent?.provider && stagedSwitch.provider === chat.agent.provider) {
+      setStagedSwitch(null);
+    }
+  }, [stagedSwitch, chat.agent?.provider]);
+  const activeStagedSwitch =
+    selection.chatId && supportsProviderSwitching && stagedSwitch && chat.agent?.provider && stagedSwitch.provider !== chat.agent.provider
+      ? stagedSwitch
+      : null;
+  const activeProviderId = activeStagedSwitch?.provider || chat.agent?.provider || draftOverride.provider || bot.provider;
   const providerEntry = providers.data?.find((entry) => entry.provider === activeProviderId) ?? null;
   // Settings only a new chat picks up (provider, soul, skills, tools) changed since this one started (#54).
   const drift = useMemo<ChatDriftNotice | null>(() => {
@@ -1291,6 +1318,50 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
     void queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", host.key, bot.id] });
   };
 
+  const switchChatProvider = async (
+    message: OutgoingMessage & { activeTurnBehavior?: "queue" },
+    target: StagedProviderSwitch,
+  ) => {
+    const id = selection.chatId;
+    if (!id) return;
+    await switchProviderRpc({
+      agentId: id,
+      provider: target.provider,
+      model: target.model,
+      modeId: target.modeId,
+      thinkingOptionId: target.thinkingOptionId,
+      text: message.text,
+      messageId: message.messageId,
+      ...(message.images.length ? { images: message.images } : {}),
+      ...(message.attachments.length ? { attachments: message.attachments } : {}),
+      ...(message.activeTurnBehavior ? { activeTurnBehavior: message.activeTurnBehavior } : {}),
+    });
+    setStagedSwitch((current) => (current?.provider === target.provider ? null : current));
+    if (host.api) await host.api.agents.ref(id).refresh().catch(() => {});
+    void queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", host.key, bot.id] });
+  };
+
+  const refreshProviders = host.api
+    ? async () => {
+        if (typeof host.api!.providers?.refresh === "function") {
+          await host.api!.providers.refresh().catch(() => {});
+        }
+        const [snapshot, config] = await Promise.all([
+          host.api!.providers.snapshot(),
+          typeof host.api!.config?.get === "function" ? host.api!.config.get().catch(() => null) : Promise.resolve(null),
+        ]);
+        const nextProviders = snapshot.entries.filter((entry) => entry.enabled);
+        queryClient.setQueryData(["paseo-bots", "providers", host.key], nextProviders);
+        if (config?.config.agentProfiles) {
+          queryClient.setQueryData(["paseo-bots", "profiles", host.key], config.config.agentProfiles);
+        }
+        return {
+          providers: nextProviders,
+          ...(config?.config.agentProfiles ? { profiles: config.config.agentProfiles } : {}),
+        };
+      }
+    : undefined;
+
   return (
     <ChatPane
       colors={colors}
@@ -1312,9 +1383,16 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
       onTogglePanel={onTogglePanel}
       onStart={start}
       providerEntry={providerEntry}
+      providers={providers.data}
+      profiles={profiles.data}
+      onRefreshProviders={refreshProviders}
       draftOverride={draftOverride}
       onDraftOverride={(patch) => setDraftOverride((current) => ({ ...current, ...patch }))}
       onConfigureChat={selection.chatId && host.isLocal ? configureChat : undefined}
+      supportsProviderSwitching={supportsProviderSwitching}
+      stagedSwitch={activeStagedSwitch}
+      onStageSwitch={selection.chatId && supportsProviderSwitching ? setStagedSwitch : undefined}
+      onSwitchProvider={selection.chatId && supportsProviderSwitching ? switchChatProvider : undefined}
       onClientCommand={selection.chatId ? runClientCommand : undefined}
       onOpenChat={onOpenChat}
       onOpenBotChat={onOpenBotChat}

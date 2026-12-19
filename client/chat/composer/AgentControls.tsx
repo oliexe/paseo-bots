@@ -1,32 +1,30 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import * as pluginUi from "@getpaseo/plugin/client/ui";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { useEffect, useRef, type ComponentType, type MutableRefObject, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, type MutableRefObject, type ReactNode, type RefObject } from "react";
 import { Pressable, Text, View, type LayoutRectangle } from "react-native";
 import { useHover } from "../../native";
 import { useStrings } from "../../i18n";
 import { chatStrings } from "../../i18n/chat";
 import { ui } from "../../typography";
-import { measureAnchor, useMenu } from "../../ui/Menu";
+import { measureAnchor, useMenu, type MenuEntry } from "../../ui/Menu";
 import { tooltip } from "../../ui/Tooltip";
 import {
   modeIconName,
   modelSelectionPatch,
+  profileDraftOverride,
+  profileLivePatch,
+  resolveProviderSelection,
   type ChatConfigPatch,
+  type ChatControlOverride,
+  type PickerAgentProfile,
+  type ProviderCatalogEntry,
   type ResolvedChatControls,
+  type StagedProviderSwitch,
 } from "./controls-logic";
+import { ModelProfilePicker, ProviderGlyph, type PickerRefreshResult } from "./ModelProfilePicker";
 import type { AgentStepsLevel } from "../stream/model";
 
 type Colors = PluginTheme["colors"];
-type ProviderIconComponent = ComponentType<{ provider: string; hostId?: string; size?: number; color?: string }>;
-
-const HostProviderIcon = (() => {
-  try {
-    return (pluginUi as { ProviderIcon?: ProviderIconComponent }).ProviderIcon;
-  } catch {
-    return undefined;
-  }
-})();
 const FALLBACK_ANCHOR: LayoutRectangle = { x: 0, y: 0, width: 0, height: 0 };
 
 export interface AgentControlsProps {
@@ -34,19 +32,20 @@ export interface AgentControlsProps {
   hostId?: string;
   compact: boolean;
   controls: ResolvedChatControls;
+  baseProviderId?: string;
+  canConfigureBaseProvider?: boolean;
+  providers?: readonly ProviderCatalogEntry[];
+  profiles?: readonly PickerAgentProfile[];
+  canSwitchProvider?: boolean;
+  onRefreshProviders?(): Promise<PickerRefreshResult | void>;
   showAgentControls?: boolean;
   stepsLevel?: AgentStepsLevel;
   onStepsLevelChange?(level: AgentStepsLevel): void;
   busy: boolean;
   openModelRef?: MutableRefObject<(() => void) | null>;
+  onDraftOverride?(patch: ChatControlOverride): void;
+  onStageSwitch?(next: StagedProviderSwitch | null): void;
   onPatch(patch: ChatConfigPatch): void;
-}
-
-function ProviderGlyph({ providerId, hostId, size, color }: { providerId: string; hostId?: string; size: number; color: string }) {
-  if (HostProviderIcon && providerId) {
-    return <HostProviderIcon provider={providerId} {...(hostId ? { hostId } : {})} size={size} color={color} />;
-  }
-  return <Icon name="Sparkles" size={size} color={color} />;
 }
 
 /** Compact Paseo-style toolbar button matching Paseo's `toolbarContentSlot` / `toolbarIconOnly`. */
@@ -153,11 +152,19 @@ export function AgentControls({
   hostId,
   compact,
   controls,
+  baseProviderId = controls.providerId,
+  canConfigureBaseProvider = controls.canEdit,
+  providers,
+  profiles,
+  canSwitchProvider = false,
+  onRefreshProviders,
   showAgentControls = true,
   stepsLevel,
   onStepsLevelChange,
   busy,
   openModelRef,
+  onDraftOverride,
+  onStageSwitch,
   onPatch,
 }: AgentControlsProps) {
   const t = useStrings(chatStrings);
@@ -167,10 +174,20 @@ export function AgentControls({
   const modeRef = useRef<View>(null);
   const stepsRef = useRef<View>(null);
 
+  const pickerProviders = useMemo<readonly ProviderCatalogEntry[]>(() => {
+    if (providers && providers.length > 0) return providers;
+    if (!controls.providerId) return [];
+    return [{ provider: controls.providerId, label: controls.providerId, models: controls.models, modes: controls.modes }];
+  }, [providers, controls.providerId, controls.models, controls.modes]);
+
+  const canOpenModelPicker =
+    (controls.canEdit && controls.models.length > 0) ||
+    (canSwitchProvider && ((providers?.length ?? 0) > 1 || (profiles?.length ?? 0) > 0));
+
   const openAnchoredMenu = async (
     anchorRef: RefObject<View | null>,
     title: string,
-    entries: Parameters<typeof menu.open>[0]["entries"],
+    entries: MenuEntry[],
   ) => {
     if (!controls.canEdit || busy || entries.length === 0) return;
     const anchor = (await measureAnchor(anchorRef)) ?? FALLBACK_ANCHOR;
@@ -178,17 +195,89 @@ export function AgentControls({
   };
 
   const openModelMenu = () => {
-    void openAnchoredMenu(
-      modelRef,
-      t("composer.controls.model"),
-      controls.models.map((model) => ({
-        label: model.label,
-        leading: <ProviderGlyph providerId={controls.providerId} hostId={hostId} size={14} color={colors.foregroundMuted} />,
-        selected: model.id === controls.modelId,
-        trailing: model.isDefault ? t("composer.controls.defaultModel") : undefined,
-        onSelect: () => onPatch(modelSelectionPatch(model.id, controls.thinkingOptionId, controls.models)),
-      })),
-    );
+    if (!canOpenModelPicker || busy) return;
+    void (async () => {
+      const anchor = (await measureAnchor(modelRef)) ?? FALLBACK_ANCHOR;
+      menu.open({
+        anchor,
+        align: "start",
+        width: 520,
+        maxHeight: 380,
+        title: t("composer.controls.model"),
+        render: (onClose) => (
+          <ModelProfilePicker
+            colors={colors}
+            hostId={hostId}
+            compact={compact}
+            controls={controls}
+            baseProviderId={baseProviderId}
+            canConfigureBaseProvider={canConfigureBaseProvider}
+            providers={pickerProviders}
+            profiles={profiles ?? []}
+            canSwitchProvider={canSwitchProvider}
+            onRefreshProviders={onRefreshProviders}
+            onSelectModel={(providerId, modelId) => {
+              if (onStageSwitch) {
+                if (providerId === baseProviderId) {
+                  onStageSwitch(null);
+                  if (!canConfigureBaseProvider) return;
+                  const baseEntry = pickerProviders.find((entry) => entry.provider === baseProviderId);
+                  const baseModels = (baseEntry?.models ?? controls.models).filter((model) => model.isSelectable !== false);
+                  onPatch(modelSelectionPatch(modelId, controls.providerId === baseProviderId ? controls.thinkingOptionId : null, baseModels));
+                  return;
+                }
+                const next = resolveProviderSelection(providerId, modelId, controls.modeId, controls.thinkingOptionId, pickerProviders);
+                onStageSwitch({
+                  provider: providerId,
+                  model: next.model ?? modelId,
+                  thinkingOptionId: next.thinkingOptionId ?? null,
+                  modeId: next.modeId ?? null,
+                });
+                return;
+              }
+              if (providerId === controls.providerId) {
+                onPatch(modelSelectionPatch(modelId, controls.thinkingOptionId, controls.models));
+                return;
+              }
+              if (canSwitchProvider && onDraftOverride) {
+                onDraftOverride(
+                  resolveProviderSelection(providerId, modelId, controls.modeId, controls.thinkingOptionId, pickerProviders),
+                );
+              }
+            }}
+            onSelectProfile={(profile) => {
+              if (onStageSwitch) {
+                if (profile.provider === baseProviderId) {
+                  onStageSwitch(null);
+                  if (!canConfigureBaseProvider) return;
+                  const baseEntry = pickerProviders.find((entry) => entry.provider === baseProviderId);
+                  const baseModels = (baseEntry?.models ?? controls.models).filter((model) => model.isSelectable !== false);
+                  const baseModes = baseEntry?.modes ?? controls.modes;
+                  const patch = profileLivePatch(profile, { ...controls, providerId: baseProviderId, models: baseModels, modes: baseModes });
+                  if (patch) onPatch(patch);
+                  return;
+                }
+                const next = profileDraftOverride(profile, pickerProviders);
+                onStageSwitch({
+                  provider: profile.provider,
+                  model: next.model ?? null,
+                  thinkingOptionId: next.thinkingOptionId ?? null,
+                  modeId: next.modeId ?? null,
+                });
+                return;
+              }
+              if (canSwitchProvider && onDraftOverride) {
+                onDraftOverride(profileDraftOverride(profile, pickerProviders));
+                return;
+              }
+              const patch = profileLivePatch(profile, controls);
+              if (patch) onPatch(patch);
+            }}
+            onClose={onClose}
+          />
+        ),
+      });
+    })();
   };
 
   const openThinkingMenu = () => {
@@ -273,7 +362,7 @@ export function AgentControls({
           label={`${t("composer.controls.model")}: ${controls.modelLabel}`}
           hint={readOnlyHint ?? t("composer.controls.selectModel")}
           iconOnly={false}
-          editable={controls.canEdit && hasModels}
+          editable={canOpenModelPicker}
           busy={busy}
           maxWidth={compact ? 116 : 156}
           leading={(color) => <ProviderGlyph providerId={controls.providerId} hostId={hostId} size={13} color={color} />}

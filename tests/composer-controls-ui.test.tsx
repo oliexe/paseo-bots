@@ -1,13 +1,21 @@
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { ChatConfigPatch, ChatControlOverride, ProviderCatalogEntry } from "../client/chat/composer/controls-logic";
+import type { ChatConfigPatch, ChatControlOverride, PickerAgentProfile, ProviderCatalogEntry, StagedProviderSwitch } from "../client/chat/composer/controls-logic";
 import type { BotHost } from "../client/data";
 import { Composer } from "../client/chat/Composer";
 import { makeBot } from "./helpers";
 
 const state = vi.hoisted(() => ({
-  menuSpec: null as null | { title: string; entries: { label: string; selected?: boolean; onSelect(): void }[] },
-  menuOpen: vi.fn((spec: { title: string; entries: { label: string; selected?: boolean; onSelect(): void }[] }) => {
+  menuSpec: null as null | {
+    title: string;
+    entries?: { label: string; selected?: boolean; onSelect(): void }[];
+    render?: (onClose: () => void) => unknown;
+  },
+  menuOpen: vi.fn((spec: {
+    title: string;
+    entries?: { label: string; selected?: boolean; onSelect(): void }[];
+    render?: (onClose: () => void) => unknown;
+  }) => {
     state.menuSpec = spec;
   }),
   toastError: vi.fn(),
@@ -41,7 +49,9 @@ vi.mock("react-native", () => ({
   NativeModules: {},
   Platform: { OS: "web", select: (options: Record<string, unknown>) => options.web ?? options.default },
   Pressable: "Pressable",
+  ScrollView: "ScrollView",
   Text: "Text",
+  TextInput: "TextInput",
   TurboModuleRegistry: { get: () => null },
   View: "View",
   useWindowDimensions: () => ({ width: 1000, height: 800 }),
@@ -58,6 +68,7 @@ vi.mock("../client/native", () => ({
   nativeTokens: () => ({ dark: true, borderAccent: "#333", foregroundExtraMuted: "#666" }),
   placeholderColor: () => "#888",
   useHover: () => ({ hovered: false, hoverProps: {} }),
+  withAlpha: (color: string) => color,
 }));
 vi.mock("../client/stop-agent", () => ({ stopAgent: vi.fn() }));
 vi.mock("../client/typography", () => ({ content: () => 15, ui: (size: number) => size }));
@@ -118,15 +129,23 @@ beforeEach(() => {
   seq += 1;
 });
 
-afterEach(async () => {
-  if (root) await act(async () => root!.unmount());
-  root = undefined;
-});
-
 async function mountComposer(options: {
   agentId?: string | null;
+  agentStatus?: string;
+  running?: boolean;
   isLocal?: boolean;
   compact?: boolean;
+  providerEntry?: ProviderCatalogEntry;
+  providers?: readonly ProviderCatalogEntry[];
+  profiles?: readonly PickerAgentProfile[];
+  supportsProviderSwitching?: boolean;
+  stagedSwitch?: StagedProviderSwitch | null;
+  onRefreshProviders?: () => Promise<{ providers?: readonly ProviderCatalogEntry[]; profiles?: readonly PickerAgentProfile[] } | void>;
+  onStageSwitch?: (next: StagedProviderSwitch | null) => void;
+  onSwitchProvider?: (
+    message: { text: string; messageId: string; images: unknown[]; attachments: unknown[]; activeTurnBehavior?: "queue" },
+    target: StagedProviderSwitch,
+  ) => Promise<void>;
   onDraftOverride?: (patch: ChatControlOverride) => void;
   onConfigureChat?: (patch: ChatConfigPatch) => Promise<void>;
 } = {}) {
@@ -134,6 +153,11 @@ async function mountComposer(options: {
   const agentId = options.agentId === undefined ? `agent-${seq}` : options.agentId;
   const onConfigureChat = options.onConfigureChat ?? vi.fn(async () => {});
   const onDraftOverride = options.onDraftOverride ?? vi.fn();
+  const baseEntry = options.providerEntry ?? providerEntry;
+  const providerEntryActive =
+    options.stagedSwitch && options.providers
+      ? options.providers.find((entry) => entry.provider === options.stagedSwitch!.provider) ?? baseEntry
+      : baseEntry;
 
   const host = {
     key: `host-${seq}`,
@@ -160,7 +184,7 @@ async function mountComposer(options: {
         currentModeId: "auto",
         pendingPermissions: [],
         lastUsage: null,
-        status: "idle",
+        status: options.agentStatus ?? "idle",
       } as never)
     : null;
 
@@ -181,10 +205,17 @@ async function mountComposer(options: {
         host={host}
         agentId={agentId}
         agent={agent}
-        providerEntry={providerEntry}
+        providerEntry={providerEntryActive}
+        providers={options.providers}
+        profiles={options.profiles}
+        supportsProviderSwitching={options.supportsProviderSwitching}
+        stagedSwitch={options.stagedSwitch}
+        onRefreshProviders={options.onRefreshProviders}
+        onStageSwitch={options.onStageSwitch}
+        onSwitchProvider={options.onSwitchProvider}
         onDraftOverride={onDraftOverride}
         onConfigureChat={isLocal && agentId ? onConfigureChat : undefined}
-        running={false}
+        running={options.running ?? false}
         layout={{ compact: options.compact ?? false, platform: "web" }}
         keyboardOpen={false}
         onStart={vi.fn(async () => {})}
@@ -195,14 +226,34 @@ async function mountComposer(options: {
 
   const input = () => root!.root.findByType("TextInput" as never);
   const pressShortcut = async (key: string, mods: { metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean; code?: string } = {}) => {
+    const preventDefault = vi.fn();
     await act(async () => {
-      input().props.onKeyPress({ nativeEvent: { key, ...mods }, preventDefault: vi.fn() });
+      input().props.onKeyPress({ nativeEvent: { key, ...mods }, preventDefault });
       await Promise.resolve();
     });
+    return preventDefault;
   };
 
   return { onConfigureChat, onDraftOverride, pressShortcut };
 }
+
+let pickerRoot: ReactTestRenderer | undefined;
+
+async function openRenderedPicker(onClose = vi.fn()) {
+  expect(state.menuSpec?.render).toBeTypeOf("function");
+  await act(async () => {
+    pickerRoot = create(state.menuSpec!.render!(onClose) as never);
+    await Promise.resolve();
+  });
+  return { picker: pickerRoot!.root, onClose };
+}
+
+afterEach(async () => {
+  if (pickerRoot) await act(async () => pickerRoot!.unmount());
+  pickerRoot = undefined;
+  if (root) await act(async () => root!.unmount());
+  root = undefined;
+});
 
 describe("Composer runtime agent controls UI & shortcuts", () => {
   it("displays live runtime model, thinking, and mode even when bot defaults differ (#54)", async () => {
@@ -212,13 +263,12 @@ describe("Composer runtime agent controls UI & shortcuts", () => {
     expect(root!.root.findByProps({ accessibilityLabel: "Mode: Auto" }).props.disabled).toBe(false);
   });
 
-  it("handles Mod+/ and Mod+Shift+/ via onKeyPress fallback and leaves Shift+Tab unbound", async () => {
+  it("handles Shift+Tab, Mod+/, and Mod+Shift+/ via onKeyPress fallback", async () => {
     const onConfigureChat = vi.fn(async () => {});
     const { pressShortcut } = await mountComposer({ onConfigureChat });
 
-    // Shift+Tab must remain free for focus traversal and not trigger mode changes in fallback mode.
     await pressShortcut("Tab", { shiftKey: true });
-    expect(onConfigureChat).not.toHaveBeenCalled();
+    expect(onConfigureChat).toHaveBeenCalledWith({ modeId: "plan" });
 
     await pressShortcut("/", { metaKey: true, shiftKey: true });
     expect(onConfigureChat).toHaveBeenCalledWith({ thinkingOptionId: "high" });
@@ -226,12 +276,14 @@ describe("Composer runtime agent controls UI & shortcuts", () => {
     await pressShortcut("/", { metaKey: true });
     expect(state.menuOpen).toHaveBeenCalledTimes(1);
     expect(state.menuSpec?.title).toBe("Model");
-    const opus = state.menuSpec?.entries.find((item) => item.label === "Opus 5.5");
+    const { picker, onClose } = await openRenderedPicker();
+    const opus = picker.findByProps({ accessibilityRole: "menuitem", accessibilityLabel: "Opus 5.5" });
     await act(async () => {
-      opus?.onSelect();
+      opus.props.onPress();
       await Promise.resolve();
     });
     expect(onConfigureChat).toHaveBeenCalledWith({ modelId: "claude-opus-5-5", thinkingOptionId: "medium" });
+    expect(onClose).toHaveBeenCalledTimes(1);
   });
 
   it("updates draft overrides when no active agent exists yet", async () => {
@@ -241,13 +293,111 @@ describe("Composer runtime agent controls UI & shortcuts", () => {
 
     await pressShortcut("/", { metaKey: true });
     expect(state.menuOpen).toHaveBeenCalledTimes(1);
-    const neon = state.menuSpec?.entries.find((item) => item.label === "Gemini 4 Neon");
+    const { picker, onClose } = await openRenderedPicker();
+    const neon = picker.findByProps({ accessibilityRole: "menuitem", accessibilityLabel: "Gemini 4 Neon" });
     await act(async () => {
-      neon?.onSelect();
+      neon.props.onPress();
       await Promise.resolve();
     });
     expect(onDraftOverride).toHaveBeenCalledWith({ model: "gemini-4-neon", thinkingOptionId: "high" });
     expect(onConfigureChat).not.toHaveBeenCalled();
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("switches providers, filters globally by search, and applies profiles on drafts while locking other providers on live chats", async () => {
+    const opencode: ProviderCatalogEntry = {
+      provider: "opencode",
+      label: "OpenCode",
+      defaultModeId: "default",
+      modes: [{ id: "default", label: "Default" }],
+      models: [{ id: "deepseek-v4", label: "DeepSeek V4.1", thinkingOptions: [] }],
+    };
+    const profiles: PickerAgentProfile[] = [
+      { id: "p-antigravity", name: "Planner", provider: "antigravity", model: "claude-opus-5-5", modeId: "plan", thinkingOptionId: "medium" },
+      { id: "p-opencode", name: "Fast Coding", provider: "opencode", model: "deepseek-v4", modeId: "default" },
+    ];
+
+    const onDraftOverride = vi.fn();
+    const { pressShortcut } = await mountComposer({
+      agentId: null,
+      providers: [providerEntry, opencode],
+      profiles,
+      onDraftOverride,
+    });
+    await pressShortcut("/", { metaKey: true });
+    const { picker } = await openRenderedPicker();
+
+    // Global search finds models across providers.
+    const search = picker.findByProps({ accessibilityLabel: "Search models..." });
+    await act(async () => {
+      search.props.onChangeText("deepseek");
+      await Promise.resolve();
+    });
+    const deepseek = picker.findByProps({ accessibilityRole: "menuitem", accessibilityLabel: "DeepSeek V4.1" });
+    await act(async () => {
+      deepseek.props.onPress();
+      await Promise.resolve();
+    });
+    expect(onDraftOverride).toHaveBeenCalledWith({
+      provider: "opencode",
+      model: "deepseek-v4",
+      thinkingOptionId: null,
+      modeId: "default",
+    });
+
+    // Clear search and select a profile from Profiles tab.
+    await act(async () => {
+      search.props.onChangeText("");
+      await Promise.resolve();
+    });
+    const profilesTab = picker.findByProps({ accessibilityRole: "tab", accessibilityLabel: "Profiles" });
+    await act(async () => {
+      profilesTab.props.onPress();
+      await Promise.resolve();
+    });
+    const fastCoding = picker.findByProps({ accessibilityRole: "menuitem", accessibilityLabel: "Fast Coding" });
+    await act(async () => {
+      fastCoding.props.onPress();
+      await Promise.resolve();
+    });
+    expect(onDraftOverride).toHaveBeenLastCalledWith({
+      provider: "opencode",
+      model: "deepseek-v4",
+      thinkingOptionId: null,
+      modeId: "default",
+    });
+
+    // In live chats, other-provider profiles are disabled while same-provider profiles remain selectable.
+    await act(async () => {
+      pickerRoot!.unmount();
+      root!.unmount();
+    });
+    pickerRoot = undefined;
+    root = undefined;
+
+    const onConfigureChat = vi.fn(async () => {});
+    const live = await mountComposer({
+      agentId: "live-1",
+      providers: [providerEntry, opencode],
+      profiles,
+      onConfigureChat,
+    });
+    await live.pressShortcut("/", { metaKey: true });
+    const livePicker = (await openRenderedPicker()).picker;
+    await act(async () => {
+      livePicker.findByProps({ accessibilityRole: "tab", accessibilityLabel: "Profiles" }).props.onPress();
+      await Promise.resolve();
+    });
+    expect(livePicker.findByProps({ accessibilityRole: "menuitem", accessibilityLabel: "Fast Coding" }).props.disabled).toBe(true);
+    await act(async () => {
+      livePicker.findByProps({ accessibilityRole: "menuitem", accessibilityLabel: "Planner" }).props.onPress();
+      await Promise.resolve();
+    });
+    expect(onConfigureChat).toHaveBeenCalledWith({
+      modelId: "claude-opus-5-5",
+      thinkingOptionId: "medium",
+      modeId: "plan",
+    });
   });
 
   it("renders delegated cross-host active chats as read-only and ignores shortcuts", async () => {
@@ -268,5 +418,198 @@ describe("Composer runtime agent controls UI & shortcuts", () => {
     const modeBtn = root!.root.findByProps({ accessibilityLabel: "Mode: Auto" });
     expect(thinkingBtn.props.style.width).toBe(28);
     expect(modeBtn.props.style.width).toBe(28);
+  });
+
+  it("stages cross-provider profiles on idle and closed chats when providerSwitching is enabled and delivers via switchProvider", async () => {
+    const opencode: ProviderCatalogEntry = {
+      provider: "opencode",
+      label: "OpenCode",
+      defaultModeId: "default",
+      modes: [{ id: "default", label: "Default" }],
+      models: [{ id: "deepseek-v4", label: "DeepSeek V4.1", thinkingOptions: [{ id: "low", label: "Low" }] }],
+    };
+    const profiles: PickerAgentProfile[] = [
+      { id: "p-opencode", name: "Fast Coding", provider: "opencode", model: "deepseek-v4", modeId: "default", thinkingOptionId: "low" },
+    ];
+    const onStageSwitch = vi.fn();
+    const onSwitchProvider = vi.fn(async () => {});
+    const onConfigureChat = vi.fn(async () => {});
+
+    // A dormant local chat (status: "closed", archivedAt: null) keeps both same-provider models and cross-provider profiles editable.
+    const closed = await mountComposer({
+      agentId: "closed-1",
+      agentStatus: "closed",
+      providers: [providerEntry, opencode],
+      profiles,
+      supportsProviderSwitching: true,
+      onConfigureChat,
+      onStageSwitch,
+      onSwitchProvider,
+    });
+    await closed.pressShortcut("/", { metaKey: true });
+    const closedPicker = (await openRenderedPicker()).picker;
+    const opusOnClosed = closedPicker.findByProps({ accessibilityRole: "menuitem", accessibilityLabel: "Opus 5.5" });
+    expect(opusOnClosed.props.disabled).toBe(false);
+    await act(async () => {
+      opusOnClosed.props.onPress();
+      await Promise.resolve();
+    });
+    expect(onConfigureChat).toHaveBeenCalledWith({ modelId: "claude-opus-5-5", thinkingOptionId: "medium" });
+
+    await act(async () => {
+      closedPicker.findByProps({ accessibilityRole: "tab", accessibilityLabel: "Profiles" }).props.onPress();
+      await Promise.resolve();
+    });
+    const fastCoding = closedPicker.findByProps({ accessibilityRole: "menuitem", accessibilityLabel: "Fast Coding" });
+    expect(fastCoding.props.disabled).toBe(false);
+    await act(async () => {
+      fastCoding.props.onPress();
+      await Promise.resolve();
+    });
+    expect(onStageSwitch).toHaveBeenCalledWith({
+      provider: "opencode",
+      model: "deepseek-v4",
+      thinkingOptionId: "low",
+      modeId: "default",
+    });
+
+    // When a staged switch is active, composer shows the notice banner and submits via onSwitchProvider.
+    await act(async () => {
+      pickerRoot!.unmount();
+      root!.unmount();
+    });
+    pickerRoot = undefined;
+    root = undefined;
+
+    await mountComposer({
+      agentId: "idle-1",
+      agentStatus: "idle",
+      providers: [providerEntry, opencode],
+      profiles,
+      supportsProviderSwitching: true,
+      stagedSwitch: { provider: "opencode", model: "deepseek-v4", thinkingOptionId: "low", modeId: "default" },
+      onStageSwitch,
+      onSwitchProvider,
+    });
+    expect(root!.root.findByProps({ accessibilityLabel: "Model: DeepSeek V4.1" })).toBeDefined();
+    expect(root!.root.findByProps({ accessibilityLabel: "Cancel switch" })).toBeDefined();
+
+    const input = root!.root.findByType("TextInput" as never);
+    await act(async () => {
+      input.props.onChangeText("continue on opencode");
+      await Promise.resolve();
+    });
+    await act(async () => {
+      input.props.onKeyPress({ nativeEvent: { key: "Enter" }, preventDefault: vi.fn() });
+      await Promise.resolve();
+    });
+    expect(onSwitchProvider).toHaveBeenCalledWith(
+      expect.objectContaining({ text: "continue on opencode" }),
+      { provider: "opencode", model: "deepseek-v4", thinkingOptionId: "low", modeId: "default" },
+    );
+  });
+
+  it("navigates models with ArrowDown/ArrowUp/Enter and refreshes provider catalogs in-place", async () => {
+    const onConfigureChat = vi.fn(async () => {});
+    const updatedOpus: ProviderCatalogEntry = {
+      ...providerEntry,
+      models: [
+        ...(providerEntry.models ?? []),
+        { id: "gemini-4-ultra", label: "Gemini 4 Ultra", thinkingOptions: [] },
+      ],
+    };
+    const onRefreshProviders = vi.fn(async () => ({ providers: [updatedOpus] }));
+
+    const mounted = await mountComposer({
+      agentId: "live-nav",
+      providers: [providerEntry],
+      onRefreshProviders,
+      onConfigureChat,
+    });
+    await mounted.pressShortcut("/", { metaKey: true });
+    const { picker, onClose } = await openRenderedPicker();
+
+    const searchInput = picker.findByProps({ accessibilityLabel: "Search models..." });
+    await act(async () => {
+      searchInput.props.onKeyPress({ nativeEvent: { key: "ArrowDown" }, preventDefault: vi.fn() });
+      await Promise.resolve();
+    });
+    await act(async () => {
+      searchInput.props.onKeyPress({ nativeEvent: { key: "Enter" }, preventDefault: vi.fn() });
+      await Promise.resolve();
+    });
+    expect(onConfigureChat).toHaveBeenCalledWith({ modelId: "claude-opus-5-5", thinkingOptionId: "medium" });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    // Refresh updates the open picker list immediately without closing.
+    onConfigureChat.mockClear();
+    await act(async () => {
+      picker.findByProps({ accessibilityRole: "button", accessibilityLabel: "Refresh models" }).props.onPress();
+      await Promise.resolve();
+    });
+    expect(onRefreshProviders).toHaveBeenCalledTimes(1);
+    const ultra = picker.findByProps({ accessibilityRole: "menuitem", accessibilityLabel: "Gemini 4 Ultra" });
+    await act(async () => {
+      ultra.props.onPress();
+      await Promise.resolve();
+    });
+    expect(onConfigureChat).toHaveBeenCalledWith({ modelId: "gemini-4-ultra" });
+
+    // Refresh failures toast the error cleanly without throwing an unhandled rejection.
+    onRefreshProviders.mockRejectedValueOnce(new Error("daemon unreachable"));
+    await act(async () => {
+      picker.findByProps({ accessibilityRole: "button", accessibilityLabel: "Refresh models" }).props.onPress();
+      await Promise.resolve();
+    });
+    expect(state.toastError).toHaveBeenCalledWith("daemon unreachable");
+  });
+
+  it("consumes rapid Shift+Tab presses without losing focus and skips unattended modes while running", async () => {
+    let resolveFirst!: () => void;
+    const firstPending = new Promise<void>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const onConfigureChat = vi
+      .fn<(patch: ChatConfigPatch) => Promise<void>>()
+      .mockImplementationOnce(() => firstPending)
+      .mockResolvedValue(undefined);
+
+    const runningEntry: ProviderCatalogEntry = {
+      ...providerEntry,
+      modes: [
+        { id: "default", label: "Default" },
+        { id: "auto", label: "Auto", isUnattended: false },
+        { id: "plan", label: "Plan" },
+        { id: "full-access", label: "Full access", isUnattended: true, colorTier: "dangerous" },
+      ],
+    };
+
+    const { pressShortcut } = await mountComposer({
+      agentStatus: "running",
+      running: true,
+      providerEntry: runningEntry,
+      onConfigureChat,
+    });
+
+    // Starts at Auto: press 1 -> Plan, press 2 while RPC #1 is still pending -> skips full-access -> Default!
+    const pd1 = await pressShortcut("Tab", { shiftKey: true });
+    expect(pd1).toHaveBeenCalledTimes(1);
+    expect(root!.root.findByProps({ accessibilityLabel: "Mode: Plan" })).toBeTruthy();
+
+    const pd2 = await pressShortcut("Tab", { shiftKey: true });
+    expect(pd2).toHaveBeenCalledTimes(1);
+    expect(root!.root.findByProps({ accessibilityLabel: "Mode: Default" })).toBeTruthy();
+
+    expect(onConfigureChat).toHaveBeenCalledTimes(1);
+    expect(onConfigureChat).toHaveBeenNthCalledWith(1, { modeId: "plan" });
+
+    await act(async () => {
+      resolveFirst();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(onConfigureChat).toHaveBeenCalledTimes(2);
+    expect(onConfigureChat).toHaveBeenNthCalledWith(2, { modeId: "default" });
   });
 });
