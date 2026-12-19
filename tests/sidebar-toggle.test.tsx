@@ -118,7 +118,7 @@ describe("chat header", () => {
     const { root, navigation, press, header, choose } = await mount(false);
     const padding = () => root.root.find((node) => node.props.collapsable === false && node.props.style?.paddingBottom !== undefined).props.style.paddingBottom;
     expect(padding()).toBe(280);
-    await choose("Attach in Paseo…");
+    await choose("View in Paseo chat");
     expect(navigation.openAgent).not.toHaveBeenCalled();
     expect(root.root.findByProps({ testID: "bots-paseo-chat" }).props.agentId).toBe("existing");
     expect(padding()).toBe(0);
@@ -128,27 +128,30 @@ describe("chat header", () => {
     expect(root.root.findByProps({ testID: "bots-sidebar-column" }).props.style.display).toBe("none");
     await press("Show bots sidebar");
     expect((await header()).slice(0, 4)).toMatchObject([
-      { label: "Back to Bots chat" },
-      { label: "Use Paseo chat on this device", selected: false },
+      { label: "Back to Bots chat", icon: "ArrowLeft" },
+      { label: "Use Paseo chat on this device", icon: "SlidersHorizontal", selected: false },
+      { label: "Open in Paseo tab", icon: "ExternalLink" },
       { kind: "separator" },
-      { label: "Open in standalone Paseo", icon: "ExternalLink" },
     ]);
     await choose("Back to Bots chat");
     expect(padding()).toBe(280);
     await choose("Use Paseo chat on this device");
-    expect((await header())[0]).toMatchObject({ label: "Use Paseo chat on this device", selected: true });
+    expect((await header())[0]).toMatchObject({ label: "Use Paseo chat on this device", icon: "SlidersHorizontal", selected: true });
     await choose("Use Paseo chat on this device");
     expect(root.root.findByType("Composer" as never).props.agentId).toBe("existing");
-    await choose("Open in standalone Paseo");
+    await choose("Open in Paseo tab");
     expect(navigation.openAgent).toHaveBeenCalledWith({ agentId: "existing", serverId: host.key });
     act(() => root.unmount());
   });
 
-  it("opens a draft's workspace separately and embeds the newly created chat on its compact route", async () => {
-    const { root, props, navigation, openScreen, choose } = await mount(true);
-    await choose("Open in standalone Paseo");
+  it("opens a draft's workspace separately and embeds the newly created chat via composer attach on its compact route", async () => {
+    const { root, props, navigation, openScreen, header, choose } = await mount(true);
+    const labels = (await header()).flatMap((item) => (item.kind === "separator" ? [] : [item.label]));
+    expect(labels).not.toContain("View in Paseo chat");
+    expect(labels).not.toContain("Attach in Paseo chat…");
+    await choose("Open in Paseo tab");
     expect(navigation.openWorkspace).toHaveBeenCalledWith({ workspaceId: "workspace", serverId: host.key });
-    await choose("Attach in Paseo…");
+    await act(async () => { await root.root.findByType("Composer" as never).props.onAttachNative(); });
     const { params } = openScreen.mock.calls.at(-1)![0];
     await act(async () => {
       root.update(<BotsSurface key="created" {...props} screen="bot-chat" params={params!} openScreen={openScreen} />);

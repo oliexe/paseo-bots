@@ -545,8 +545,8 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
     menu.open({
       anchor,
       align: source === "kebab" ? "end" : "start",
-      width: chatHeader ? 300 : 220,
-      title: chatHeader ? t("menus.chatActions") : t("menus.botActions"),
+      width: chatHeader ? 280 : 220,
+      title: t("menus.botActions"),
       entries: botMenuEntries({
         bot,
         chatHeader,
@@ -804,16 +804,16 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
     });
   };
 
-  const openHeaderMenu = async (anchor: LayoutRectangle | null, onAttach?: () => void) => {
+  const openHeaderMenu = async (anchor: LayoutRectangle | null) => {
     if (!selectedBot) return;
     if (!anchor) {
       const rect = await measureAnchor(paneRef);
       anchor = rect ? { x: rect.x + rect.width - 44, y: rect.y, width: 36, height: 36 } : { x: 0, y: 0, width: 0, height: 0 };
     }
     openBotMenu(selectedBot, anchor, "kebab", {
-      onAttach: useNative ? undefined : onAttach,
-      onReturn: useNative && !nativeChat ? () => setTemporaryNativeChat(null) : undefined,
-      nativeChatToggle: canEmbed ? nativeChatToggle : undefined,
+      onViewInPaseo: canEmbed && chatKey && !useNative ? () => setTemporaryNativeChat(chatKey) : undefined,
+      onBackToBots: useNative && !nativeChat ? () => setTemporaryNativeChat(null) : undefined,
+      nativeChatToggle: canEmbed ? { ...nativeChatToggle, icon: "SlidersHorizontal" } : undefined,
     });
   };
 
@@ -1207,7 +1207,7 @@ interface SelectedChatProps {
   keyboardOpen: boolean;
   typeVersion: number;
   onBack?(): void;
-  onBotMenu(anchor: LayoutRectangle | null, onAttach?: () => void): void;
+  onBotMenu(anchor: LayoutRectangle | null): void;
   onTogglePanel(): void;
   onStarted(chatId: string): void;
   onArchiveChat(host: BotHost, chatId: string, kind: ClientSlashCommandKind): void;
@@ -1375,7 +1375,7 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
       keyboardOpen={keyboardOpen}
       typeVersion={typeVersion}
       onBack={onBack}
-      onBotMenu={(anchor) => onBotMenu(anchor, attachNative)}
+      onBotMenu={onBotMenu}
       onTogglePanel={onTogglePanel}
       onStart={start}
       onAttachNative={attachNative}

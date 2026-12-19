@@ -353,7 +353,7 @@ it.each([
   state.agentChat = supported ? () => null : undefined;
   await mountComposer({ platform, agentId, onAttachNative, onOpenInPaseo });
   await act(async () => root!.root.findByProps({ accessibilityLabel: "Add attachment" }).props.onPress());
-  const entry = state.menu.mock.calls.at(-1)![0].entries.find((item: { label: string }) => item.label === "Attach in Paseo…");
+  const entry = state.menu.mock.calls.at(-1)![0].entries.find((item: { label: string }) => item.label === "Attach in Paseo chat…");
   expect(entry.icon).toBe(supported ? "Paperclip" : "ExternalLink");
   entry.onSelect();
   expect(onAttachNative).toHaveBeenCalledTimes(supported ? 1 : 0);
@@ -373,5 +373,5 @@ it("offers only Paste text in a mobile draft without an attachment callback", as
 
 it.each([null, "chat"])("keeps Paseo attachment navigation out of web chats (%s)", async (agentId) => {
   const entries = await attachmentMenu("web", agentId, vi.fn());
-  expect(entries.map((item) => item.label)).not.toContain("Attach in Paseo…");
+  expect(entries.map((item) => item.label)).not.toContain("Attach in Paseo chat…");
 });
