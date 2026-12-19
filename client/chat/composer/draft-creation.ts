@@ -1,4 +1,8 @@
 import { chatText } from "../../i18n/chat";
+import { getPluginClient } from "../../plugin-client";
+import { mutateDraft } from "./draft-mutations";
+import type { ComposerDraftStore } from "./draft-store";
+import { composerDraftKey } from "./logic";
 
 interface DraftActivity {
   creating: boolean;
@@ -55,6 +59,62 @@ export function beginDraftCreation(store: object, key: string): () => void {
     state.creating = false;
     emit(state);
   };
+}
+
+/** A newly created agent can take a moment to appear in Paseo's composer registry. */
+async function agentComposer(agentId: string) {
+  const client = getPluginClient();
+  if (!client?.composers) return;
+  const composer = client.composers({ agentId })[0];
+  if (composer) return composer;
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  return client.composers({ agentId })[0];
+}
+
+/** Create an idle chat before handing a draft to Paseo's attachment controls. */
+export async function startChatForAttachment({ store, hostKey, botId, forkId, createChat, onStarted, openNativeChat, openAgent }: {
+  store: Pick<ComposerDraftStore, "load" | "get" | "set">;
+  hostKey: string;
+  botId: string;
+  forkId?: string;
+  createChat(message: string): Promise<string>;
+  onStarted(id: string): void;
+  openNativeChat?(id: string): void;
+  openAgent?(id: string): void;
+}): Promise<void> {
+  const key = composerDraftKey(hostKey, botId, null, forkId);
+  if (isDraftCreationPending(store, key)) return;
+  const release = beginDraftCreation(store, key);
+  try {
+    await store.load();
+    const id = await createChat(store.get(key)?.text.trim() ?? "");
+    const composer = store.get(key)?.text ? await agentComposer(id).catch(() => undefined) : undefined;
+    // Read the live draft again so edits made during creation follow the new chat.
+    await mutateDraft(store, key, (draft) => {
+      let transferred = false;
+      if (draft.text && composer) {
+        try {
+          composer.setPrompt(draft.text);
+          transferred = true;
+        } catch { /* Keep the draft in Bots if Paseo cannot accept it. */ }
+      }
+      if (draft.attachments.length || (draft.text && !transferred)) {
+        store.set(composerDraftKey(hostKey, botId, id), {
+          text: transferred ? "" : draft.text,
+          attachments: draft.attachments,
+        });
+      }
+      return { text: "", attachments: [] };
+    });
+    if (openNativeChat) {
+      openNativeChat(id);
+    } else {
+      onStarted(id);
+      openAgent?.(id);
+    }
+  } finally {
+    release();
+  }
 }
 
 /** Accepted files finish normally; another mount cannot send ahead of them. */

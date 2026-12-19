@@ -144,6 +144,8 @@ export const surfaceStrings = defineStrings({
       chat: {
         newChat: "New chat",
         backToBots: "Back to bots",
+        temporaryNativeHint: "Paseo chat for attachments",
+        backToBotsChat: "Back to Bots chat",
         botActions: "Bot actions",
         find: "Find in chat",
         saved: "Saved messages",
@@ -409,6 +411,8 @@ export const surfaceStrings = defineStrings({
       chat: {
         newChat: "新建聊天",
         backToBots: "返回机器人",
+        temporaryNativeHint: "用于添加附件的 Paseo 聊天",
+        backToBotsChat: "返回 Bots 聊天",
         botActions: "机器人操作",
         find: "在聊天中查找",
         saved: "已保存的消息",
@@ -673,6 +677,8 @@ export const surfaceStrings = defineStrings({
       chat: {
         newChat: "새 채팅",
         backToBots: "봇 목록으로 돌아가기",
+        temporaryNativeHint: "첨부용 Paseo 채팅",
+        backToBotsChat: "Bots 채팅으로 돌아가기",
         botActions: "봇 작업 메뉴",
         find: "채팅에서 찾기",
         saved: "저장한 메시지",
