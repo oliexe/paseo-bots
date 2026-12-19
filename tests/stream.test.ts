@@ -423,9 +423,9 @@ describe("chat keyboard dismissal", () => {
     expect(chatKeyboardDismissMode("web")).toBe("none");
   });
 
-  it("preserves native keyboard gestures", () => {
+  it("keeps the keyboard open on Android drags and preserves interactive dismissal on iOS", () => {
     expect(chatKeyboardDismissMode("ios")).toBe("interactive");
-    expect(chatKeyboardDismissMode("android")).toBe("on-drag");
+    expect(chatKeyboardDismissMode("android")).toBe("none");
   });
 });
 

@@ -150,6 +150,7 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
         </View>
       ) : (
         <ChatStream key={chatId} colors={colors} theme={theme} chat={chat} api={host.api} agentId={chatId} compact={layout.compact} platform={layout.platform} typeVersion={typeVersion} playAudio={playAudio} onOpenChat={onOpenChat} onOpenBotChat={onOpenBotChat} onOpenInPaseo={onOpenInPaseo} voice={bot.voice} findOpen={findOpen} onCloseFind={() => setFindOpen(false)} onUseDraft={(text) => void useDraft(text)}
+          keyboardOpen={keyboardOpen}
           onFork={onFork}
           onQuote={(row) => { try { void useDraft(quoteMessage(row.text, row.kind)); } catch (error) { toast.error(errorText(error)); } }}
           bookmarkedRows={saved.savedRows}

@@ -93,6 +93,12 @@ export const MIN_INPUT_HEIGHT_WEB = 46;
 export const MIN_INPUT_HEIGHT_NATIVE = 30;
 const DEFAULT_MAX_INPUT_HEIGHT = 160;
 
+/** A wide foldable still loses vertical space to its software keyboard. */
+export function resolveComposerPadding(layout: { compact: boolean; platform: string }, keyboardOpen: boolean) {
+  const mobileKeyboard = layout.platform !== "web" && keyboardOpen;
+  return { vertical: layout.compact || mobileKeyboard ? 8 : 16, bottom: mobileKeyboard ? 8 : 16 };
+}
+
 /** input.tsx resolveMaxInputHeight: at least 160, otherwise half the window. */
 export function resolveMaxInputHeight(windowHeight: number): number {
   if (!Number.isFinite(windowHeight) || windowHeight <= 0) return DEFAULT_MAX_INPUT_HEIGHT;

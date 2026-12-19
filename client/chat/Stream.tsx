@@ -8,8 +8,10 @@ import {
   Platform,
   Pressable,
   Text,
+  TextInput,
   View,
   type FlatList as NativeFlatList,
+  type HostInstance,
   type LayoutChangeEvent,
   type ListRenderItemInfo,
   type NativeScrollEvent,
@@ -70,6 +72,7 @@ export interface ChatStreamProps {
   agentId: string | null;
   compact: boolean;
   platform: "ios" | "android" | "web";
+  keyboardOpen: boolean;
   /** Plays a genui card's audio; null when the client hasn't captured one. */
   playAudio?: ((dataUrl: string) => Promise<void>) | null;
   /** Bumps when Paseo's font sizes change, so rows re-render. */
@@ -101,7 +104,7 @@ function isTurnRunning(chat: ChatState): boolean {
   return chat.agent?.status === "running" || chat.agent?.status === "initializing";
 }
 
-export function ChatStream({ colors, theme, chat, api, agentId, compact, platform, typeVersion, playAudio, onOpenChat, onOpenBotChat, onOpenInPaseo, botId, voice, findOpen = false, onCloseFind, onUseDraft, onQuote, onFork, onBookmark, bookmarkedRows, revealBookmark, onRevealComplete, stepsLevel = DEFAULT_AGENT_STEPS_LEVEL }: ChatStreamProps) {
+export function ChatStream({ colors, theme, chat, api, agentId, compact, platform, keyboardOpen, typeVersion, playAudio, onOpenChat, onOpenBotChat, onOpenInPaseo, botId, voice, findOpen = false, onCloseFind, onUseDraft, onQuote, onFork, onBookmark, bookmarkedRows, revealBookmark, onRevealComplete, stepsLevel = DEFAULT_AGENT_STEPS_LEVEL }: ChatStreamProps) {
   const t = useStrings(chatStrings);
   const toast = useToast();
   const sendBehavior = useSendBehavior();
@@ -140,6 +143,9 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
   if (chat.loading) hadLoadingSpinner.current = true;
   const hasData = data.length > 0;
   const metrics = useRef({ offset: 0, content: 0, viewport: 0 });
+  // A native scroll event can report the new viewport before onLayout.
+  const lastLayoutHeight = useRef(0);
+  const focusedInput = useRef<HostInstance | null>(null);
   /** Set while an older page loads on web, so content added above doesn't move the reader. */
   const olderAnchor = useRef(false);
   const lastKey = useRef<string | null>(null);
@@ -201,8 +207,35 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
     if (nearBottomRef.current && height !== previous) scrollWebListToEnd(list.current);
   };
 
+  // Only focus events from inside the list bubble here, never the composer.
+  const revealInput = (input: HostInstance) => {
+    const viewport = list.current?.getNativeScrollRef();
+    if (!viewport || !("measureInWindow" in viewport)) return;
+    viewport.measureInWindow((_x, top, _width, height) => {
+      input.measureInWindow((_inputX, y, _inputWidth, inputHeight) => {
+        if (focusedInput.current !== input) return;
+        // Window coordinates include both inversion transforms. Increasing
+        // the inverted list's offset moves the input DOWN on screen.
+        const delta = y < top ? top - y : Math.min(0, top + height - y - inputHeight);
+        if (delta) list.current?.scrollToOffset({ offset: Math.max(0, metrics.current.offset + delta), animated: false });
+      });
+    });
+  };
+
+  const onInputFocus = () => {
+    focusedInput.current = TextInput.State.currentlyFocusedInput();
+    if (keyboardOpen && focusedInput.current) revealInput(focusedInput.current);
+  };
+
   const onLayout = (event: LayoutChangeEvent) => {
-    metrics.current.viewport = event.nativeEvent.layout.height;
+    const { height } = event.nativeEvent.layout;
+    const shrank = height < lastLayoutHeight.current;
+    lastLayoutHeight.current = height;
+    metrics.current.viewport = height;
+    if (platform === "android" && keyboardOpen && shrank) {
+      if (focusedInput.current) revealInput(focusedInput.current);
+      else if (nearBottomRef.current) scrollToBottom(false);
+    }
     if (!inverted && nearBottomRef.current) scrollWebListToEnd(list.current);
   };
 
@@ -470,7 +503,9 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
           scrollRetry.current.attempts += 1;
           scrollRetry.current.timer = setTimeout(() => list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.3 }), 100);
         }}
-        keyboardShouldPersistTaps="handled"
+        onFocus={platform === "android" ? onInputFocus : undefined}
+        onBlur={platform === "android" ? () => { focusedInput.current = null; } : undefined}
+        keyboardShouldPersistTaps={platform === "android" ? "always" : "handled"}
         keyboardDismissMode={chatKeyboardDismissMode(platform)}
         showsVerticalScrollIndicator
       />

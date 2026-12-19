@@ -5,14 +5,31 @@ import { Dimensions, Keyboard, LayoutAnimation, Platform, TurboModuleRegistry, N
 const IOS_KEYBOARD_MIN_HEIGHT = 120;
 
 /** Keyboard height from an iOS frame event: 0 when the frame is off screen (hidden or undocked below the fold) or only the accessory bar. */
-function iosKeyboardHeight(event: Pick<KeyboardEvent, "endCoordinates">, screenHeight: number): number {
+export function iosKeyboardHeight(event: Pick<KeyboardEvent, "endCoordinates">, screenHeight: number): number {
   const { height, screenY } = event.endCoordinates;
   if (!(height > 0) || (Number.isFinite(screenY) && screenY >= screenHeight)) return 0;
   return height < IOS_KEYBOARD_MIN_HEIGHT ? 0 : height;
 }
 
+type AndroidFrame = { height: number; screenY?: number };
+
+/** The part of the docked keyboard that still overlaps the app window. */
+export function androidKeyboardHeight({ height, screenY }: AndroidFrame, screenHeight: number, windowHeight: number, bottomInset: number): number {
+  if (!(height > 0)) return 0;
+  // RN Android subtracts the navigation bar from IME height. The frame top
+  // tells us whether it is already included, even without safe-area metrics.
+  const covered = screenY !== undefined && screenY > 0 ? screenHeight - screenY : height + bottomInset;
+  const windowGap = Math.max(0, screenHeight - windowHeight);
+  // A resized window may already avoid the IME. A smaller gap can include
+  // the status bar too, so only count the bottom bar against the overlap.
+  const bottomBar = Math.max(bottomInset, covered - height);
+  const excluded = windowGap >= height ? windowGap : Math.min(windowGap, bottomBar);
+  return Math.max(0, covered - excluded);
+}
+
 /**
- * Height of the software keyboard, for lifting the composer above it.
+ * Whether the keyboard is open and how far to lift the composer. These
+ * differ when Android has already resized the window around the keyboard.
  *
  * Plugin surfaces get no keyboard handling from the host, and Paseo's app runs
  * edge-to-edge under react-native-keyboard-controller, so the window doesn't
@@ -21,34 +38,55 @@ function iosKeyboardHeight(event: Pick<KeyboardEvent, "endCoordinates">, screenH
  * treats heights under 120 as no keyboard, and animates with the keyboard's own
  * curve; Android only reports after the fact, so the jump is eased instead.
  */
-export function useKeyboardHeight(): number {
-  const [height, setHeight] = useState(0);
+export function useKeyboardHeight() {
+  const [keyboard, setKeyboard] = useState({ height: 0, open: false });
   useEffect(() => {
     if (Platform.OS === "web") return;
     const ios = Platform.OS === "ios";
-    let current = 0;
-    const apply = (next: number, duration: number | undefined) => {
-      if (next === current) return;
-      current = next;
+    let current = keyboard;
+    const apply = (height: number, duration?: number, open = height > 0) => {
+      if (height === current.height && open === current.open) return;
+      current = { height, open };
       if (ios) {
         LayoutAnimation.configureNext(LayoutAnimation.create(duration || 250, LayoutAnimation.Types.keyboard, LayoutAnimation.Properties.opacity));
       } else {
         LayoutAnimation.configureNext(LayoutAnimation.create(duration || 200, LayoutAnimation.Types.easeInEaseOut, LayoutAnimation.Properties.opacity));
       }
-      setHeight(next);
+      setKeyboard(current);
     };
-    const subscriptions = ios
-      ? [
-          Keyboard.addListener("keyboardWillChangeFrame", (event) => apply(iosKeyboardHeight(event, Dimensions.get("screen").height), event.duration)),
-          Keyboard.addListener("keyboardWillHide", (event) => apply(0, event.duration)),
-        ]
-      : [
-          Keyboard.addListener("keyboardDidShow", (event) => apply(Math.max(0, event.endCoordinates.height), undefined)),
-          Keyboard.addListener("keyboardDidHide", () => apply(0, undefined)),
-        ];
+    if (ios) {
+      const frame = Keyboard.addListener("keyboardWillChangeFrame", (event) => apply(iosKeyboardHeight(event, Dimensions.get("screen").height), event.duration));
+      const hide = Keyboard.addListener("keyboardWillHide", (event) => apply(0, event.duration));
+      return () => { frame.remove(); hide.remove(); };
+    }
+
+    // Android guarantees show/hide only. Keep the latest reported frame for
+    // window changes, including a keyboard already open when the chat mounts.
+    let frame = Keyboard.metrics();
+    let frameScreenHeight = Dimensions.get("screen").height;
+    const update = () => {
+      if (!frame) return;
+      const screenHeight = Dimensions.get("screen").height;
+      // A fold can move the bottom edge without a new keyboard event.
+      const coordinates = screenHeight === frameScreenHeight ? frame : { height: frame.height };
+      const height = androidKeyboardHeight(coordinates, screenHeight, Dimensions.get("window").height, homeIndicatorInset());
+      apply(height, undefined, frame.height > 0);
+    };
+    const onFrame = ({ endCoordinates }: KeyboardEvent) => {
+      frame = endCoordinates;
+      frameScreenHeight = Dimensions.get("screen").height;
+      update();
+    };
+    update();
+    const subscriptions = [
+      Keyboard.addListener("keyboardDidShow", onFrame),
+      Keyboard.addListener("keyboardDidChangeFrame", onFrame),
+      Keyboard.addListener("keyboardDidHide", () => { frame = undefined; apply(0); }),
+      Dimensions.addEventListener("change", update),
+    ];
     return () => subscriptions.forEach((subscription) => subscription.remove());
   }, []);
-  return height;
+  return keyboard;
 }
 
 // ---------------------------------------------------------------- safe area

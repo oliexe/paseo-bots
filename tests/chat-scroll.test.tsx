@@ -64,7 +64,7 @@ const entries = [
 
 async function mount(overrides: Partial<ChatStreamProps> = {}) {
   const chat: ChatState = { entries, agent: null, loading: false, error: null, hasOlder: true, loadingOlder: false, retrying: false, loadOlder: vi.fn(), retry: vi.fn() };
-  const props: ChatStreamProps = { colors: {} as ChatStreamProps["colors"], theme: { colors: {} } as ChatStreamProps["theme"], chat, api: null, agentId: "chat", compact: false, platform: "web", typeVersion: 0, ...overrides };
+  const props: ChatStreamProps = { colors: {} as ChatStreamProps["colors"], theme: { colors: {} } as ChatStreamProps["theme"], chat, api: null, agentId: "chat", compact: false, platform: "web", keyboardOpen: false, typeVersion: 0, ...overrides };
   await act(async () => { root = create(<ChatStream {...props} />); });
   return {
     props,
@@ -77,6 +77,21 @@ async function mount(overrides: Partial<ChatStreamProps> = {}) {
 const scrolled = (offset = 0, height = 2000, viewport = 500) => ({ nativeEvent: { contentOffset: { y: offset }, contentSize: { height }, layoutMeasurement: { height: viewport } } });
 
 describe("opening chat scroll position", () => {
+  it.each([
+    { offset: 20, follow: true },
+    { offset: 400, follow: false },
+  ])("only follows the bottom when the Android keyboard shrinks the list near the end (offset $offset)", async ({ offset, follow }) => {
+    const view = await mount({ platform: "android" });
+    await act(async () => {
+      view.list().onLayout({ nativeEvent: { layout: { height: 500 } } });
+      view.list().onScroll(scrolled(offset));
+    });
+    await view.update({ keyboardOpen: true });
+    await act(async () => { view.list().onLayout({ nativeEvent: { layout: { height: 240 } } }); });
+    if (follow) expect(mocked.list.scrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: false });
+    else expect(mocked.list.scrollToOffset).not.toHaveBeenCalled();
+  });
+
   it("keeps following late measurements after an initial estimated scroll lands above the end", async () => {
     const view = await mount();
     await act(async () => { view.list().onLayout({ nativeEvent: { layout: { height: 500 } } }); view.list().onScroll(scrolled(1100)); });
