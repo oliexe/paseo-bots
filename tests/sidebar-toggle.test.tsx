@@ -85,8 +85,9 @@ const colors = {
 } as never;
 
 describe("chat header", () => {
+  let revision = 0;
   const mount = async (compact: boolean) => {
-    device.update({ status: "ready", revision: "1", values: { items: {} }, save: async () => true, reload: async () => {} });
+    device.update({ status: "ready", revision: String(++revision), values: { items: {} }, save: async () => true, reload: async () => {} });
     const navigation = { openAgent: vi.fn(), openWorkspace: vi.fn() };
     const openScreen = vi.fn<(input: PluginOpenScreenInput) => void>();
     const props = {
@@ -114,50 +115,68 @@ describe("chat header", () => {
     return { root, props, navigation, openScreen, press, header, choose };
   };
 
-  it("keeps the sidebar toggle and shifts only the side columns during an embedded chat", async () => {
+  it("keeps bot actions clean, embeds temporary attach chat with a 1-tap return bar, and shifts only side columns", async () => {
     const { root, navigation, press, header, choose } = await mount(false);
     const padding = () => root.root.find((node) => node.props.collapsable === false && node.props.style?.paddingBottom !== undefined).props.style.paddingBottom;
     expect(padding()).toBe(280);
-    await choose("View in Paseo chat");
+    // Header menu stays pure Bot actions with no extra Paseo chat toggles.
+    expect((await header()).slice(0, 2)).toMatchObject([
+      { label: "Open bot settings", icon: "Settings" },
+      { label: "Open in Paseo", icon: "ExternalLink" },
+    ]);
+    await choose("Open in Paseo");
+    expect(navigation.openWorkspace).toHaveBeenCalledWith({ workspaceId: "workspace", serverId: host.key });
+
+    // Mobile "+" attach embeds AgentChat inside Bots without navigating away.
+    await act(async () => { root.root.findByType("Composer" as never).props.onAttachNative(); });
     expect(navigation.openAgent).not.toHaveBeenCalled();
     expect(root.root.findByProps({ testID: "bots-paseo-chat" }).props.agentId).toBe("existing");
+    expect(root.root.findByProps({ testID: "bots-temporary-native-bar" })).toBeTruthy();
     expect(padding()).toBe(0);
     expect(root.root.findByProps({ testID: "bots-sidebar-column" }).props.style.paddingBottom).toBe(280);
     expect(root.root.findByType("BotPanel" as never).parent!.props.style.paddingBottom).toBe(280);
     await press("Hide bots sidebar");
     expect(root.root.findByProps({ testID: "bots-sidebar-column" }).props.style.display).toBe("none");
     await press("Show bots sidebar");
-    expect((await header()).slice(0, 4)).toMatchObject([
-      { label: "Back to Bots chat" },
-      { label: "Use Paseo chat on this device", selected: false },
-      { kind: "separator" },
-      { label: "Open in Paseo tab", icon: "ExternalLink" },
-    ]);
-    await choose("Back to Bots chat");
+
+    // 1-tap return bar restores the custom Bots chat and root keyboard padding.
+    await press("Back to Bots chat");
     expect(padding()).toBe(280);
-    await choose("Use Paseo chat on this device");
-    expect((await header())[0]).toMatchObject({ label: "Use Paseo chat on this device", selected: true });
-    await choose("Use Paseo chat on this device");
     expect(root.root.findByType("Composer" as never).props.agentId).toBe("existing");
-    await choose("Open in Paseo tab");
-    expect(navigation.openAgent).toHaveBeenCalledWith({ agentId: "existing", serverId: host.key });
+    expect(root.root.findAllByProps({ testID: "bots-temporary-native-bar" })).toHaveLength(0);
+
+    // Device-wide native chat (from Bot list options) omits the temporary attachment return bar.
+    const toggleDisplayNativeChat = async () => {
+      await act(async () => { root.root.findByType("BotSidebar" as never).props.onDisplayMenu({ x: 0, y: 0, width: 32, height: 32 }); });
+      const entry = menu.mock.calls.at(-1)![0].entries.find((item) => item.kind !== "separator" && item.label === "Use Paseo chat on this device");
+      if (!entry || entry.kind === "separator") throw new Error("Missing display nativeChat toggle");
+      await act(async () => { await entry.onSelect(); });
+    };
+    await toggleDisplayNativeChat();
+    expect(root.root.findByProps({ testID: "bots-paseo-chat" }).props.agentId).toBe("existing");
+    expect(root.root.findAllByProps({ testID: "bots-temporary-native-bar" })).toHaveLength(0);
+    expect(padding()).toBe(0);
+    await toggleDisplayNativeChat();
+    expect(root.root.findByType("Composer" as never).props.agentId).toBe("existing");
     act(() => root.unmount());
   });
 
-  it("opens a draft's workspace separately and embeds the newly created chat via composer attach on its compact route", async () => {
-    const { root, props, navigation, openScreen, header, choose } = await mount(true);
+  it("embeds a newly created draft chat via composer attach with a 1-tap return bar on its compact route", async () => {
+    const { root, props, navigation, openScreen, header, press } = await mount(true);
     const labels = (await header()).flatMap((item) => (item.kind === "separator" ? [] : [item.label]));
+    expect(labels[0]).toBe("Open bot settings");
     expect(labels).not.toContain("View in Paseo chat");
-    expect(labels).not.toContain("Attach in Paseo chat…");
-    await choose("Open in Paseo tab");
-    expect(navigation.openWorkspace).toHaveBeenCalledWith({ workspaceId: "workspace", serverId: host.key });
+    expect(labels).not.toContain("Use Paseo chat on this device");
     await act(async () => { await root.root.findByType("Composer" as never).props.onAttachNative(); });
     const { params } = openScreen.mock.calls.at(-1)![0];
     await act(async () => {
       root.update(<BotsSurface key="created" {...props} screen="bot-chat" params={params!} openScreen={openScreen} />);
     });
     expect(root.root.findByProps({ testID: "bots-paseo-chat" }).props.agentId).toBe("created");
+    expect(root.root.findByProps({ testID: "bots-temporary-native-bar" })).toBeTruthy();
     expect(navigation.openAgent).not.toHaveBeenCalled();
+    await press("Back to Bots chat");
+    expect(root.root.findByType("Composer" as never).props.agentId).toBe("created");
     act(() => root.unmount());
   });
 });

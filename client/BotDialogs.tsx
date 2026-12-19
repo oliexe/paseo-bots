@@ -442,12 +442,7 @@ function DialogButton({ colors, label, primary, disabled, onPress }: { colors: C
 
 export interface BotMenuActions {
   bot: Bot;
-  /** Chat header view controls shown above the bot actions. */
-  chatHeader?: {
-    onViewInPaseo?(): void;
-    onBackToBots?(): void;
-    nativeChatToggle?: MenuEntry;
-  };
+  /** Set when the host exposes navigation and the bot's workspace is known. */
   onOpenInPaseo?: () => void;
   onOpenSettings(): void;
   onTogglePin(): void;
@@ -467,22 +462,9 @@ export interface BotMenuActions {
 
 /** The bot menu, after Paseo's project menu (sidebar-workspace-list.tsx ProjectMenuItems). */
 export function botMenuEntries(actions: BotMenuActions): MenuEntry[] {
-  const { bot, chatHeader } = actions;
-  const entries: MenuEntry[] = [];
-  if (chatHeader?.onViewInPaseo) entries.push({ label: tr(surfaceStrings, "menus.viewInPaseoChat"), onSelect: chatHeader.onViewInPaseo });
-  if (chatHeader?.onBackToBots) entries.push({ label: tr(surfaceStrings, "menus.backToBotsChat"), onSelect: chatHeader.onBackToBots });
-  if (chatHeader?.nativeChatToggle) entries.push(chatHeader.nativeChatToggle);
-  if (entries.length > 0) entries.push({ kind: "separator" });
-  const settings = { label: tr(surfaceStrings, "menus.openBotSettings"), icon: "Settings", onSelect: actions.onOpenSettings };
-  if (!chatHeader) entries.push(settings);
-  if (actions.onOpenInPaseo) {
-    entries.push({
-      label: tr(surfaceStrings, chatHeader ? "menus.openInPaseoTab" : "menus.openInPaseo"),
-      icon: "ExternalLink",
-      onSelect: actions.onOpenInPaseo,
-    });
-  }
-  if (chatHeader) entries.push(settings);
+  const { bot } = actions;
+  const entries: MenuEntry[] = [{ label: tr(surfaceStrings, "menus.openBotSettings"), icon: "Settings", onSelect: actions.onOpenSettings }];
+  if (actions.onOpenInPaseo) entries.push({ label: tr(surfaceStrings, "menus.openInPaseo"), icon: "ExternalLink", onSelect: actions.onOpenInPaseo });
   entries.push({ label: bot.pinned ? tr(surfaceStrings, "menus.unpin") : tr(surfaceStrings, "menus.pinToTop"), icon: bot.pinned ? "PinOff" : "Pin", onSelect: actions.onTogglePin });
   entries.push({ label: actions.inSidebar ? tr(surfaceStrings, "menus.removeFromSidebar") : tr(surfaceStrings, "menus.showInSidebar"), icon: actions.inSidebar ? "PanelLeftClose" : "PanelLeft", onSelect: actions.onToggleSidebar });
   if (actions.onMoveUp || actions.onMoveDown) {

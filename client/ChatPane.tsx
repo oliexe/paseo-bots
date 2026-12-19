@@ -67,6 +67,8 @@ export interface ChatPaneProps {
   forkId?: string;
   onFork?(row: import("./chat/stream/fork").ForkRow): void;
   nativeChat?: boolean;
+  /** Exits the temporary embedded Paseo view opened for mobile attachments. */
+  onExitTemporaryNative?(): void;
   onClientCommand?(kind: ClientSlashCommandKind): void | Promise<void>;
   /** Shows another chat of this bot (a routine run's own chat). */
   onOpenChat(chatId: string): void;
@@ -91,7 +93,7 @@ export interface OutgoingMessage {
   attachments: ReturnType<typeof toWire>["attachments"];
 }
 
-export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, sidebarOpen, onToggleSidebar, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, onAttachNative, providerEntry, draftOverride, onDraftOverride, onConfigureChat, forkId, onFork, nativeChat, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat, onOpenAgentInPaseo }: ChatPaneProps) {
+export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, sidebarOpen, onToggleSidebar, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, onAttachNative, providerEntry, draftOverride, onDraftOverride, onConfigureChat, forkId, onFork, nativeChat, onExitTemporaryNative, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat, onOpenAgentInPaseo }: ChatPaneProps) {
   const t = useStrings(surfaceStrings);
   const subagents = useChatSubagents(host, chatId);
   const running = chat.agent?.status === "running" || chat.agent?.status === "initializing";
@@ -140,7 +142,51 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
         onFind={canFind ? () => setFindOpen((open) => !open) : undefined}
         onBookmarks={useNative ? undefined : () => setBookmarksOpen(true)}
       />
-      {useNative ? <AgentChat testID={NATIVE_CHAT_TEST_ID} key={chatId} agentId={chatId} hostId={host.key} /> : (
+      {useNative ? (
+        <>
+          {onExitTemporaryNative ? (
+            <View
+              testID="bots-temporary-native-bar"
+              style={{
+                flexDirection: "row",
+                alignItems: "center",
+                justifyContent: "space-between",
+                gap: 8,
+                paddingHorizontal: 12,
+                paddingVertical: layout.compact ? 6 : 4,
+                borderBottomWidth: 1,
+                borderBottomColor: colors.border,
+                backgroundColor: colors.surface1,
+              }}
+            >
+              <Text numberOfLines={1} style={{ flex: 1, fontSize: ui(12), color: colors.foregroundMuted }}>
+                {t("chat.temporaryNativeHint")}
+              </Text>
+              <Pressable
+                accessibilityRole="button"
+                accessibilityLabel={t("chat.backToBotsChat")}
+                onPress={onExitTemporaryNative}
+                hitSlop={6}
+                style={({ pressed }) => ({
+                  flexShrink: 0,
+                  minHeight: layout.compact ? 32 : 26,
+                  paddingHorizontal: 10,
+                  borderRadius: 8,
+                  borderWidth: 1,
+                  borderColor: colors.border,
+                  backgroundColor: pressed ? colors.surface2 : colors.surface0,
+                  justifyContent: "center",
+                })}
+              >
+                <Text style={{ fontSize: ui(12), fontWeight: "500", color: colors.foreground }}>
+                  {t("chat.backToBotsChat")}
+                </Text>
+              </Pressable>
+            </View>
+          ) : null}
+          <AgentChat testID={NATIVE_CHAT_TEST_ID} key={chatId} agentId={chatId} hostId={host.key} />
+        </>
+      ) : (
       <View testID={CUSTOM_CHAT_TEST_ID} style={{ flex: 1, minHeight: 0 }}>
       {chatId === null || (empty && !revealBookmark) ? (
         <View style={{ flex: 1, alignItems: "center", justifyContent: "center", gap: 12, padding: 24 }}>
