@@ -549,5 +549,13 @@ describe("Composer runtime agent controls UI & shortcuts", () => {
       await Promise.resolve();
     });
     expect(onConfigureChat).toHaveBeenCalledWith({ modelId: "gemini-4-ultra" });
+
+    // Refresh failures toast the error cleanly without throwing an unhandled rejection.
+    onRefreshProviders.mockRejectedValueOnce(new Error("daemon unreachable"));
+    await act(async () => {
+      picker.findByProps({ accessibilityRole: "button", accessibilityLabel: "Refresh models" }).props.onPress();
+      await Promise.resolve();
+    });
+    expect(state.toastError).toHaveBeenCalledWith("daemon unreachable");
   });
 });

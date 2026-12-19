@@ -1,11 +1,11 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import * as pluginUi from "@getpaseo/plugin/client/ui";
-import { Icon } from "@getpaseo/plugin/client/ui";
-import { useMemo, useState, type ComponentType, type ReactNode } from "react";
+import { Icon, useToast } from "@getpaseo/plugin/client/ui";
+import { useEffect, useMemo, useRef, useState, type ComponentType, type ReactNode } from "react";
 import { ActivityIndicator, Platform, Pressable, ScrollView, Text, TextInput, View } from "react-native";
 import { useStrings } from "../../i18n";
 import { chatStrings } from "../../i18n/chat";
-import { nativeTokens, useHover, withAlpha } from "../../native";
+import { errorText, nativeTokens, useHover, withAlpha } from "../../native";
 import { ui } from "../../typography";
 import {
   formatPickerProfileSummary,
@@ -101,7 +101,13 @@ export function ModelProfilePicker({
   onClose,
 }: ModelProfilePickerProps) {
   const t = useStrings(chatStrings);
+  const toast = useToast();
   const tokens = nativeTokens(colors);
+  const listScrollRef = useRef<ScrollView>(null);
+  const listViewportHeight = useRef(0);
+  const listScrollY = useRef(0);
+  const rowLayouts = useRef(new Map<string, { y: number; height: number }>());
+  const scrollKeyboardTarget = useRef(false);
   const [refreshedProviders, setRefreshedProviders] = useState<readonly ProviderCatalogEntry[] | null>(null);
   const [refreshedProfiles, setRefreshedProfiles] = useState<readonly PickerAgentProfile[] | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -183,6 +189,8 @@ export function ModelProfilePicker({
       const next = await onRefreshProviders();
       if (next?.providers) setRefreshedProviders(next.providers);
       if (next?.profiles) setRefreshedProfiles(next.profiles);
+    } catch (error) {
+      toast.error(errorText(error));
     } finally {
       setRefreshing(false);
     }
@@ -237,13 +245,25 @@ export function ModelProfilePicker({
     return navigableItems.find((item) => item.selected)?.key ?? navigableItems[0]?.key ?? null;
   }, [activeKey, navigableItems, searching]);
 
-  const bannerText = searching
-    ? null
-    : !canSwitchProvider && activeTab !== PROFILES_TAB && activeTab !== baseProviderId
+  useEffect(() => {
+    if (!scrollKeyboardTarget.current || !resolvedActiveKey) return;
+    scrollKeyboardTarget.current = false;
+    const row = rowLayouts.current.get(resolvedActiveKey);
+    if (!row) return;
+    if (row.y < listScrollY.current) {
+      listScrollRef.current?.scrollTo?.({ y: Math.max(0, row.y - 4), animated: false });
+    } else if (listViewportHeight.current > 0 && row.y + row.height > listScrollY.current + listViewportHeight.current) {
+      listScrollRef.current?.scrollTo?.({
+        y: Math.max(0, row.y + row.height - listViewportHeight.current + 4),
+        animated: false,
+      });
+    }
+  }, [resolvedActiveKey]);
+
+  const bannerText =
+    !searching && !canSwitchProvider && activeTab !== PROFILES_TAB && activeTab !== baseProviderId
       ? t("composer.controls.liveProviderHint", { provider: currentProviderLabel })
-      : !canConfigureBaseProvider && canSwitchProvider && !controls.isStagedSwitch && activeTab === baseProviderId
-        ? t("composer.controls.closedProviderHint")
-        : null;
+      : null;
 
   const listHeaderTitle = searching
     ? null
@@ -282,6 +302,7 @@ export function ModelProfilePicker({
             <Icon name="Lock" size={12} color={colors.foregroundMuted} />
           ) : undefined
         }
+        onLayout={(y, height) => rowLayouts.current.set(rowKey, { y, height })}
         onPress={() => pickProfile(profile)}
       />
     );
@@ -324,6 +345,7 @@ export function ModelProfilePicker({
             </Text>
           ) : undefined
         }
+        onLayout={(y, height) => rowLayouts.current.set(rowKey, { y, height })}
         onPress={() => pickModel(entry.provider, model.id)}
       />
     );
@@ -332,34 +354,10 @@ export function ModelProfilePicker({
   const listContent = (
     <View style={{ flex: 1, minWidth: 0, minHeight: 0 }}>
       {listHeaderTitle ? (
-        <View style={{ height: 34, paddingHorizontal: 12, flexDirection: "row", alignItems: "center", justifyContent: "space-between", gap: 8 }}>
-          <Text numberOfLines={1} style={{ flex: 1, minWidth: 0, fontSize: ui(13), fontWeight: "500", color: colors.foreground }}>
+        <View style={{ height: 34, paddingHorizontal: 12, justifyContent: "center" }}>
+          <Text numberOfLines={1} style={{ fontSize: ui(13), fontWeight: "500", color: colors.foreground }}>
             {listHeaderTitle}
           </Text>
-          {onRefreshProviders ? (
-            <Pressable
-              accessibilityRole="button"
-              accessibilityLabel={t("composer.controls.refreshProviders")}
-              accessibilityState={{ busy: refreshing, disabled: refreshing }}
-              disabled={refreshing}
-              hitSlop={6}
-              onPress={() => void refresh()}
-              style={({ pressed }) => ({
-                width: 24,
-                height: 24,
-                borderRadius: 6,
-                alignItems: "center",
-                justifyContent: "center",
-                opacity: pressed ? 0.65 : 1,
-              })}
-            >
-              {refreshing ? (
-                <ActivityIndicator size="small" color={colors.foregroundMuted} />
-              ) : (
-                <Icon name="RefreshCw" size={13} color={colors.foregroundMuted} />
-              )}
-            </Pressable>
-          ) : null}
         </View>
       ) : null}
       {bannerText ? (
@@ -376,16 +374,24 @@ export function ModelProfilePicker({
             gap: 6,
           }}
         >
-          <Icon name={canSwitchProvider ? "ArrowLeftRight" : "Lock"} size={12} color={colors.foregroundMuted} />
+          <Icon name="Lock" size={12} color={colors.foregroundMuted} />
           <Text style={{ flex: 1, fontSize: ui(12), color: colors.foregroundMuted }}>
             {bannerText}
           </Text>
         </View>
       ) : null}
       <ScrollView
+        ref={listScrollRef}
         bounces={false}
         nestedScrollEnabled
         keyboardShouldPersistTaps="handled"
+        scrollEventThrottle={16}
+        onLayout={(event) => {
+          listViewportHeight.current = event.nativeEvent.layout.height;
+        }}
+        onScroll={(event) => {
+          listScrollY.current = event.nativeEvent.contentOffset.y;
+        }}
         style={{ flex: 1, minHeight: 0 }}
         contentContainerStyle={{ paddingHorizontal: 6, paddingTop: listHeaderTitle ? 0 : 6, paddingBottom: 8, gap: 1 }}
       >
@@ -458,6 +464,7 @@ export function ModelProfilePicker({
                 currentIdx < 0
                   ? (step > 0 ? 0 : navigableItems.length - 1)
                   : (currentIdx + step + navigableItems.length) % navigableItems.length;
+              scrollKeyboardTarget.current = true;
               setActiveKey(navigableItems[nextIdx]!.key);
               return;
             }
@@ -498,6 +505,30 @@ export function ModelProfilePicker({
             }}
           >
             <Icon name="X" size={14} color={colors.foregroundMuted} />
+          </Pressable>
+        ) : null}
+        {onRefreshProviders ? (
+          <Pressable
+            accessibilityRole="button"
+            accessibilityLabel={t("composer.controls.refreshProviders")}
+            accessibilityState={{ busy: refreshing, disabled: refreshing }}
+            disabled={refreshing}
+            hitSlop={6}
+            onPress={() => void refresh()}
+            style={({ pressed }) => ({
+              width: 24,
+              height: 24,
+              borderRadius: 6,
+              alignItems: "center",
+              justifyContent: "center",
+              opacity: pressed ? 0.65 : 1,
+            })}
+          >
+            {refreshing ? (
+              <ActivityIndicator size="small" color={colors.foregroundMuted} />
+            ) : (
+              <Icon name="RefreshCw" size={13} color={colors.foregroundMuted} />
+            )}
           </Pressable>
         ) : null}
       </View>
@@ -713,6 +744,7 @@ function PickerRow({
   secondary,
   leading,
   trailing,
+  onLayout,
   onPress,
 }: {
   colors: Colors;
@@ -723,6 +755,7 @@ function PickerRow({
   secondary?: string;
   leading: ReactNode;
   trailing?: ReactNode;
+  onLayout?(y: number, height: number): void;
   onPress(): void;
 }) {
   const { hovered, hoverProps } = useHover();
@@ -734,6 +767,11 @@ function PickerRow({
       accessibilityLabel={label}
       accessibilityState={{ selected, disabled: !!disabled }}
       disabled={disabled}
+      onLayout={
+        onLayout
+          ? (event) => onLayout(event.nativeEvent.layout.y, event.nativeEvent.layout.height)
+          : undefined
+      }
       onPress={onPress}
       {...hoverProps}
       style={({ pressed }) => ({
