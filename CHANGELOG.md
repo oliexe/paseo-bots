@@ -2,6 +2,22 @@
 
 Release Please writes this file from conventional commit messages (`feat:`, `fix:`, `perf:`, `docs:`).
 
+## [0.8.0](https://github.com/oliexe/paseo-bots/compare/v0.7.0...v0.8.0) (2026-12-19)
+
+
+### Features
+
+* add desktop left sidebar collapse toggle ([#82](https://github.com/oliexe/paseo-bots/issues/82)) ([a0fd7a9](https://github.com/oliexe/paseo-bots/commit/a0fd7a9695444df0d41ed58b32bcd3ba5791580e))
+* add Korean (ko) UI localization ([#84](https://github.com/oliexe/paseo-bots/issues/84)) ([702e58b](https://github.com/oliexe/paseo-bots/commit/702e58bb5c6bbf5d9bfb001fde6fb53cb0dde28e))
+* optionally archive successful routine chats after posting results ([404cc14](https://github.com/oliexe/paseo-bots/commit/404cc14a3c8e5125eb86f073d56d160faed0726a))
+
+
+### Bug fixes
+
+* confirm bot archives and distinguish the chat archive action ([404cc14](https://github.com/oliexe/paseo-bots/commit/404cc14a3c8e5125eb86f073d56d160faed0726a))
+* scope custom chat link interception and open workspace paths and folders ([#80](https://github.com/oliexe/paseo-bots/issues/80)) ([df98720](https://github.com/oliexe/paseo-bots/commit/df98720147c4e85e4e944bbb949a2dbd7d360129))
+* wrap long answer card questions and reject foreign absolute workspace paths ([404cc14](https://github.com/oliexe/paseo-bots/commit/404cc14a3c8e5125eb86f073d56d160faed0726a))
+
 ## [0.7.0](https://github.com/oliexe/paseo-bots/compare/v0.6.2...v0.7.0) (2026-12-18)
 
 
