@@ -128,15 +128,15 @@ describe("chat header", () => {
     expect(root.root.findByProps({ testID: "bots-sidebar-column" }).props.style.display).toBe("none");
     await press("Show bots sidebar");
     expect((await header()).slice(0, 4)).toMatchObject([
-      { label: "Back to Bots chat", icon: "ArrowLeft" },
-      { label: "Use Paseo chat on this device", icon: "SlidersHorizontal", selected: false },
-      { label: "Open in Paseo tab", icon: "ExternalLink" },
+      { label: "Back to Bots chat" },
+      { label: "Use Paseo chat on this device", selected: false },
       { kind: "separator" },
+      { label: "Open in Paseo tab", icon: "ExternalLink" },
     ]);
     await choose("Back to Bots chat");
     expect(padding()).toBe(280);
     await choose("Use Paseo chat on this device");
-    expect((await header())[0]).toMatchObject({ label: "Use Paseo chat on this device", icon: "SlidersHorizontal", selected: true });
+    expect((await header())[0]).toMatchObject({ label: "Use Paseo chat on this device", selected: true });
     await choose("Use Paseo chat on this device");
     expect(root.root.findByType("Composer" as never).props.agentId).toBe("existing");
     await choose("Open in Paseo tab");

@@ -469,9 +469,10 @@ export interface BotMenuActions {
 export function botMenuEntries(actions: BotMenuActions): MenuEntry[] {
   const { bot, chatHeader } = actions;
   const entries: MenuEntry[] = [];
-  if (chatHeader?.onViewInPaseo) entries.push({ label: tr(surfaceStrings, "menus.viewInPaseoChat"), icon: "MessageSquare", onSelect: chatHeader.onViewInPaseo });
-  if (chatHeader?.onBackToBots) entries.push({ label: tr(surfaceStrings, "menus.backToBotsChat"), icon: "ArrowLeft", onSelect: chatHeader.onBackToBots });
+  if (chatHeader?.onViewInPaseo) entries.push({ label: tr(surfaceStrings, "menus.viewInPaseoChat"), onSelect: chatHeader.onViewInPaseo });
+  if (chatHeader?.onBackToBots) entries.push({ label: tr(surfaceStrings, "menus.backToBotsChat"), onSelect: chatHeader.onBackToBots });
   if (chatHeader?.nativeChatToggle) entries.push(chatHeader.nativeChatToggle);
+  if (entries.length > 0) entries.push({ kind: "separator" });
   const settings = { label: tr(surfaceStrings, "menus.openBotSettings"), icon: "Settings", onSelect: actions.onOpenSettings };
   if (!chatHeader) entries.push(settings);
   if (actions.onOpenInPaseo) {
@@ -481,10 +482,7 @@ export function botMenuEntries(actions: BotMenuActions): MenuEntry[] {
       onSelect: actions.onOpenInPaseo,
     });
   }
-  if (chatHeader) {
-    if (entries.length > 0) entries.push({ kind: "separator" });
-    entries.push(settings);
-  }
+  if (chatHeader) entries.push(settings);
   entries.push({ label: bot.pinned ? tr(surfaceStrings, "menus.unpin") : tr(surfaceStrings, "menus.pinToTop"), icon: bot.pinned ? "PinOff" : "Pin", onSelect: actions.onTogglePin });
   entries.push({ label: actions.inSidebar ? tr(surfaceStrings, "menus.removeFromSidebar") : tr(surfaceStrings, "menus.showInSidebar"), icon: actions.inSidebar ? "PanelLeftClose" : "PanelLeft", onSelect: actions.onToggleSidebar });
   if (actions.onMoveUp || actions.onMoveDown) {

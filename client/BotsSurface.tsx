@@ -813,7 +813,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
     openBotMenu(selectedBot, anchor, "kebab", {
       onViewInPaseo: canEmbed && chatKey && !useNative ? () => setTemporaryNativeChat(chatKey) : undefined,
       onBackToBots: useNative && !nativeChat ? () => setTemporaryNativeChat(null) : undefined,
-      nativeChatToggle: canEmbed ? { ...nativeChatToggle, icon: "SlidersHorizontal" } : undefined,
+      nativeChatToggle: canEmbed ? nativeChatToggle : undefined,
     });
   };
 
