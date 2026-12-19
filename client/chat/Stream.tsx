@@ -8,8 +8,10 @@ import {
   Platform,
   Pressable,
   Text,
+  TextInput,
   View,
   type FlatList as NativeFlatList,
+  type HostInstance,
   type LayoutChangeEvent,
   type ListRenderItemInfo,
   type NativeScrollEvent,
@@ -38,23 +40,19 @@ import { chatStrings } from "../i18n/chat";
 
 type Colors = PluginTheme["colors"];
 
-// Paseo's agent stream (agent-stream/view.tsx with strategy-web.tsx and
-// strategy-native.tsx): a forward list on web that follows new output only while
-// you're within 64px of the bottom, an inverted list on phones (32px), older
-// history paged in 40 at a time within 96px of the top, and a round
-// "scroll to bottom" button when you've scrolled away.
+// Follow new output only near the bottom and load older history near the top.
 const WEB_NEAR_BOTTOM = 64;
 const NATIVE_NEAR_BOTTOM = 32;
 const HISTORY_START_THRESHOLD = 96;
 const EMPTY_ATTACHMENTS: ComposerAttachment[] = [];
 const BASE_INITIAL_NUM_TO_RENDER = 12;
-/** Cap forward web initial rendering so long paginated histories still virtualize. */
+/** Cap forward initial rendering so long paginated histories still virtualize. */
 export const WEB_INITIAL_RENDER_CAP = 200;
 
 /**
- * On web the list is forward (`inverted={false}`), so the newest messages sit at
+ * On forward lists (`inverted={false}`), the newest messages sit at
  * the end of `data`. Rendering only the top 12 rows leaves the bottom as an
- * unmeasured blank spacer when `scrollWebListToEnd` jumps to the end (and when
+ * unmeasured blank spacer when scrolling to the end (and when
  * `VirtualizedList` skips window expansion while a retained screen is hidden).
  */
 export function webInitialNumToRender(count: number): number {
@@ -70,6 +68,7 @@ export interface ChatStreamProps {
   agentId: string | null;
   compact: boolean;
   platform: "ios" | "android" | "web";
+  keyboardOpen: boolean;
   /** Plays a genui card's audio; null when the client hasn't captured one. */
   playAudio?: ((dataUrl: string) => Promise<void>) | null;
   /** Bumps when Paseo's font sizes change, so rows re-render. */
@@ -101,7 +100,7 @@ function isTurnRunning(chat: ChatState): boolean {
   return chat.agent?.status === "running" || chat.agent?.status === "initializing";
 }
 
-export function ChatStream({ colors, theme, chat, api, agentId, compact, platform, typeVersion, playAudio, onOpenChat, onOpenBotChat, onOpenInPaseo, botId, voice, findOpen = false, onCloseFind, onUseDraft, onQuote, onFork, onBookmark, bookmarkedRows, revealBookmark, onRevealComplete, stepsLevel = DEFAULT_AGENT_STEPS_LEVEL }: ChatStreamProps) {
+export function ChatStream({ colors, theme, chat, api, agentId, compact, platform, keyboardOpen, typeVersion, playAudio, onOpenChat, onOpenBotChat, onOpenInPaseo, botId, voice, findOpen = false, onCloseFind, onUseDraft, onQuote, onFork, onBookmark, bookmarkedRows, revealBookmark, onRevealComplete, stepsLevel = DEFAULT_AGENT_STEPS_LEVEL }: ChatStreamProps) {
   const t = useStrings(chatStrings);
   const toast = useToast();
   const sendBehavior = useSendBehavior();
@@ -111,7 +110,9 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
   );
   const running = isTurnRunning(chat);
   const waitingOn = agentWaitingOn(chat.agent);
-  const inverted = platform !== "web";
+  // Android scrolls the native text caret into view without accounting for
+  // inversion, so an inverted list moves the field away with each edit.
+  const inverted = platform === "ios";
   const list = useRef<NativeFlatList<StreamLayoutItem>>(null);
   const scrollRetry = useRef<{ timer: ReturnType<typeof setTimeout> | null; attempts: number }>({ timer: null, attempts: 0 });
   useEffect(() => () => { if (scrollRetry.current.timer) clearTimeout(scrollRetry.current.timer); }, []);
@@ -129,24 +130,26 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
 
   const [nearBottom, setNearBottom] = useState(true);
   const nearBottomRef = useRef(true);
-  // Web FlatList first measures a partial render window. Its initial
+  // A forward FlatList first measures a partial render window. Its initial
   // scrollToEnd can therefore emit a scroll away from the eventual bottom.
   // Keep following those measurements until the reader deliberately scrolls.
   const initialFollow = useRef(!inverted);
-  // Keep forward web lists hidden until initial bottom scroll settles (just like
-  // Paseo's reveal gate) so the user never sees a top-to-bottom jump flash.
-  const [webRevealed, setWebRevealed] = useState(() => inverted || !!revealBookmark);
+  // Hide the initial jump from the first row to the latest message.
+  const [revealed, setRevealed] = useState(() => inverted || !!revealBookmark);
   const hadLoadingSpinner = useRef(chat.loading);
   if (chat.loading) hadLoadingSpinner.current = true;
   const hasData = data.length > 0;
   const metrics = useRef({ offset: 0, content: 0, viewport: 0 });
-  /** Set while an older page loads on web, so content added above doesn't move the reader. */
+  // A native scroll event can report the new viewport before onLayout.
+  const lastLayoutHeight = useRef(0);
+  const focusedInput = useRef<HostInstance | null>(null);
+  /** Set while a forward list loads an older page above the reader. */
   const olderAnchor = useRef(false);
   const lastKey = useRef<string | null>(null);
 
   const stopInitialFollow = () => {
     initialFollow.current = false;
-    setWebRevealed(true);
+    setRevealed(true);
   };
 
   const updateNearBottom = (value: boolean) => {
@@ -154,14 +157,19 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
     setNearBottom((current) => (current === value ? current : value));
   };
 
+  const scrollForwardToEnd = useCallback((animated: boolean) => {
+    if (platform === "web") scrollWebListToEnd(list.current, animated);
+    else if (platform === "android") list.current?.scrollToEnd({ animated });
+  }, [platform]);
+
   const scrollToBottom = useCallback(
     (animated: boolean) => {
       initialFollow.current = !inverted;
       updateNearBottom(true);
       if (inverted) list.current?.scrollToOffset({ offset: 0, animated });
-      else scrollWebListToEnd(list.current, animated);
+      else scrollForwardToEnd(animated);
     },
-    [inverted],
+    [inverted, scrollForwardToEnd],
   );
 
   const maybeLoadOlder = () => {
@@ -175,10 +183,11 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
   const onScroll = (event: NativeSyntheticEvent<NativeScrollEvent>) => {
     const { contentOffset, contentSize, layoutMeasurement } = event.nativeEvent;
     metrics.current = { offset: contentOffset.y, content: contentSize.height, viewport: layoutMeasurement.height };
+    // Keep the reader's pre-keyboard distance until onLayout handles the resize.
+    if (platform === "android" && keyboardOpen && layoutMeasurement.height < lastLayoutHeight.current) return;
     const distance = inverted ? contentOffset.y : contentSize.height - (contentOffset.y + layoutMeasurement.height);
-    if (!initialFollow.current || distance <= WEB_NEAR_BOTTOM) {
-      updateNearBottom(distance <= (inverted ? NATIVE_NEAR_BOTTOM : WEB_NEAR_BOTTOM));
-    }
+    const nearEnd = distance <= (platform === "web" ? WEB_NEAR_BOTTOM : NATIVE_NEAR_BOTTOM);
+    if (!initialFollow.current || nearEnd) updateNearBottom(nearEnd);
     if (!initialFollow.current) maybeLoadOlder();
   };
 
@@ -198,35 +207,73 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
       }
       return;
     }
-    if (nearBottomRef.current && height !== previous) scrollWebListToEnd(list.current);
+    const opening = platform === "android" && !revealed && !chat.loading && hasData && height > 0;
+    if (nearBottomRef.current && !focusedInput.current && (opening || height !== previous)) {
+      scrollForwardToEnd(false);
+      if (opening) setRevealed(true);
+    }
+  };
+
+  // Only focus events from inside the list bubble here, never the composer.
+  const revealInput = (input: HostInstance) => {
+    const viewport = list.current?.getNativeScrollRef();
+    if (!viewport || !("measureInWindow" in viewport)) return;
+    viewport.measureInWindow((_x, top, _width, height) => {
+      input.measureInWindow((_inputX, y, _inputWidth, inputHeight) => {
+        if (focusedInput.current !== input) return;
+        // Increasing the forward offset moves the field up on screen.
+        const delta = y < top ? y - top : Math.max(0, y + inputHeight - (top + height));
+        if (delta) list.current?.scrollToOffset({ offset: Math.max(0, metrics.current.offset + delta), animated: false });
+      });
+    });
+  };
+
+  const onInputFocus = () => {
+    focusedInput.current = TextInput.State.currentlyFocusedInput();
+    if (!focusedInput.current) return;
+    stopInitialFollow();
+    if (keyboardOpen) revealInput(focusedInput.current);
   };
 
   const onLayout = (event: LayoutChangeEvent) => {
-    metrics.current.viewport = event.nativeEvent.layout.height;
-    if (!inverted && nearBottomRef.current) scrollWebListToEnd(list.current);
+    const { height } = event.nativeEvent.layout;
+    const shrank = height < lastLayoutHeight.current;
+    lastLayoutHeight.current = height;
+    metrics.current.viewport = height;
+    if (focusedInput.current) {
+      if (keyboardOpen && shrank) revealInput(focusedInput.current);
+    } else if (!inverted && nearBottomRef.current) scrollForwardToEnd(false);
   };
 
   useLayoutEffect(() => {
-    if (inverted || chat.loading) return;
+    if (platform !== "web" || chat.loading) return;
     return watchWebListSize(list.current, () => {
       if (initialFollow.current || nearBottomRef.current) scrollWebListToEnd(list.current);
     });
-  }, [inverted, chat.loading]);
+  }, [platform, chat.loading]);
 
   useLayoutEffect(() => {
-    if (inverted || webRevealed || chat.loading) return;
+    if (inverted || revealed || chat.loading) return;
+    const finish = () => setRevealed(true);
     if (!initialFollow.current || !hasData) {
-      setWebRevealed(true);
+      finish();
       return;
     }
-    const finish = () => setWebRevealed(true);
+    if (platform === "android") {
+      // A retained list can already be measured and skip onContentSizeChange.
+      const timer = setTimeout(() => {
+        if (initialFollow.current) scrollForwardToEnd(false);
+        finish();
+      }, 200);
+      return () => clearTimeout(timer);
+    }
     if (typeof settleWebListAtEnd !== "function") {
       scrollWebListToEnd(list.current);
       finish();
       return;
     }
     return settleWebListAtEnd(list.current, finish);
-  }, [inverted, webRevealed, chat.loading, hasData]);
+  }, [platform, inverted, revealed, chat.loading, hasData, scrollForwardToEnd]);
 
   useEffect(() => {
     if (!chat.loadingOlder) {
@@ -451,9 +498,15 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
         renderItem={renderItem}
         ListHeaderComponent={inverted ? auxiliary : olderSpinner}
         ListFooterComponent={inverted ? olderSpinner : auxiliary}
-        style={{ flex: 1, opacity: webRevealed ? 1 : 0 }}
-        contentContainerStyle={{ flexGrow: 1, paddingHorizontal: compact ? 12 : 16, ...(inverted ? { paddingVertical: 0 } : { paddingTop: 16, paddingBottom: 16 }) }}
+        style={{ flex: 1, opacity: revealed ? 1 : 0 }}
+        contentContainerStyle={{
+          flexGrow: 1,
+          paddingHorizontal: compact ? 12 : 16,
+          ...(platform === "web" ? { paddingTop: 16, paddingBottom: 16 } : { paddingVertical: 0 }),
+          justifyContent: platform === "android" ? "flex-end" : "flex-start",
+        }}
         onScroll={onScroll}
+        onScrollBeginDrag={platform === "android" ? stopInitialFollow : undefined}
         scrollEventThrottle={16}
         onContentSizeChange={onContentSizeChange}
         onLayout={onLayout}
@@ -470,14 +523,16 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
           scrollRetry.current.attempts += 1;
           scrollRetry.current.timer = setTimeout(() => list.current?.scrollToIndex({ index, animated: true, viewPosition: 0.3 }), 100);
         }}
-        keyboardShouldPersistTaps="handled"
+        onFocus={platform === "android" ? onInputFocus : undefined}
+        onBlur={platform === "android" ? () => { focusedInput.current = null; } : undefined}
+        keyboardShouldPersistTaps={platform === "android" ? "always" : "handled"}
         keyboardDismissMode={chatKeyboardDismissMode(platform)}
         showsVerticalScrollIndicator
       />
-      <ScrollToBottomButton colors={colors} visible={webRevealed && !nearBottom && data.length > 0} onPress={() => scrollToBottom(true)} />
+      <ScrollToBottomButton colors={colors} visible={revealed && !nearBottom && data.length > 0} onPress={() => scrollToBottom(true)} />
       {chat.error && !chat.loading ? <SyncErrorCallout colors={colors} retrying={chat.retrying} onRetry={chat.retry} /> : null}
       {chat.agent?.archivedAt ? <ArchivedCallout colors={colors} compact={compact} /> : null}
-      {chat.loading || (!inverted && hadLoadingSpinner.current && !webRevealed && hasData) ? (
+      {chat.loading || (!inverted && hadLoadingSpinner.current && !revealed && hasData) ? (
         <View style={{ position: "absolute", top: 0, right: 0, bottom: 0, left: 0, backgroundColor: colors.surface0, alignItems: "center", justifyContent: "center", zIndex: 40 }}>
           <ActivityIndicator size="large" color={colors.foregroundMuted} />
         </View>

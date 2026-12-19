@@ -604,10 +604,9 @@ export function retainLayout(previous: StreamLayout | null, next: StreamLayout):
   return { items: changed ? items : previous.items, auxiliaryFooter };
 }
 
-/** Web treats programmatic scrolling as a drag, so dismissing there blurs a composing input. */
-export function chatKeyboardDismissMode(platform: "ios" | "android" | "web"): "none" | "on-drag" | "interactive" {
-  if (platform === "web") return "none";
-  return platform === "ios" ? "interactive" : "on-drag";
+/** Keep inputs focused while reading on Android and during programmatic web scrolling. */
+export function chatKeyboardDismissMode(platform: "ios" | "android" | "web"): "none" | "interactive" {
+  return platform === "ios" ? "interactive" : "none";
 }
 
 // ---------------------------------------------------------------- timeline merge

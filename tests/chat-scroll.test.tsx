@@ -64,7 +64,7 @@ const entries = [
 
 async function mount(overrides: Partial<ChatStreamProps> = {}) {
   const chat: ChatState = { entries, agent: null, loading: false, error: null, hasOlder: true, loadingOlder: false, retrying: false, loadOlder: vi.fn(), retry: vi.fn() };
-  const props: ChatStreamProps = { colors: {} as ChatStreamProps["colors"], theme: { colors: {} } as ChatStreamProps["theme"], chat, api: null, agentId: "chat", compact: false, platform: "web", typeVersion: 0, ...overrides };
+  const props: ChatStreamProps = { colors: {} as ChatStreamProps["colors"], theme: { colors: {} } as ChatStreamProps["theme"], chat, api: null, agentId: "chat", compact: false, platform: "web", keyboardOpen: false, typeVersion: 0, ...overrides };
   await act(async () => { root = create(<ChatStream {...props} />); });
   return {
     props,
@@ -77,6 +77,37 @@ async function mount(overrides: Partial<ChatStreamProps> = {}) {
 const scrolled = (offset = 0, height = 2000, viewport = 500) => ({ nativeEvent: { contentOffset: { y: offset }, contentSize: { height }, layoutMeasurement: { height: viewport } } });
 
 describe("opening chat scroll position", () => {
+  it("opens Android chats as forward lists and stops following content changes when the reader drags away", async () => {
+    const view = await mount({ platform: "android" });
+    expect(view.list().inverted).toBe(false);
+    await act(async () => { view.list().onContentSizeChange(800, 2000); });
+    expect(mocked.list.scrollToEnd).toHaveBeenCalledWith({ animated: false });
+    mocked.list.scrollToEnd.mockClear();
+    await act(async () => {
+      view.list().onScrollBeginDrag();
+      view.list().onScroll(scrolled(400));
+      view.list().onContentSizeChange(800, 2300);
+    });
+    expect(mocked.list.scrollToEnd).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { offset: 1480, follow: true },
+    { offset: 400, follow: false },
+  ])("only follows the bottom when the Android keyboard shrinks the list near the end (offset $offset)", async ({ offset, follow }) => {
+    const view = await mount({ platform: "android" });
+    await act(async () => {
+      view.list().onLayout({ nativeEvent: { layout: { height: 500 } } });
+      view.list().onScrollBeginDrag();
+      view.list().onScroll(scrolled(offset));
+    });
+    mocked.list.scrollToEnd.mockClear();
+    await view.update({ keyboardOpen: true });
+    await act(async () => { view.list().onLayout({ nativeEvent: { layout: { height: 240 } } }); });
+    if (follow) expect(mocked.list.scrollToEnd).toHaveBeenCalledWith({ animated: false });
+    else expect(mocked.list.scrollToEnd).not.toHaveBeenCalled();
+  });
+
   it("keeps following late measurements after an initial estimated scroll lands above the end", async () => {
     const view = await mount();
     await act(async () => { view.list().onLayout({ nativeEvent: { layout: { height: 500 } } }); view.list().onScroll(scrolled(1100)); });
@@ -142,7 +173,7 @@ describe("opening chat scroll position", () => {
     expect(mocked.measuredEnd).not.toHaveBeenCalled();
   });
 
-  it("leaves inverted native scrolling unchanged and releases the web observer on unmount", async () => {
+  it("keeps iOS scrolling inverted and releases the web observer on unmount", async () => {
     const webView = await mount();
     expect(webView.list().inverted).toBe(false);
     await act(async () => { root!.unmount(); });
