@@ -11,7 +11,9 @@ import { CONTENT_MAX_WIDTH, nativeTokens, useHover } from "../native";
 import { Button } from "../panel/controls";
 import { ui } from "../typography";
 import { tooltip } from "../ui/Tooltip";
+import { HeaderButton } from "../ui/HeaderButton";
 import { useStrings } from "../i18n";
+import { surfaceStrings } from "../i18n/surface";
 import { teamStrings } from "../i18n/teams";
 
 type Colors = PluginTheme["colors"];
@@ -29,6 +31,8 @@ export function TeamMap({
   compact,
   hostHeader = false,
   bottomInset,
+  sidebarOpen,
+  onToggleSidebar,
   onBack,
   onNewTeam,
   onTeamFile,
@@ -43,6 +47,8 @@ export function TeamMap({
   hostHeader?: boolean;
   /** The home indicator on phones. */
   bottomInset: number;
+  sidebarOpen?: boolean;
+  onToggleSidebar?: () => void;
   onBack?: () => void;
   onNewTeam(): void;
   onTeamFile(): void;
@@ -50,6 +56,7 @@ export function TeamMap({
   onOpenBot(bot: Bot): void;
 }) {
   const t = useStrings(teamStrings);
+  const surfaceT = useStrings(surfaceStrings);
   const tokens = nativeTokens(colors);
   const live = bots.filter((bot) => !bot.archived);
   const teamed = new Set(groups.flatMap((group) => [...group.memberIds, ...(group.leadId ? [group.leadId] : [])]));
@@ -58,7 +65,17 @@ export function TeamMap({
 
   return (
     <View style={{ flex: 1, backgroundColor: colors.surface0 }}>
-      <View style={{ height: compact ? 56 : 36, flexDirection: "row", alignItems: "center", gap: 8, paddingHorizontal: compact ? 4 : 12, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+      <View style={{ height: compact ? 56 : 36, flexDirection: "row", alignItems: "center", gap: 8, paddingLeft: compact ? 4 : onToggleSidebar ? 8 : 12, paddingRight: compact ? 4 : 12, borderBottomWidth: 1, borderBottomColor: colors.border }}>
+        {!compact && onToggleSidebar ? (
+          <HeaderButton
+            colors={colors}
+            compact={false}
+            icon="PanelLeft"
+            label={sidebarOpen ? surfaceT("chat.hideSidebar") : surfaceT("chat.showSidebar")}
+            expanded={sidebarOpen}
+            onPress={onToggleSidebar}
+          />
+        ) : null}
         {onBack && !hostHeader ? (
           <Pressable accessibilityRole="button" accessibilityLabel={t("backToBots")} {...tooltip(t("backToBots"), "bottom")} onPress={onBack} style={({ pressed }) => ({ padding: 12, borderRadius: 8, backgroundColor: pressed ? tokens.interactionHighlight : "transparent" })}>
             <Icon name="ArrowLeft" size={20} color={colors.foregroundMuted} />
