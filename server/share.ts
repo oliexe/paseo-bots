@@ -121,7 +121,7 @@ export async function exportBot({ bot, includeMemory }: { bot: Bot; includeMemor
       thinkingOptionId: bot.thinkingOptionId,
       // Routines arrive paused, as in OpenMausBot's team files.
       // Results chats only exist on this host.
-      routines: bot.routines.map((routine) => ({ ...routine, enabled: false, resultsChatId: null })),
+      routines: bot.routines.map((routine) => ({ ...routine, enabled: false, resultsChatId: null, archiveRunChat: false })),
       playbooks: bot.playbooks,
     },
     skills: skills.map((skill) => ({ id: skill.id, description: skill.description, source: skill.source })),
@@ -216,7 +216,7 @@ export async function importBot({ botId, json }: { botId: string; json: string }
     // Where chats live and when they notify are this host's choices, as on a new bot.
     chatWorkspace: "background",
     notify: "chats",
-    routines: parsed.bot.routines.map((routine) => ({ ...routine, id: newRoutineId(), enabled: false, resultsChatId: null, createdAt: now })),
+    routines: parsed.bot.routines.map((routine) => ({ ...routine, id: newRoutineId(), enabled: false, resultsChatId: null, archiveRunChat: false, createdAt: now })),
     pinned: false,
     archived: false,
     createdAt: now,

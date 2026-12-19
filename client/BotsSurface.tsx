@@ -538,7 +538,15 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
           void flush()
             .then(() => commit((values) => ({ ...values, presets: [...(values.presets ?? []), presetFromBot(values.bots.find((entry) => entry.id === bot.id) ?? bot)] })))
             .then((saved) => saved && toast.show(t("surface.savedAsPreset", { name: bot.name }), { variant: "success" })),
-        onToggleArchive: () => void updateBot(bot.id, { archived: !bot.archived }),
+        onToggleArchive: async () => {
+          if (!bot.archived && !await confirmDialog({
+            title: t("menus.archiveBot"),
+            message: t("menus.archiveBotMessage", { name: bot.name }),
+            confirmLabel: t("menus.archiveBot"),
+            cancelLabel: t("common.cancel"),
+          })) return;
+          await updateBot(bot.id, { archived: !bot.archived });
+        },
         onDelete: async () => {
           const confirmed = await confirmDialog({
             title: t("surface.deleteBotTitle"),

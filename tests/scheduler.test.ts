@@ -315,6 +315,40 @@ describe("the routine scheduler", () => {
     } finally { await f.close(); }
   });
 
+  it.each(["success", "disabled", "no-target", "same-chat", "failed", "canceled", "post-error", "archive-error"])(
+    "archives only after posting a successful result (%s)", async (scenario) => {
+      const id = "rt-archive-" + scenario;
+      const f = await fixture(id);
+      const config = (await f.host.bot("bot-r"))!.routines[0]!;
+      if (scenario !== "disabled") config.archiveRunChat = true;
+      if (scenario !== "no-target") config.resultsChatId = "results";
+      const events: string[] = [];
+      const log = vi.spyOn(console, "error").mockImplementation(() => {});
+      f.host.attach({ agents: { ref: (chat: string) => ({
+        timeline: { append: async (item: { data: { status: string } }) => {
+          if (scenario === "post-error" && item.data.status === "succeeded") throw new Error("offline");
+          events.push(chat + ":" + item.data.status);
+        } },
+        archive: async () => {
+          events.push("archive:" + chat);
+          if (scenario === "archive-error") throw new Error("archive failed");
+        },
+      }) } } as never);
+      try {
+        const { run } = await f.scheduler.runNow("bot-r", id);
+        if (scenario === "same-chat") config.resultsChatId = run.agentId;
+        await f.scheduler.finished(id, run.agentId!, scenario === "failed" ? { kind: "failed", error: { message: "failed" } }
+          : scenario === "canceled" ? { kind: "canceled", reason: "stop" } : { kind: "completed" }, "Answer");
+        if (scenario === "success" || scenario === "archive-error") {
+          expect(events).toEqual(["results:running", "results:succeeded", "archive:" + run.agentId]);
+        } else {
+          expect(events.some((event) => event.startsWith("archive:"))).toBe(false);
+        }
+        expect(log).toHaveBeenCalledTimes(scenario.endsWith("-error") ? 1 : 0);
+      } finally { log.mockRestore(); await f.close(); }
+    },
+  );
+
   it("does not let a delayed running card overwrite its final result", async () => {
     const f = await fixture("rt-card-race");
     (await f.host.bot("bot-r"))!.routines[0]!.resultsChatId = "results-chat";

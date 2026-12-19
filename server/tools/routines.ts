@@ -64,7 +64,7 @@ export const listRoutines = defineTool({
           id: routine.id, name: routine.name, enabled: routine.enabled, schedule: routine.schedule,
           description: describeSchedule(routine.schedule), nextRunAt: next?.toISOString() ?? null,
           timeZone: (routine.schedule.kind === "cron" || routine.schedule.kind === "daily") ? routine.schedule.timeZone ?? state.timeZone : null,
-          resultsChatId: routine.resultsChatId, runs: [...(record?.runs ?? [])].reverse().slice(0, history_limit),
+          resultsChatId: routine.resultsChatId, archiveRunChat: routine.archiveRunChat ?? false, runs: [...(record?.runs ?? [])].reverse().slice(0, history_limit),
         };
       }),
     });

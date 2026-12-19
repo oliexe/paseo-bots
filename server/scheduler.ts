@@ -285,7 +285,17 @@ export class RoutineScheduler {
       return { ...found };
     });
     const routine = (await this.host.bots()).flatMap((bot) => bot.routines).find((entry) => entry.id === routineId);
-    if (run && routine) await this.postCard(routine, run);
+    if (!run || !routine) return;
+    // Only the turn that finalized the run can archive it. Launch and cancel
+    // can also project the same final card when they race completion.
+    const posted = await this.postCard(routine, run);
+    if (posted && routine.archiveRunChat && run.status === "succeeded" && agentId !== routine.resultsChatId) {
+      try {
+        await this.paseo?.agents.ref(agentId).archive();
+      } catch (error) {
+        console.error("paseo-bots: couldn't archive a routine run", error);
+      }
+    }
   }
 
   private async find(botId: string, routineId: string, needsPrompt = true): Promise<{ bot: Bot; routine: Routine }> {
@@ -394,10 +404,11 @@ export class RoutineScheduler {
   }
 
   /** Puts (or updates) the run's card in the routine's results chat. */
-  private async postCard(routine: Routine, run: RoutineRun): Promise<void> {
-    if (!routine.resultsChatId || !this.paseo || run.status === "skipped-busy") return;
+  private async postCard(routine: Routine, run: RoutineRun): Promise<boolean> {
+    if (!routine.resultsChatId || !this.paseo || run.status === "skipped-busy") return false;
     const chatId = routine.resultsChatId;
     const paseo = this.paseo;
+    let posted = false;
     const key = `${chatId}\0${run.id}`;
     const task = (this.projections.get(key) ?? Promise.resolve()).then(async () => {
       // Projection writes may arrive while the agent finishes. Read the newest
@@ -406,10 +417,12 @@ export class RoutineScheduler {
       const current = (await this.status()).routines[routine.id]?.runs.find((entry) => entry.id === run.id) ?? run;
       const data: RoutineRunCard = { routineName: routine.name, trigger: current.trigger, scheduledFor: current.scheduledFor, status: current.status, agentId: current.agentId, output: current.output, error: current.error };
       await paseo.agents.ref(chatId).timeline.append({ type: "plugin", id: current.id, ...ROUTINE_RUN_CARD, data: { ...data } });
+      posted = true;
     }).catch((error: unknown) => console.error("paseo-bots: couldn't post a routine result", error));
     this.projections.set(key, task);
     await task;
     if (this.projections.get(key) === task) this.projections.delete(key);
+    return posted;
   }
 
   private async tick(): Promise<void> {
