@@ -15,7 +15,7 @@ import { canSpeak } from "../../speech";
 import { scrollIntoView } from "../../web";
 import { content, contentLine, ui } from "../../typography";
 import { ToolCallDetailsContent } from "./details";
-import { useRevealedText } from "./reveal";
+import { splitStreamingMarkdown, useRevealedText } from "./reveal";
 import type { StreamRow, TurnFooterInfo } from "./model";
 import { PlanCard } from "./PlanCard";
 import { ConnectCard } from "./ConnectCard";
@@ -235,11 +235,22 @@ function Lightbox({ colors, image, onClose }: { colors: Colors; image: ImageAtta
 const AssistantMessage = memo(function AssistantMessage({ colors, text, phase, compactBottom, actions }: { colors: Colors; text: string; phase: "streaming" | "complete"; compactBottom: boolean; actions?: ReactNode }) {
   const t = useStrings(chatStrings);
   const capped = useMemo(() => capMessageForRender(text), [text]);
-  const revealed = useRevealedText(capped.text, phase);
+  const revealed = useRevealedText(capped.text, phase, 90);
+  const { stable, active } = useMemo(
+    () => (phase === "streaming" ? splitStreamingMarkdown(revealed) : { stable: "", active: "" }),
+    [phase, revealed],
+  );
   const bytes = useMemo(() => (capped.capped && phase === "complete" ? utf8ByteLength(text) : null), [capped.capped, phase, text]);
   return (
     <View style={{ paddingTop: 12, paddingBottom: compactBottom ? 0 : 12, ...(isWeb ? ({ userSelect: "text" } as object) : {}) }}>
-      <Markdown colors={colors} text={revealed} streaming={phase === "streaming"} />
+      {phase === "complete" ? (
+        <Markdown colors={colors} text={capped.text} streaming={false} />
+      ) : (
+        <>
+          {stable ? <Markdown colors={colors} text={stable} streaming={false} /> : null}
+          {active ? <Markdown colors={colors} text={active} streaming /> : null}
+        </>
+      )}
       {bytes !== null ? <Text style={{ marginTop: 12, fontSize: ui(14), fontStyle: "italic", color: colors.foregroundMuted }}>{t("rows.capped", { bytes })}</Text> : null}
       {actions ? <View style={{ flexDirection: "row", alignItems: "center", gap: 4, marginTop: 6 }}>{actions}</View> : null}
     </View>
@@ -332,10 +343,9 @@ function ToolActivityGroup({ row, context }: { row: Extract<StreamRow, { kind: "
   );
 }
 
-/** Reasoning renders as Paseo's "Thinking" tool call, paced like assistant text. */
+/** Reasoning renders as Paseo's "Thinking" tool call. */
 const ThoughtRow = memo(function ThoughtRow({ colors, compact, text, loading }: { colors: Colors; compact: boolean; text: string; loading: boolean }) {
-  const revealed = useRevealedText(text, loading ? "streaming" : "complete");
-  const detail = useMemo<ToolCallDetail>(() => ({ type: "unknown", input: revealed, output: null }), [revealed]);
+  const detail = useMemo<ToolCallDetail>(() => ({ type: "unknown", input: text, output: null }), [text]);
   return <ToolCallRow colors={colors} compact={compact} name="thinking" status={loading ? "running" : "completed"} error={null} detail={detail} />;
 });
 

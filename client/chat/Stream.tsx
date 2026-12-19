@@ -105,10 +105,69 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
   const t = useStrings(chatStrings);
   const toast = useToast();
   const sendBehavior = useSendBehavior();
-  const sendToAgent = useCallback(
-    (text: string) => sendCardText(api, agentId, text, sendBehavior),
-    [api, agentId, sendBehavior],
+  const callbacksRef = useRef({
+    onOpenChat,
+    onOpenBotChat,
+    onOpenInPaseo,
+    onUseDraft,
+    onQuote,
+    onFork,
+    onBookmark,
+    playAudio,
+    sendToAgent: (text: string) => sendCardText(api, agentId, text, sendBehavior),
+  });
+  callbacksRef.current = {
+    onOpenChat,
+    onOpenBotChat,
+    onOpenInPaseo,
+    onUseDraft,
+    onQuote,
+    onFork,
+    onBookmark,
+    playAudio,
+    sendToAgent: (text: string) => sendCardText(api, agentId, text, sendBehavior),
+  };
+  const hasOpenChat = Boolean(onOpenChat);
+  const hasOpenBotChat = Boolean(onOpenBotChat);
+  const hasOpenInPaseo = Boolean(onOpenInPaseo);
+  const hasUseDraft = Boolean(onUseDraft);
+  const hasQuote = Boolean(onQuote);
+  const hasFork = Boolean(onFork);
+  const hasBookmark = Boolean(onBookmark);
+  const hasPlayAudio = Boolean(playAudio);
+  const stableOpenChat = useMemo<((chatId: string) => void) | undefined>(
+    () => (hasOpenChat ? (chatId: string) => callbacksRef.current.onOpenChat?.(chatId) : undefined),
+    [hasOpenChat],
   );
+  const stableOpenBotChat = useMemo<((botId: string, chatId: string) => void) | undefined>(
+    () => (hasOpenBotChat ? (botId: string, chatId: string) => callbacksRef.current.onOpenBotChat?.(botId, chatId) : undefined),
+    [hasOpenBotChat],
+  );
+  const stableOpenInPaseo = useMemo<(() => void) | undefined>(
+    () => (hasOpenInPaseo ? () => callbacksRef.current.onOpenInPaseo?.() : undefined),
+    [hasOpenInPaseo],
+  );
+  const stableUseDraft = useMemo<((text: string) => void) | undefined>(
+    () => (hasUseDraft ? (text: string) => callbacksRef.current.onUseDraft?.(text) : undefined),
+    [hasUseDraft],
+  );
+  const stableQuote = useMemo<((row: Extract<StreamRow, { kind: "user" | "assistant" }>) => void) | undefined>(
+    () => (hasQuote ? (row: Extract<StreamRow, { kind: "user" | "assistant" }>) => callbacksRef.current.onQuote?.(row) : undefined),
+    [hasQuote],
+  );
+  const stableFork = useMemo<((row: import("./stream/fork").ForkRow) => void) | undefined>(
+    () => (hasFork ? (row: import("./stream/fork").ForkRow) => callbacksRef.current.onFork?.(row) : undefined),
+    [hasFork],
+  );
+  const stableBookmark = useMemo<((row: Extract<StreamRow, { kind: "user" | "assistant" }>, saved: boolean) => void) | undefined>(
+    () => (hasBookmark ? (row: Extract<StreamRow, { kind: "user" | "assistant" }>, saved: boolean) => callbacksRef.current.onBookmark?.(row, saved) : undefined),
+    [hasBookmark],
+  );
+  const stablePlayAudio = useMemo<((dataUrl: string) => Promise<void>) | undefined>(
+    () => (hasPlayAudio ? (dataUrl: string) => callbacksRef.current.playAudio?.(dataUrl) ?? Promise.resolve() : undefined),
+    [hasPlayAudio],
+  );
+  const stableSendToAgent = useMemo(() => (text: string) => callbacksRef.current.sendToAgent(text), []);
   const running = isTurnRunning(chat);
   const waitingOn = agentWaitingOn(chat.agent);
   const inverted = platform !== "web";
@@ -353,22 +412,22 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
         const found = sentAttachments(row);
         return found.length > 0 ? found : EMPTY_ATTACHMENTS;
       },
-      openChat: onOpenChat,
-      openBotChat: onOpenBotChat,
-      openInPaseo: onOpenInPaseo,
+      openChat: stableOpenChat,
+      openBotChat: stableOpenBotChat,
+      openInPaseo: stableOpenInPaseo,
       agentId,
       botId: botId ?? null,
       voice: canSpeak && voice ? voice.name : undefined,
-      sendToAgent,
-      playAudio,
+      sendToAgent: stableSendToAgent,
+      playAudio: stablePlayAudio,
       highlightKey: findOpen ? found : bookmarkHighlight,
-      useDraft: onUseDraft,
-      quoteMessage: onQuote,
-      forkMessage: onFork,
-      bookmarkMessage: onBookmark,
+      useDraft: stableUseDraft,
+      quoteMessage: stableQuote,
+      forkMessage: stableFork,
+      bookmarkMessage: stableBookmark,
       bookmarkedRows,
     }),
-    [colors, theme, platform, compact, cwd, onOpenChat, onOpenBotChat, onOpenInPaseo, agentId, botId, voice, sendToAgent, playAudio, findOpen, found, onUseDraft, onQuote, onFork, onBookmark, bookmarkedRows, bookmarkHighlight],
+    [colors, theme, platform, compact, cwd, agentId, botId, voice, findOpen, found, bookmarkedRows, bookmarkHighlight, stableOpenChat, stableOpenBotChat, stableOpenInPaseo, stableSendToAgent, stablePlayAudio, stableUseDraft, stableQuote, stableFork, stableBookmark],
   );
 
   // A bot that reads its replies aloud reads each one as it finishes, while its chat is open.

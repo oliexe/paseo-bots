@@ -88,6 +88,64 @@ export function codeLine(): number {
   return Math.round(current.code * 1.45);
 }
 
+interface WindowTarget {
+  addEventListener?(type: string, listener: () => void): void;
+  removeEventListener?(type: string, listener: () => void): void;
+}
+
+const subscribers = new Set<() => void>();
+let timer: ReturnType<typeof setInterval> | null = null;
+let appSubscription: { remove(): void } | null = null;
+let watchedWindow: WindowTarget | null = null;
+
+function refresh(): void {
+  void readScale().then((next) => {
+    if (next.ui === current.ui && next.content === current.content && next.code === current.code) return;
+    current = next;
+    for (const notify of subscribers) notify();
+  });
+}
+
+function onWindowChanged(): void {
+  refresh();
+}
+
+function startWatchers(): void {
+  if (!native && timer === null) timer = setInterval(refresh, 5_000);
+  if (appSubscription === null) appSubscription = AppState.addEventListener("change", (state) => state === "active" && refresh());
+  if (watchedWindow === null && !native) {
+    const win = (globalThis as { window?: WindowTarget }).window;
+    if (win && typeof win.addEventListener === "function") {
+      win.addEventListener("storage", onWindowChanged);
+      win.addEventListener("focus", onWindowChanged);
+      watchedWindow = win;
+    }
+  }
+}
+
+function stopWatchers(): void {
+  if (timer !== null) {
+    clearInterval(timer);
+    timer = null;
+  }
+  appSubscription?.remove();
+  appSubscription = null;
+  if (watchedWindow) {
+    watchedWindow.removeEventListener?.("storage", onWindowChanged);
+    watchedWindow.removeEventListener?.("focus", onWindowChanged);
+    watchedWindow = null;
+  }
+}
+
+function subscribeScale(notify: () => void): () => void {
+  subscribers.add(notify);
+  if (subscribers.size === 1) startWatchers();
+  return () => {
+    subscribers.delete(notify);
+    if (subscribers.size === 0) stopWatchers();
+  };
+}
+
 /**
  * Loads the user's sizes and re-reads them when they may have changed (every few
  * seconds on web, on foreground on phones). Returns a version that bumps on change,
@@ -96,21 +154,10 @@ export function codeLine(): number {
 export function useTypeScale(): number {
   const [version, setVersion] = useState(0);
   useEffect(() => {
-    let alive = true;
-    const refresh = () =>
-      void readScale().then((next) => {
-        if (!alive || (next.ui === current.ui && next.content === current.content && next.code === current.code)) return;
-        current = next;
-        setVersion((value) => value + 1);
-      });
+    const notify = () => setVersion((value) => value + 1);
+    const unsubscribe = subscribeScale(notify);
     refresh();
-    const timer = native ? null : setInterval(refresh, 2000);
-    const subscription = AppState.addEventListener("change", (state) => state === "active" && refresh());
-    return () => {
-      alive = false;
-      if (timer) clearInterval(timer);
-      subscription.remove();
-    };
+    return unsubscribe;
   }, []);
   return version;
 }
