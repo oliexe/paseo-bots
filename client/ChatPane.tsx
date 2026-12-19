@@ -41,6 +41,8 @@ export interface ChatPaneProps {
   chat: ChatState;
   chatId: string | null;
   panelOpen: boolean;
+  sidebarOpen?: boolean;
+  onToggleSidebar?(): void;
   hostHeader?: boolean;
   layout: { compact: boolean; platform: "ios" | "android" | "web" };
   keyboardOpen: boolean;
@@ -87,7 +89,7 @@ export interface OutgoingMessage {
   attachments: ReturnType<typeof toWire>["attachments"];
 }
 
-export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, providerEntry, draftOverride, onDraftOverride, onConfigureChat, forkId, onFork, nativeChat, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat, onOpenAgentInPaseo }: ChatPaneProps) {
+export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, sidebarOpen, onToggleSidebar, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, providerEntry, draftOverride, onDraftOverride, onConfigureChat, forkId, onFork, nativeChat, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat, onOpenAgentInPaseo }: ChatPaneProps) {
   const t = useStrings(surfaceStrings);
   const subagents = useChatSubagents(host, chatId);
   const running = chat.agent?.status === "running" || chat.agent?.status === "initializing";
@@ -128,6 +130,8 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
         hostBadge={host.isLocal ? null : host.label}
         compact={layout.compact}
         panelOpen={panelOpen}
+        sidebarOpen={sidebarOpen}
+        onToggleSidebar={onToggleSidebar}
         onBack={onBack}
         onMenu={onBotMenu}
         onTogglePanel={onTogglePanel}
@@ -202,6 +206,8 @@ interface HeaderProps {
   hostBadge: string | null;
   compact: boolean;
   panelOpen: boolean;
+  sidebarOpen?: boolean;
+  onToggleSidebar?(): void;
   hostHeader?: boolean;
   /** The bot's picture for the phone toolbar, where Paseo's header already names the chat. */
   avatar?: Bot["avatar"];
@@ -217,7 +223,7 @@ interface HeaderProps {
 // 36 high on desktop with the title (weight 300) and project name inline; 56 on phones
 // with the title (weight 400) over a 12pt subtitle row. Icon buttons are 26 (desktop) or
 // 32 (phones) with 16pt glyphs; the back arrow is Paseo's BackHeader (ArrowLeft 20, 44pt box).
-function Header({ colors, title, subtitle, hostBadge, compact, panelOpen, onBack, onMenu, onTogglePanel, onFind, onBookmarks, hostHeader, avatar }: HeaderProps) {
+function Header({ colors, title, subtitle, hostBadge, compact, panelOpen, sidebarOpen, onToggleSidebar, onBack, onMenu, onTogglePanel, onFind, onBookmarks, hostHeader, avatar }: HeaderProps) {
   const t = useStrings(surfaceStrings);
   const tokens = nativeTokens(colors);
   const menuButton = useRef<View>(null);
@@ -252,7 +258,17 @@ function Header({ colors, title, subtitle, hostBadge, compact, panelOpen, onBack
     );
   }
   return (
-    <View style={{ height: compact ? (hostHeader ? 44 : 56) : 36, flexDirection: "row", alignItems: "center", gap: compact ? 4 : 8, paddingHorizontal: compact ? (hostHeader ? 12 : 4) : 12, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.surface0 }}>
+    <View style={{ height: compact ? (hostHeader ? 44 : 56) : 36, flexDirection: "row", alignItems: "center", gap: compact ? 4 : 8, paddingLeft: compact ? (hostHeader ? 12 : 4) : onToggleSidebar ? 8 : 12, paddingRight: compact ? (hostHeader ? 12 : 4) : 12, borderBottomWidth: 1, borderBottomColor: colors.border, backgroundColor: colors.surface0 }}>
+      {!compact && onToggleSidebar ? (
+        <HeaderButton
+          colors={colors}
+          compact={false}
+          icon="PanelLeft"
+          label={sidebarOpen ? t("chat.hideSidebar") : t("chat.showSidebar")}
+          expanded={sidebarOpen}
+          onPress={onToggleSidebar}
+        />
+      ) : null}
       {onBack && !hostHeader ? (
         <Pressable
           accessibilityRole="button"

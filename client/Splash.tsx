@@ -7,6 +7,7 @@ import { PLUGIN_VERSION } from "../shared/version";
 import { PixelSprite } from "./Avatar";
 import { nativeTokens } from "./native";
 import { ui } from "./typography";
+import { HeaderButton } from "./ui/HeaderButton";
 import { useStrings } from "./i18n";
 import { surfaceStrings } from "./i18n/surface";
 
@@ -16,7 +17,7 @@ const AVATAR_SIZE = 48;
 const REPOSITORY_URL = "https://github.com/oliexe/paseo-bots";
 
 /** Shown in the chat pane before a bot is picked: six generated bots in grayscale over a small name and version footnote, and the repository at the bottom. */
-export function Splash({ colors, background }: { colors: Colors; background?: string }) {
+export function Splash({ colors, background, sidebarOpen, onToggleSidebar }: { colors: Colors; background?: string; sidebarOpen?: boolean; onToggleSidebar?: () => void }) {
   const t = useStrings(surfaceStrings);
   const dark = nativeTokens(colors).dark;
   const lineup = useMemo(
@@ -29,6 +30,18 @@ export function Splash({ colors, background }: { colors: Colors; background?: st
 
   return (
     <View style={{ flex: 1, alignItems: "center", justifyContent: "center", padding: 24, gap: 16, backgroundColor: background ?? colors.surface0 }}>
+      {onToggleSidebar ? (
+        <View style={{ position: "absolute", top: 5, left: 8 }}>
+          <HeaderButton
+            colors={colors}
+            compact={false}
+            icon="PanelLeft"
+            label={sidebarOpen ? t("chat.hideSidebar") : t("chat.showSidebar")}
+            expanded={sidebarOpen}
+            onPress={onToggleSidebar}
+          />
+        </View>
+      ) : null}
       <View accessibilityElementsHidden importantForAccessibility="no-hide-descendants" style={{ flexDirection: "row", flexWrap: "wrap", justifyContent: "center", gap: 12, maxWidth: 6 * AVATAR_SIZE + 5 * 12 }}>
         {lineup.map((entry) => (
           <PixelSprite key={entry.key} sprite={entry.gray} size={AVATAR_SIZE} />

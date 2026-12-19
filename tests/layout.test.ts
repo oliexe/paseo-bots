@@ -24,4 +24,11 @@ describe("fitColumns", () => {
     const { list, panel } = fitColumns(910, 320, 320);
     expect(910 - list - (panel ?? 0)).toBeGreaterThanOrEqual(240);
   });
+
+  it("handles a collapsed bot sidebar while preserving chat and panel minimums", () => {
+    expect(fitColumns(1200, null, null)).toEqual({ list: null, panel: null });
+    expect(fitColumns(910, null, 320)).toEqual({ list: null, panel: 320 });
+    expect(fitColumns(660, null, 320)).toEqual({ list: null, panel: 260 });
+    expect(fitColumns(500, null, 320)).toEqual({ list: null, panel: 240 });
+  });
 });
