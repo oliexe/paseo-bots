@@ -49,5 +49,28 @@ export const navStrings = defineStrings({
         onlyBotChats: "/learn 只能在机器人聊天中使用。",
       },
     },
+    "ko": {
+      bots: "Bots",
+      backToBots: "Bots로 돌아가기",
+      routines: "루틴",
+      screens: {
+        chat: "채팅",
+        botSettings: "봇 설정",
+        library: "스킬 및 도구",
+        teams: "팀 구성",
+      },
+      commands: {
+        openBots: "Bots 열기",
+        newBot: "새 봇",
+        toggleModelPicker: "모델 선택기 열기·닫기",
+        cycleEffort: "사고 수준 전환",
+        cycleMode: "승인 모드 전환",
+      },
+      learn: {
+        description: "봇이 방금 한 작업을 스킬로 저장해요",
+        argumentHint: "[중점적으로 볼 내용]",
+        onlyBotChats: "/learn은 봇 채팅에서 사용할 수 있어요.",
+      },
+    },
   },
 });
