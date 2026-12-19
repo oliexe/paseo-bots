@@ -356,6 +356,7 @@ export function trackNativeSidebarPosition(list: () => { scrollTo(options: { y: 
   let y = 0;
   let content = 0;
   let viewport = 0;
+  let settled = false;
   const capture = () => {
     if (!scope || pending !== undefined) return;
     nativeSidebarPositions.delete(scope);
@@ -363,9 +364,14 @@ export function trackNativeSidebarPosition(list: () => { scrollTo(options: { y: 
     if (nativeSidebarPositions.size > 80) nativeSidebarPositions.delete(nativeSidebarPositions.keys().next().value!);
   };
   const restore = () => {
-    if (pending === undefined || !viewport || content - viewport < pending) return;
-    list()?.scrollTo({ y: pending, animated: false });
-    y = pending;
+    if (pending === undefined || !viewport || !content) return;
+    const maxOffset = Math.max(0, content - viewport);
+    // 1px slack for sub-pixel offsets; a list that really got shorter is clamped once chats finished loading.
+    if (maxOffset + 1 < pending && !settled) return;
+    const target = list();
+    if (!target) return;
+    y = Math.min(pending, maxOffset);
+    target.scrollTo({ y, animated: false });
     pending = undefined;
   };
   const scrollProps = {
@@ -376,7 +382,10 @@ export function trackNativeSidebarPosition(list: () => { scrollTo(options: { y: 
     onScrollBeginDrag() { pending = undefined; },
   };
   return {
+    setLoading(next: boolean) { settled = !next; },
     track(next: string) {
+      // Drop stale content height from the previous scope; keep y because the same ScrollView retains its real offset.
+      if (next !== scope) content = 0;
       scope = next;
       pending = nativeSidebarPositions.get(next);
       restore();

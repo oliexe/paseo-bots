@@ -1,6 +1,7 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PaseoAgent } from "./paseo";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
+import { useIsFetching } from "@tanstack/react-query";
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Animated, Easing, Platform, Pressable, Text, View, type LayoutRectangle, type ScrollView as NativeScrollView } from "react-native";
 import type { Bot, BotGroup, BotListUi } from "../shared/bot";
@@ -84,6 +85,8 @@ export function BotSidebar(props: BotSidebarProps) {
   const [query, setQuery] = useState("");
   const listRef = useRef<NativeScrollView>(null);
   const [nativePosition] = useState(() => Platform.OS === "web" ? null : trackNativeSidebarPosition(() => listRef.current));
+  const loadingChats = useIsFetching({ queryKey: ["paseo-bots", "chats"], predicate: (query) => query.state.status === "pending" });
+  nativePosition?.setLoading(loadingChats > 0);
   const capturePosition = useRef(() => {});
   // A Chat route gets a fresh list. Only lists with the same host, team and
   // filtering/order preferences share an anchor; Chat identity is deliberately absent.
