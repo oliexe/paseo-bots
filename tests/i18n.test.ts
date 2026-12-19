@@ -1,6 +1,11 @@
 import { describe, expect, it } from "vitest";
 import { defineStrings, tr } from "../client/i18n";
+import { chatStrings } from "../client/i18n/chat";
+import { libraryStrings } from "../client/i18n/library";
 import { navStrings } from "../client/i18n/nav";
+import { panelStrings } from "../client/i18n/panel";
+import { surfaceStrings } from "../client/i18n/surface";
+import { teamStrings } from "../client/i18n/teams";
 
 const strings = defineStrings({
   resources: {
@@ -18,8 +23,15 @@ describe("plugin strings without Paseo's runtime", () => {
     expect(tr(navStrings, "commands.openBots")).toBe("Open Bots");
   });
 
-  it("ships the same placeholders in every translation", () => {
-    // defineTranslations validates keys and placeholders when the module loads; reaching here means they match.
-    expect(Object.keys(navStrings.resources)).toEqual(["en", "zh-CN"]);
+  it.each([
+    ["nav", navStrings],
+    ["teams", teamStrings],
+    ["surface", surfaceStrings],
+    ["library", libraryStrings],
+    ["chat", chatStrings],
+    ["panel", panelStrings],
+  ] as const)("ships English, Simplified Chinese and Korean in %s", (_, messages) => {
+    // defineTranslations validates translation keys and placeholders when each module loads.
+    expect(Object.keys(messages.resources)).toEqual(["en", "zh-CN", "ko"]);
   });
 });
