@@ -148,3 +148,50 @@ export function reorderKey(keys: readonly string[], key: string, targetIndex: nu
   next.splice(clamped, 0, key);
   return next;
 }
+
+export interface ReorderableBot {
+  id: string;
+  pinned?: boolean;
+}
+
+/**
+ * Moves `botId` to `targetIndex` within `shown` (clamped to its pinned/unpinned
+ * partition, or team members excluding `leadId`) and maps that partition order back
+ * onto `storedOrder` without disturbing hidden/archived or other-tab bots.
+ */
+export function reorderBotKeys({
+  storedOrder,
+  shown,
+  botId,
+  targetIndex,
+  leadId = null,
+}: {
+  storedOrder: readonly string[];
+  shown: readonly ReorderableBot[];
+  botId: string;
+  targetIndex: number;
+  leadId?: string | null;
+}): string[] | null {
+  if (!Number.isInteger(targetIndex)) return null;
+  const bot = shown.find((entry) => entry.id === botId);
+  if (!bot || (leadId && bot.id === leadId)) return null;
+  const inPartition = (entry: ReorderableBot) =>
+    leadId ? entry.id !== leadId : Boolean(entry.pinned) === Boolean(bot.pinned);
+  const partition = shown.filter(inPartition);
+  if (partition.length < 2) return null;
+
+  const partitionIds = partition.map((entry) => entry.id);
+  const partitionSlots: number[] = [];
+  for (let i = 0; i < shown.length; i++) {
+    if (inPartition(shown[i]!)) partitionSlots.push(i);
+  }
+  const minSlot = partitionSlots[0]!;
+  const maxSlot = partitionSlots[partitionSlots.length - 1]!;
+  const clamped = Math.max(minSlot, Math.min(maxSlot, targetIndex));
+  let partitionTarget = partitionSlots.filter((slot) => slot <= clamped).length - 1;
+  if (partitionTarget < 0) partitionTarget = 0;
+
+  const nextPartition = reorderKey(partitionIds, botId, partitionTarget);
+  if (!nextPartition) return null;
+  return applyStoredOrdering(storedOrder, nextPartition, (id) => id);
+}
