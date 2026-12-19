@@ -37,6 +37,7 @@ export type MenuEntry =
       /** Label while `onSelect` is running, e.g. "Archiving...". Keeps the menu open until it finishes. */
       pendingLabel?: string;
     }
+  | { kind: "header"; label: string; subtitle?: string; leading?: ReactNode }
   | { kind: "separator" };
 
 export interface MenuSpec {
@@ -298,6 +299,29 @@ export function MenuEntries({ colors, entries, compact, onClose }: { colors: Col
       {entries.map((entry, index) =>
         entry.kind === "separator" ? (
           <View key={`sep-${index}`} style={{ height: 1, marginVertical: compact ? 8 : 4, marginHorizontal: compact ? 12 : 0, backgroundColor: compact ? colors.border : tokens.borderAccent }} />
+        ) : entry.kind === "header" ? (
+          <View
+            key={`hdr-${index}`}
+            style={{
+              flexDirection: "row",
+              alignItems: "center",
+              gap: 8,
+              paddingHorizontal: compact ? 12 : 10,
+              paddingVertical: 6,
+            }}
+          >
+            {entry.leading ? <View style={{ flexShrink: 0 }}>{entry.leading}</View> : null}
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <Text numberOfLines={1} style={{ fontSize: ui(13), fontWeight: "600", color: colors.foreground }}>
+                {entry.label}
+              </Text>
+              {entry.subtitle ? (
+                <Text numberOfLines={1} style={{ fontSize: ui(11.5), color: colors.foregroundMuted }}>
+                  {entry.subtitle}
+                </Text>
+              ) : null}
+            </View>
+          </View>
         ) : (
           <MenuRow key={`${entry.label}-${index}`} colors={colors} entry={entry} compact={compact} onClose={onClose} />
         ),
@@ -306,7 +330,7 @@ export function MenuEntries({ colors, entries, compact, onClose }: { colors: Col
   );
 }
 
-function MenuRow({ colors, entry, compact, onClose }: { colors: Colors; entry: Exclude<MenuEntry, { kind: "separator" }>; compact: boolean; onClose(): void }) {
+function MenuRow({ colors, entry, compact, onClose }: { colors: Colors; entry: Exclude<MenuEntry, { kind: "separator" } | { kind: "header" }>; compact: boolean; onClose(): void }) {
   const { hovered, hoverProps } = useHover();
   const [pending, setPending] = useState(false);
   const tint = entry.destructive ? colors.statusDanger : colors.foreground;

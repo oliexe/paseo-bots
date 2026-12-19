@@ -17,6 +17,7 @@ import { chatConfigureRpc, chatRenameRpc, chatSuggestTitleRpc, ensureBotHomeRpc,
 import { botFromPreset, newBot } from "../shared/templates";
 import { AvatarTheme } from "./Avatar";
 import { AutoRenameDialog, botMenuEntries, chatMenuEntries, ExportDialog, NewBotDialog, RenameDialog } from "./BotDialogs";
+import { BotRail } from "./BotRail";
 import { BotSidebar, type ChatMenuContext, type MenuSource, type Selection } from "./BotSidebar";
 import { ChatPane, type ChatDriftNotice, type OutgoingMessage } from "./ChatPane";
 import { getPluginClient, playAudioDataUrl } from "./plugin-client";
@@ -36,7 +37,7 @@ import { TeamTabsRow, TeamTabSwitcher } from "./teams/TeamTabs";
 import { ResizeHandle, SlideOver } from "./ui/Columns";
 import { hasTouchScreen, webViewportWidth } from "./web";
 import { readCachedSurfaceWidth, rememberSurfaceWidth } from "./surface-width";
-import { fitColumns, isStacked, isTouchLayout } from "../shared/layout";
+import { fitColumns, isStacked, isTouchLayout, RAIL_WIDTH, resolveSidebarDragEnd, SIDEBAR_COLLAPSE_THRESHOLD, sidebarMaxWidth } from "../shared/layout";
 import { confirmDialog, errorText, nativeTokens } from "./native";
 import { measureAnchor, MenuProvider, useMenu } from "./ui/Menu";
 import { useTooltipTheme } from "./ui/Tooltip";
@@ -145,7 +146,6 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   const setSidebarOpen = (open: boolean) => {
     void device.writeItem(sidebarKey, String(!open)).catch((error) => device.reportError(error));
   };
-  const toggleSidebarOpen = () => setSidebarOpen(!sidebarOpen);
   const initialSelection = (): Selection | null => params.botId ? { botId: params.botId, chatId: params.chatId || startedChat(host.id, params.draftId), forkId: params.forkId, ...(params.prompt ? { prompt: params.prompt, title: params.chatTitle } : {}) } : null;
   const initialPanel = () => ({ open: screen === "bot-settings" || screen === "bot-section" || (!layout.compact && params.panel === "open"), section: botSectionTitle(params.section) ? params.section as SectionId : null });
   const [selection, setSelection] = useState<Selection | null>(initialSelection);
@@ -358,11 +358,19 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   }
 
   const listUi = uiOverride ?? settings.values.ui ?? DEFAULT_BOT_LIST_UI;
+  const surfaceWidth = measuredWidth || 1600;
+  const panelTarget = panel.open && selection ? (dragWidths.panel ?? listUi.panelWidth) : null;
   const columns = fitColumns(
-    measuredWidth || 1600,
-    sidebarOpen ? (dragWidths.list ?? listUi.listWidth) : null,
-    panel.open && selection ? (dragWidths.panel ?? listUi.panelWidth) : null,
+    surfaceWidth,
+    sidebarOpen ? listUi.listWidth : "rail",
+    panelTarget,
   );
+  const maxListWidth = sidebarMaxWidth(surfaceWidth, panelTarget);
+  const liveListWidth = dragWidths.list !== undefined
+    ? Math.max(RAIL_WIDTH, Math.min(maxListWidth, dragWidths.list))
+    : columns.list;
+  const willCollapse = sidebarOpen && dragWidths.list !== undefined && liveListWidth < SIDEBAR_COLLAPSE_THRESHOLD;
+  const isTouch = isTouchLayout(layout, hasTouchScreen());
   const commitWidth = (key: "listWidth" | "panelWidth", width: number) => {
     setDragWidths({});
     updateUi((current) => ({ ...current, [key]: Math.round(width) }));
@@ -790,7 +798,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       selection={selection}
       ui={listUi}
       localHost={localHost}
-      touch={isTouchLayout(layout, hasTouchScreen())}
+      touch={isTouch}
       splash={layout.compact}
       bottomInset={bottomInset}
       onToggle={(botId) =>
@@ -811,6 +819,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       onDisplayMenu={openDisplayMenu}
       onEditTeam={setEditingTeam}
       onTeamMap={() => routed ? openScreen!(teamMapScreen()) : setTeamMap(true)}
+      onCollapse={!layout.compact ? () => setSidebarOpen(false) : undefined}
     />
   );
 
@@ -819,10 +828,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
         colors,
         tabs,
         openTab,
-        onTab: (tab: string) => {
-          updateUi((current) => ({ ...current, tab }));
-          if (!layout.compact && !sidebarOpen) setSidebarOpen(true);
-        },
+        onTab: (tab: string) => updateUi((current) => ({ ...current, tab })),
         onTeamMenu: openTeamMenu,
         onNewTeam: () => setEditingTeam("new" as const),
       }
@@ -840,8 +846,6 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       visible={surfaceVisibility.visible}
       localHost={localHost}
       panelOpen={panel.open}
-      sidebarOpen={sidebarOpen}
-      onToggleSidebar={!layout.compact ? toggleSidebarOpen : undefined}
       hostHeader={routed}
       layout={layout}
       keyboardOpen={keyboardHeight > 0}
@@ -876,8 +880,6 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       compact={layout.compact}
       hostHeader={routed}
       bottomInset={bottomInset}
-      sidebarOpen={sidebarOpen}
-      onToggleSidebar={!layout.compact ? toggleSidebarOpen : undefined}
       onBack={layout.compact ? () => setTeamMap(false) : undefined}
       onNewTeam={() => setEditingTeam("new")}
       onTeamFile={() => { void flush().then(() => setTeamFile(true)); }}
@@ -891,7 +893,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   ) : selectedBot && selection ? (
     selectedChat()
     ) : (
-      <Splash colors={colors} sidebarOpen={sidebarOpen} onToggleSidebar={!layout.compact ? toggleSidebarOpen : undefined} />
+      <Splash colors={colors} />
     );
 
   const settingsPanel =
@@ -983,14 +985,58 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
           <View style={{ flex: 1, flexDirection: "row" }}>
             <View
               testID="bots-sidebar-column"
-              style={columns.list === null
-                ? { display: "none" }
-                : { width: columns.list, borderRightWidth: 1, borderRightColor: colors.border, backgroundColor: nativeTokens(colors).surfaceSidebar }}
+              style={{
+                width: liveListWidth,
+                borderRightWidth: 1,
+                borderRightColor: colors.border,
+                backgroundColor: nativeTokens(colors).surfaceSidebar,
+              }}
             >
-              {sidebar}
-              {columns.list !== null ? (
-                <ResizeHandle side="right" width={columns.list} onResize={(width) => setDragWidths((current) => ({ ...current, list: width }))} onCommit={(width) => commitWidth("listWidth", width)} />
+              <View style={sidebarOpen ? { flex: 1, opacity: willCollapse ? 0.55 : 1 } : { display: "none" }}>
+                {sidebar}
+              </View>
+              {!sidebarOpen ? (
+                <BotRail
+                  colors={colors}
+                  bots={listed}
+                  openTab={openTab}
+                  selection={selection}
+                  ui={listUi}
+                  localHost={localHost}
+                  touch={isTouch}
+                  bottomInset={bottomInset}
+                  onExpand={() => setSidebarOpen(true)}
+                  onSelect={select}
+                  onNewBot={() => setCreating(true)}
+                  onTeamMap={() => routed ? openScreen!(teamMapScreen()) : setTeamMap(true)}
+                  onBotMenu={openBotMenu}
+                />
               ) : null}
+              <ResizeHandle
+                side="right"
+                width={liveListWidth}
+                touch={isTouch}
+                colors={colors}
+                onResize={(width) => setDragWidths((current) => ({ ...current, list: width }))}
+                onCommit={(width) => commitWidth("listWidth", width)}
+                onDragEnd={({ startWidth, dx, cancelled }) => {
+                  setDragWidths((current) => ({ ...current, list: undefined }));
+                  if (cancelled) return;
+                  const outcome = resolveSidebarDragEnd({
+                    wasCollapsed: !sidebarOpen,
+                    startWidth,
+                    dx,
+                    maxWidth: sidebarMaxWidth(surfaceWidth, panel.open && selection ? listUi.panelWidth : null),
+                  });
+                  if (!outcome) return;
+                  if (outcome.collapsed) {
+                    setSidebarOpen(false);
+                  } else {
+                    setSidebarOpen(true);
+                    commitWidth("listWidth", outcome.width);
+                  }
+                }}
+              />
             </View>
             <View ref={paneRef} collapsable={false} style={{ flex: 1, minWidth: 0 }}>{pane}</View>
             {settingsPanel && columns.panel !== null ? (
@@ -1150,8 +1196,6 @@ interface SelectedChatProps {
   selectionIdentity: string;
   localHost: LocalHost;
   panelOpen: boolean;
-  sidebarOpen?: boolean;
-  onToggleSidebar?(): void;
   hostHeader?: boolean;
   layout: PluginScreenProps["layout"];
   keyboardOpen: boolean;
@@ -1171,7 +1215,7 @@ interface SelectedChatProps {
   fileContextRef: MutableRefObject<ActiveChatFileContext | null>;
 }
 
-function SelectedChat({ visible, colors, theme, bot, library, selection, selectionIdentity, localHost, panelOpen, sidebarOpen, onToggleSidebar, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onArchiveChat, onOpenChat, onOpenBotChat, onNewChat, nativeChat, openAgent, fileContextRef }: SelectedChatProps) {
+function SelectedChat({ visible, colors, theme, bot, library, selection, selectionIdentity, localHost, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onArchiveChat, onOpenChat, onOpenBotChat, onNewChat, nativeChat, openAgent, fileContextRef }: SelectedChatProps) {
   const host = useBotHost(bot.hostId, localHost);
   const chat = useChat(host.api, selection.chatId, host.isLocal);
   const chatId = selection.chatId;
@@ -1301,8 +1345,6 @@ function SelectedChat({ visible, colors, theme, bot, library, selection, selecti
       chat={chat}
       chatId={selection.chatId}
       panelOpen={panelOpen}
-      sidebarOpen={sidebarOpen}
-      onToggleSidebar={onToggleSidebar}
       hostHeader={hostHeader}
       layout={layout}
       keyboardOpen={keyboardOpen}

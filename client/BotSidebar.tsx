@@ -71,6 +71,8 @@ interface BotSidebarProps {
   onDisplayMenu(anchor: LayoutRectangle): void;
   onEditTeam(group: BotGroup): void;
   onTeamMap(): void;
+  /** Shown at the top right of the sidebar on wide layouts to collapse into the mini rail. */
+  onCollapse?(): void;
 }
 
 const noSelect = { userSelect: "none" } as object;
@@ -115,7 +117,18 @@ export function BotSidebar(props: BotSidebarProps) {
   }
   return (
     <View style={{ flex: 1, paddingBottom: bottomInset, backgroundColor: tokens.surfaceSidebar }}>
-      {available.length || query ? <View style={{ paddingHorizontal: 8, paddingTop: 8, paddingBottom: 6 }}><SearchField colors={colors} value={query} onChangeText={setQuery} placeholder={t("sidebar.findBots")} /></View> : null}
+      {available.length || query || props.onCollapse ? (
+        <View style={{ flexDirection: "row", alignItems: "center", gap: 6, paddingHorizontal: 8, paddingTop: 8, paddingBottom: 6 }}>
+          {available.length || query ? (
+            <View style={{ flex: 1, minWidth: 0 }}>
+              <SearchField colors={colors} value={query} onChangeText={setQuery} placeholder={t("sidebar.findBots")} />
+            </View>
+          ) : (
+            <View style={{ flex: 1 }} />
+          )}
+          {props.onCollapse ? <SidebarCollapseButton colors={colors} touch={props.touch} onPress={props.onCollapse} /> : null}
+        </View>
+      ) : null}
       <ScrollView
         ref={listRef}
         testID="bots-chat-list"
@@ -150,6 +163,36 @@ export function BotSidebar(props: BotSidebarProps) {
 }
 
 // ------------------------------------------------------------------ header / footer / empty
+
+function SidebarCollapseButton({ colors, touch, onPress }: { colors: Colors; touch: boolean; onPress(): void }) {
+  const t = useStrings(surfaceStrings);
+  const { hovered, hoverProps } = useHover();
+  const size = touch ? 36 : 30;
+  return (
+    <Pressable
+      testID="bots-sidebar-collapse"
+      accessibilityRole="button"
+      accessibilityLabel={t("chat.hideSidebar")}
+      accessibilityState={{ expanded: true }}
+      {...tooltip(t("chat.hideSidebar"), "bottom")}
+      onPress={onPress}
+      {...hoverProps}
+      style={({ pressed }) => ({
+        width: size,
+        height: size,
+        borderRadius: 7,
+        borderWidth: 1,
+        borderColor: hovered || pressed ? nativeTokens(colors).borderAccent : colors.border,
+        alignItems: "center",
+        justifyContent: "center",
+        flexShrink: 0,
+        backgroundColor: pressed ? colors.surface2 : hovered ? colors.surface1 : "transparent",
+      })}
+    >
+      <Icon name="ChevronsLeft" size={16} color={hovered ? colors.foreground : colors.foregroundMuted} />
+    </Pressable>
+  );
+}
 
 function SectionHeader({ colors, onDisplayMenu }: { colors: Colors; onDisplayMenu(anchor: LayoutRectangle): void }) {
   const t = useStrings(surfaceStrings);
@@ -790,7 +833,7 @@ const BADGE_SIZE = 12;
 const BADGE_OFFSET = -4;
 const RING_FRAME = 14;
 
-function StatusBadge({ colors, tokens, bucket, backdrop }: { colors: Colors; tokens: NativeTokens; bucket: ChatBucket; backdrop: string }) {
+export function StatusBadge({ colors, tokens, bucket, backdrop }: { colors: Colors; tokens: NativeTokens; bucket: ChatBucket; backdrop: string }) {
   const t = useStrings(surfaceStrings);
   if (bucket === "done") return null;
   if (bucket === "running" || bucket === "waiting") {
