@@ -99,7 +99,10 @@ export async function startChatForAttachment({ store, hostKey, botId, forkId, cr
         } catch { /* Keep the draft in Bots if Paseo cannot accept it. */ }
       }
       if (draft.attachments.length || (draft.text && !transferred)) {
-        store.set(composerDraftKey(hostKey, botId, id), draft);
+        store.set(composerDraftKey(hostKey, botId, id), {
+          text: transferred ? "" : draft.text,
+          attachments: draft.attachments,
+        });
       }
       return { text: "", attachments: [] };
     });
