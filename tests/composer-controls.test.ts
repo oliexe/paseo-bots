@@ -1,11 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   applyDraftOverrideToBot,
+  applyOptimisticControlPatch,
   draftOverrideFromPatch,
   formatPickerProfileSummary,
+  isUnattendedMode,
   modeIconName,
   modelSelectionPatch,
   nextCycleId,
+  nextCycleModeId,
   profileDraftOverride,
   profileLivePatch,
   profileMatchesControls,
@@ -189,6 +192,31 @@ describe("composer chat controls logic", () => {
     expect(nextCycleId(opts, "c")).toBe("a");
     expect(nextCycleId(opts, null)).toBe("a");
     expect(nextCycleId([{ id: "only" }], "only")).toBeNull();
+
+    const runtimeModes = [
+      { id: "default", label: "Default" },
+      { id: "auto", label: "Auto", isUnattended: false },
+      { id: "plan", label: "Plan" },
+      { id: "full-access", label: "Full access", isUnattended: true, colorTier: "dangerous" },
+    ];
+    expect(isUnattendedMode(runtimeModes[3]!)).toBe(true);
+    expect(isUnattendedMode(runtimeModes[1]!)).toBe(false);
+    expect(nextCycleModeId(runtimeModes, "plan", { skipUnattended: false })).toBe("full-access");
+    expect(nextCycleModeId(runtimeModes, "plan", { skipUnattended: true })).toBe("default");
+    // When already in an unattended mode mid-turn, still advance to the next mode so the user sees the constraint toast.
+    expect(nextCycleModeId(runtimeModes, "full-access", { skipUnattended: true })).toBe("default");
+
+    const baseControls = resolveChatControls({
+      bot: makeBot({ provider: "antigravity", model: "gemini-4-neon", thinkingOptionId: "high", modeId: "auto" }),
+      agent: { provider: "antigravity", model: "gemini-4-neon", thinkingOptionId: "low", currentModeId: "auto", status: "running" },
+      providerEntry: entry,
+      isLocal: true,
+      fallbackModelLabel: "Default",
+    });
+    expect(applyOptimisticControlPatch(baseControls, { modeId: "plan" })).toMatchObject({
+      modeId: "plan",
+      modeLabel: "Plan",
+    });
 
     expect(modeIconName("plan")).toBe("ShieldEllipsis");
     expect(modeIconName("full-access")).toBe("ShieldAlert");

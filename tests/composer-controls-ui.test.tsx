@@ -132,8 +132,10 @@ beforeEach(() => {
 async function mountComposer(options: {
   agentId?: string | null;
   agentStatus?: string;
+  running?: boolean;
   isLocal?: boolean;
   compact?: boolean;
+  providerEntry?: ProviderCatalogEntry;
   providers?: readonly ProviderCatalogEntry[];
   profiles?: readonly PickerAgentProfile[];
   supportsProviderSwitching?: boolean;
@@ -151,10 +153,11 @@ async function mountComposer(options: {
   const agentId = options.agentId === undefined ? `agent-${seq}` : options.agentId;
   const onConfigureChat = options.onConfigureChat ?? vi.fn(async () => {});
   const onDraftOverride = options.onDraftOverride ?? vi.fn();
+  const baseEntry = options.providerEntry ?? providerEntry;
   const providerEntryActive =
     options.stagedSwitch && options.providers
-      ? options.providers.find((entry) => entry.provider === options.stagedSwitch!.provider) ?? providerEntry
-      : providerEntry;
+      ? options.providers.find((entry) => entry.provider === options.stagedSwitch!.provider) ?? baseEntry
+      : baseEntry;
 
   const host = {
     key: `host-${seq}`,
@@ -212,7 +215,7 @@ async function mountComposer(options: {
         onSwitchProvider={options.onSwitchProvider}
         onDraftOverride={onDraftOverride}
         onConfigureChat={isLocal && agentId ? onConfigureChat : undefined}
-        running={false}
+        running={options.running ?? false}
         layout={{ compact: options.compact ?? false, platform: "web" }}
         keyboardOpen={false}
         onStart={vi.fn(async () => {})}
@@ -223,10 +226,12 @@ async function mountComposer(options: {
 
   const input = () => root!.root.findByType("TextInput" as never);
   const pressShortcut = async (key: string, mods: { metaKey?: boolean; ctrlKey?: boolean; shiftKey?: boolean; code?: string } = {}) => {
+    const preventDefault = vi.fn();
     await act(async () => {
-      input().props.onKeyPress({ nativeEvent: { key, ...mods }, preventDefault: vi.fn() });
+      input().props.onKeyPress({ nativeEvent: { key, ...mods }, preventDefault });
       await Promise.resolve();
     });
+    return preventDefault;
   };
 
   return { onConfigureChat, onDraftOverride, pressShortcut };
@@ -557,5 +562,54 @@ describe("Composer runtime agent controls UI & shortcuts", () => {
       await Promise.resolve();
     });
     expect(state.toastError).toHaveBeenCalledWith("daemon unreachable");
+  });
+
+  it("consumes rapid Shift+Tab presses without losing focus and skips unattended modes while running", async () => {
+    let resolveFirst!: () => void;
+    const firstPending = new Promise<void>((resolve) => {
+      resolveFirst = resolve;
+    });
+    const onConfigureChat = vi
+      .fn<(patch: ChatConfigPatch) => Promise<void>>()
+      .mockImplementationOnce(() => firstPending)
+      .mockResolvedValue(undefined);
+
+    const runningEntry: ProviderCatalogEntry = {
+      ...providerEntry,
+      modes: [
+        { id: "default", label: "Default" },
+        { id: "auto", label: "Auto", isUnattended: false },
+        { id: "plan", label: "Plan" },
+        { id: "full-access", label: "Full access", isUnattended: true, colorTier: "dangerous" },
+      ],
+    };
+
+    const { pressShortcut } = await mountComposer({
+      agentStatus: "running",
+      running: true,
+      providerEntry: runningEntry,
+      onConfigureChat,
+    });
+
+    // Starts at Auto: press 1 -> Plan, press 2 while RPC #1 is still pending -> skips full-access -> Default!
+    const pd1 = await pressShortcut("Tab", { shiftKey: true });
+    expect(pd1).toHaveBeenCalledTimes(1);
+    expect(root!.root.findByProps({ accessibilityLabel: "Mode: Plan" })).toBeTruthy();
+
+    const pd2 = await pressShortcut("Tab", { shiftKey: true });
+    expect(pd2).toHaveBeenCalledTimes(1);
+    expect(root!.root.findByProps({ accessibilityLabel: "Mode: Default" })).toBeTruthy();
+
+    expect(onConfigureChat).toHaveBeenCalledTimes(1);
+    expect(onConfigureChat).toHaveBeenNthCalledWith(1, { modeId: "plan" });
+
+    await act(async () => {
+      resolveFirst();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+
+    expect(onConfigureChat).toHaveBeenCalledTimes(2);
+    expect(onConfigureChat).toHaveBeenNthCalledWith(2, { modeId: "default" });
   });
 });

@@ -47,6 +47,8 @@ export interface ProviderModeOption {
   id: string;
   label: string;
   description?: string;
+  colorTier?: string;
+  isUnattended?: boolean;
 }
 
 export interface ProviderCatalogEntry {
@@ -246,6 +248,67 @@ export function nextCycleId(options: readonly { id: string }[], currentId: strin
   if (options.length < 2) return null;
   const index = options.findIndex((option) => option.id === currentId);
   return options[(index + 1) % options.length]!.id;
+}
+
+/** Matches Paseo's `isUnattendedMode` check for modes like Antigravity/Codex `full-access`. */
+export function isUnattendedMode(
+  mode: ProviderModeOption,
+  providerModes?: readonly ProviderModeOption[],
+): boolean {
+  if (mode.isUnattended !== undefined) return mode.isUnattended === true;
+  const catalogMatch = providerModes?.find((entry) => entry.id === mode.id);
+  if (catalogMatch?.isUnattended !== undefined) return catalogMatch.isUnattended === true;
+  return (catalogMatch?.colorTier ?? mode.colorTier) === "dangerous";
+}
+
+/**
+ * Picks the next mode for `Shift+Tab` cycling. While a turn or permission prompt is active and
+ * the chat isn't already in an unattended mode, ACP runtimes reject switching into `full-access`,
+ * so we skip unattended modes to avoid stalling the cycle instead of looping into an error.
+ */
+export function nextCycleModeId(
+  modes: readonly ProviderModeOption[],
+  currentId: string | null,
+  options?: { skipUnattended?: boolean; providerModes?: readonly ProviderModeOption[] },
+): string | null {
+  if (modes.length < 2) return null;
+  if (options?.skipUnattended) {
+    const currentMode = currentId ? modes.find((mode) => mode.id === currentId) : undefined;
+    if (!currentMode || !isUnattendedMode(currentMode, options.providerModes)) {
+      const attended = modes.filter((mode) => !isUnattendedMode(mode, options.providerModes));
+      if (attended.length >= 2) return nextCycleId(attended, currentId);
+    }
+  }
+  return nextCycleId(modes, currentId);
+}
+
+/** Overlays in-flight optimistic live config changes onto resolved composer controls. */
+export function applyOptimisticControlPatch(
+  controls: ResolvedChatControls,
+  patch: ChatConfigPatch | null | undefined,
+): ResolvedChatControls {
+  if (!patch) return controls;
+  const modelId = patch.modelId !== undefined ? patch.modelId : controls.modelId;
+  const selectedModel = modelId ? controls.models.find((model) => model.id === modelId) : undefined;
+  const thinkingOptions = patch.modelId !== undefined ? (selectedModel?.thinkingOptions ?? []) : controls.thinkingOptions;
+  const thinkingOptionId =
+    thinkingOptions.length > 0
+      ? (patch.thinkingOptionId !== undefined ? patch.thinkingOptionId : controls.thinkingOptionId)
+      : null;
+  const modeId = patch.modeId !== undefined ? patch.modeId : controls.modeId;
+  return {
+    ...controls,
+    modelId,
+    modelLabel: (modelId ? controls.models.find((model) => model.id === modelId)?.label : undefined) ?? modelId ?? controls.modelLabel,
+    thinkingOptions,
+    thinkingOptionId,
+    thinkingLabel:
+      thinkingOptions.length > 0
+        ? ((thinkingOptionId ? thinkingOptions.find((option) => option.id === thinkingOptionId)?.label : undefined) ?? thinkingOptionId ?? null)
+        : null,
+    modeId,
+    modeLabel: (modeId ? controls.modes.find((mode) => mode.id === modeId)?.label : undefined) ?? modeId ?? null,
+  };
 }
 
 /** Lucide icon matching Paseo's mode control affordances. */

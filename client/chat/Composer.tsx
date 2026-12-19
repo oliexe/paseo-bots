@@ -25,8 +25,10 @@ import { ContextMeter } from "./composer/ContextMeter";
 import { AgentControls } from "./composer/AgentControls";
 import type { PickerRefreshResult } from "./composer/ModelProfilePicker";
 import {
+  applyOptimisticControlPatch,
   draftOverrideFromPatch,
   nextCycleId,
+  nextCycleModeId,
   resolveChatControls,
   resolveComposerControlShortcut,
   stagedSwitchFromPatch,
@@ -209,7 +211,10 @@ function ChatComposer({
   const [commandState, setCommandState] = useState<{ agentId: string; commands: SlashCommand[]; error: string | null } | null>(null);
   const [activeCommand, setActiveCommand] = useState(0);
   const [commandsDismissed, setCommandsDismissed] = useState(false);
-  const [configuring, setConfiguring] = useState(false);
+  const [optimisticPatch, setOptimisticPatch] = useState<ChatConfigPatch | null>(null);
+  const optimisticRef = useRef<ChatConfigPatch | null>(null);
+  const pendingPatchRef = useRef<ChatConfigPatch>({});
+  const flushingRef = useRef(false);
   const [inputFocused, setInputFocused] = useState(false);
 
   const openModelRef = useRef<(() => void) | null>(null);
@@ -657,7 +662,7 @@ function ChatComposer({
     agentId && host.isLocal && supportsProviderSwitching && stagedSwitch && agent?.provider && stagedSwitch.provider !== agent.provider
       ? stagedSwitch
       : null;
-  const controls = useMemo(
+  const baseControls = useMemo(
     () =>
       resolveChatControls({
         bot,
@@ -670,9 +675,43 @@ function ChatComposer({
       }),
     [bot, agent, providerEntry, draftOverride, activeStagedSwitch, host.isLocal, t],
   );
+  const controls = useMemo(
+    () => applyOptimisticControlPatch(baseControls, agentId !== null && !activeStagedSwitch ? optimisticPatch : null),
+    [baseControls, optimisticPatch, agentId, activeStagedSwitch],
+  );
 
-  const applyControlPatch = async (patch: ChatConfigPatch) => {
-    if (!controls.canEdit || configuring) return;
+  const flushLivePatches = async () => {
+    if (flushingRef.current || !onConfigureChat) return;
+    flushingRef.current = true;
+    try {
+      while (mounted.current) {
+        const next = pendingPatchRef.current;
+        if (Object.keys(next).length === 0) break;
+        pendingPatchRef.current = {};
+        await onConfigureChat(next);
+      }
+    } catch (error) {
+      pendingPatchRef.current = {};
+      optimisticRef.current = null;
+      if (mounted.current) {
+        setOptimisticPatch(null);
+        toast.error(t("composer.controls.updateError", { error: errorText(error) }));
+      }
+    } finally {
+      flushingRef.current = false;
+      if (mounted.current) {
+        if (Object.keys(pendingPatchRef.current).length > 0) {
+          void flushLivePatches();
+        } else {
+          optimisticRef.current = null;
+          setOptimisticPatch(null);
+        }
+      }
+    }
+  };
+
+  const applyControlPatch = (patch: ChatConfigPatch) => {
+    if (!controls.canEdit) return;
     if (agentId === null) {
       onDraftOverride?.(draftOverrideFromPatch(patch, controls.models));
       return;
@@ -682,24 +721,31 @@ function ChatComposer({
       return;
     }
     if (!onConfigureChat) return;
-    setConfiguring(true);
-    try {
-      await onConfigureChat(patch);
-    } catch (error) {
-      toast.error(t("composer.controls.updateError", { error: errorText(error) }));
-    } finally {
-      if (mounted.current) setConfiguring(false);
-    }
+    const nextOptimistic: ChatConfigPatch = { ...(optimisticRef.current ?? {}), ...patch };
+    optimisticRef.current = nextOptimistic;
+    setOptimisticPatch(nextOptimistic);
+    pendingPatchRef.current = { ...pendingPatchRef.current, ...patch };
+    void flushLivePatches();
   };
 
   const cycleThinking = () => {
-    const next = nextCycleId(controls.thinkingOptions, controls.thinkingOptionId);
-    if (next) void applyControlPatch({ thinkingOptionId: next });
+    const activeThinkingId =
+      optimisticRef.current?.thinkingOptionId !== undefined ? optimisticRef.current.thinkingOptionId : controls.thinkingOptionId;
+    const next = nextCycleId(controls.thinkingOptions, activeThinkingId);
+    if (next) applyControlPatch({ thinkingOptionId: next });
   };
 
   const cycleMode = () => {
-    const next = nextCycleId(controls.modes, controls.modeId);
-    if (next) void applyControlPatch({ modeId: next });
+    const activeModeId = optimisticRef.current?.modeId !== undefined ? optimisticRef.current.modeId : controls.modeId;
+    const skipUnattended =
+      agentId !== null &&
+      !activeStagedSwitch &&
+      (running || agent?.status === "initializing" || permissions.length > 0);
+    const next = nextCycleModeId(controls.modes, activeModeId, {
+      skipUnattended,
+      providerModes: providerEntry?.modes,
+    });
+    if (next) applyControlPatch({ modeId: next });
   };
 
   const archived = Boolean(agent?.archivedAt);
@@ -714,17 +760,17 @@ function ChatComposer({
   useBotActionHandler(
     COMPOSER_ACTIONS.modelToggle,
     () => openModelRef.current?.(),
-    { enabled: showControls && !configuring && canOpenModelPicker, scope: shortcutScope },
+    { enabled: showControls && canOpenModelPicker, scope: shortcutScope },
   );
   useBotActionHandler(
     COMPOSER_ACTIONS.effortCycle,
     cycleThinking,
-    { enabled: showControls && controls.canEdit && !configuring && controls.thinkingOptions.length >= 2, scope: shortcutScope },
+    { enabled: showControls && controls.canEdit && controls.thinkingOptions.length >= 2, scope: shortcutScope },
   );
   useBotActionHandler(
     COMPOSER_ACTIONS.modeCycle,
     cycleMode,
-    { enabled: showControls && controls.canEdit && !configuring && controls.modes.length >= 2, scope: shortcutScope },
+    { enabled: showControls && controls.canEdit && controls.modes.length >= 2, scope: shortcutScope },
   );
 
   // ------------------------------------------------------------ keys
@@ -746,7 +792,7 @@ function ChatComposer({
     if (menuVisible && key.key === "Escape") return consume(() => setCommandsDismissed(true));
     // Paseo's Escape shortcut interrupts the agent.
     if (key.key === "Escape" && canInterrupt) return consume(() => void stop());
-    if (!hasPluginShortcuts && showControls && hasEditableControls && !configuring) {
+    if (!hasPluginShortcuts && showControls && hasEditableControls) {
       const shortcut = resolveComposerControlShortcut(key);
       if (shortcut === "model" && canOpenModelPicker) return consume(() => openModelRef.current?.());
       if (shortcut === "effort" && controls.canEdit && controls.thinkingOptions.length >= 2) return consume(cycleThinking);
@@ -893,11 +939,11 @@ function ChatComposer({
                     showAgentControls={showControls}
                     stepsLevel={stepsLevel}
                     onStepsLevelChange={onStepsLevelChange}
-                    busy={configuring}
+                    busy={false}
                     openModelRef={openModelRef}
                     onDraftOverride={onDraftOverride}
                     onStageSwitch={agentId !== null ? onStageSwitch : undefined}
-                    onPatch={(patch) => void applyControlPatch(patch)}
+                    onPatch={(patch) => applyControlPatch(patch)}
                   />
                 ) : null}
               </View>
