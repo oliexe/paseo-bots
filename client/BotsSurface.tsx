@@ -584,7 +584,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       .then(() => toast.show(done, { variant: "success" }))
       .catch(() => toast.error(t("surface.unableToCopy")));
 
-  const openBotMenu = (bot: Bot, anchor: LayoutRectangle, source: MenuSource) => {
+  const openBotMenu = (bot: Bot, anchor: LayoutRectangle, source: MenuSource, currentChatId?: string | null) => {
     const botHost = resolveHost(bot.hostId);
     const chats = queryClient.getQueryData<PaseoAgent[]>(["paseo-bots", "chats", botHost.key, bot.id]) ?? [];
     const workspaceId = chats.find((chat) => chat.workspaceId)?.workspaceId;
@@ -595,6 +595,9 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       width: 220,
       title: t("menus.botActions"),
       entries: botMenuEntries({
+        onArchiveChat: currentChatId && botHost.api
+          ? () => archiveChat(bot, botHost, currentChatId, "archive-agent", selectionKey)
+          : undefined,
         bot,
         onOpenInPaseo: openWorkspace && workspaceId && botHost.online ? () => openWorkspace({ workspaceId, serverId: botHost.key }) : undefined,
         onOpenSettings: () => openPanel(bot, layout.compact ? null : "identity"),
@@ -851,7 +854,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   /** The chat header's bot menu has no anchor of its own; hang it from the pane's top-right corner. */
   const openBotMenuFromPane = (bot: Bot) =>
     void measureAnchor(paneRef).then((rect) =>
-      openBotMenu(bot, rect ? { x: rect.x + rect.width - 44, y: rect.y, width: 36, height: 36 } : { x: 0, y: 0, width: 0, height: 0 }, "kebab"),
+      openBotMenu(bot, rect ? { x: rect.x + rect.width - 44, y: rect.y, width: 36, height: 36 } : { x: 0, y: 0, width: 0, height: 0 }, "kebab", selection?.chatId),
     );
 
   const sidebar = (
@@ -934,7 +937,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       keyboardOpen={keyboardOpen}
       typeVersion={typeVersion}
       onBack={ownBack ? () => openScreen!({ screenId: "bots" }) : layout.compact && !routed ? () => setSelection(null) : undefined}
-      onBotMenu={(anchor) => (anchor ? openBotMenu(selectedBot, anchor, "kebab") : openBotMenuFromPane(selectedBot))}
+      onBotMenu={(anchor) => (anchor ? openBotMenu(selectedBot, anchor, "kebab", selection.chatId) : openBotMenuFromPane(selectedBot))}
       onTogglePanel={() => routed ? openPanel(selectedBot, null) : setPanel({ open: !panel.open, section: panel.section })}
       onStarted={onStarted}
       openNativeChat={canEmbed ? openNativeChat : undefined}

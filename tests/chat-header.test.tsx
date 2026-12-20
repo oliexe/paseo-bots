@@ -9,7 +9,9 @@ import { makeBot } from "./helpers";
 const device = new DeviceStore();
 const bot = makeBot({ cwd: "/work" });
 const menu = vi.fn<(spec: MenuSpec) => void>();
-const host = { key: "local", isLocal: true, online: true, api: {} };
+const archive = vi.fn(async () => {});
+const ref = vi.fn((_id: string) => ({ archive }));
+const host = { key: "local", isLocal: true, online: true, api: { agents: { ref } } };
 
 vi.mock("@getpaseo/plugin/client", () => ({
   useRpc: () => async () => ({ systemPrompt: "" }),
@@ -23,7 +25,7 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
 }));
 vi.mock("@tanstack/react-query", () => ({
   useQuery: () => ({}),
-  useQueryClient: () => ({ getQueryData: () => [{ workspaceId: "workspace" }], invalidateQueries: vi.fn() }),
+  useQueryClient: () => ({ cancelQueries: vi.fn(), setQueryData: vi.fn(), getQueryData: () => [{ workspaceId: "workspace" }], invalidateQueries: vi.fn() }),
 }));
 vi.mock("../shared/chat", async (load) => ({
   ...await load<typeof import("../shared/chat")>(),
@@ -117,12 +119,24 @@ describe("chat header", () => {
     return { root, props, navigation, openScreen, press, header, choose };
   };
 
+  it("archives the selected conversation only from its header", async () => {
+    const { root, choose } = await mount(false);
+    act(() => root.root.findByType("BotSidebar" as never).props.onBotMenu(bot, {}, "kebab"));
+    expect(menu.mock.calls.at(-1)![0].entries!).not.toContainEqual(expect.objectContaining({ label: "Archive chat" }));
+    await choose("Archive chat");
+    expect(ref).toHaveBeenCalledWith("existing");
+    expect(archive).toHaveBeenCalledTimes(1);
+    expect(root.root.findAllByType("Composer" as never)).toHaveLength(0);
+    act(() => root.unmount());
+  });
+
   it("keeps bot actions clean, embeds temporary attach chat with a 1-tap return bar, and shifts only side columns", async () => {
     const { root, navigation, press, header, choose } = await mount(false);
     const padding = () => root.root.find((node) => node.props.collapsable === false && node.props.style?.paddingBottom !== undefined).props.style.paddingBottom;
     expect(padding()).toBe(280);
-    // Header menu stays pure Bot actions with no extra Paseo chat toggles.
-    expect((await header()).slice(0, 2)).toMatchObject([
+    expect((await header()).slice(0, 4)).toMatchObject([
+      { label: "Archive chat", icon: "Archive" },
+      { kind: "separator" },
       { label: "Open bot settings", icon: "Settings" },
       { label: "Open in Paseo", icon: "ExternalLink" },
     ]);
@@ -163,6 +177,7 @@ describe("chat header", () => {
   it("embeds a newly created draft chat via composer attach with a 1-tap return bar on its compact route", async () => {
     const { root, props, navigation, openScreen, header, press } = await mount(true);
     const labels = (await header()).flatMap((item) => (item.kind === "separator" ? [] : [item.label]));
+    expect(labels).not.toContain("Archive chat");
     expect(labels[0]).toBe("Open bot settings");
     expect(labels).not.toContain("View in Paseo chat");
     expect(labels).not.toContain("Use Paseo chat on this device");
@@ -179,4 +194,3 @@ describe("chat header", () => {
     act(() => root.unmount());
   });
 });
-

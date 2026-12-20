@@ -441,6 +441,7 @@ function DialogButton({ colors, label, primary, disabled, onPress }: { colors: C
 // ------------------------------------------------------------------ menus
 
 export interface BotMenuActions {
+  onArchiveChat?: () => void;
   bot: Bot;
   /** Set when the host exposes navigation and the bot's workspace is known. */
   onOpenInPaseo?: () => void;
@@ -464,6 +465,10 @@ export interface BotMenuActions {
 export function botMenuEntries(actions: BotMenuActions): MenuEntry[] {
   const { bot } = actions;
   const entries: MenuEntry[] = [{ label: tr(surfaceStrings, "menus.openBotSettings"), icon: "Settings", onSelect: actions.onOpenSettings }];
+  if (actions.onArchiveChat) entries.unshift(
+    { label: tr(surfaceStrings, "menus.archive"), icon: "Archive", onSelect: actions.onArchiveChat },
+    { kind: "separator" },
+  );
   if (actions.onOpenInPaseo) entries.push({ label: tr(surfaceStrings, "menus.openInPaseo"), icon: "ExternalLink", onSelect: actions.onOpenInPaseo });
   entries.push({ label: bot.pinned ? tr(surfaceStrings, "menus.unpin") : tr(surfaceStrings, "menus.pinToTop"), icon: bot.pinned ? "PinOff" : "Pin", onSelect: actions.onTogglePin });
   entries.push({ label: actions.inSidebar ? tr(surfaceStrings, "menus.removeFromSidebar") : tr(surfaceStrings, "menus.showInSidebar"), icon: actions.inSidebar ? "PanelLeftClose" : "PanelLeft", onSelect: actions.onToggleSidebar });
