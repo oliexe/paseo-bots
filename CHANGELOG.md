@@ -2,6 +2,40 @@
 
 Release Please writes this file from conventional commit messages (`feat:`, `fix:`, `perf:`, `docs:`).
 
+## [0.9.0](https://github.com/oliexe/paseo-bots/compare/v0.8.0...v0.9.0) (2026-12-20)
+
+
+### Features
+
+* add in-picker profile editor, provider option controls, and per-bot selection memory ([e1fdbb6](https://github.com/oliexe/paseo-bots/commit/e1fdbb6be9f2d5d09f43a0583c5a23a05a39aa0c))
+* add Paseo-style profile/provider model picker, provider switching, and Shift+Tab mode shortcut ([252fc04](https://github.com/oliexe/paseo-bots/commit/252fc04ef1d423af6df6650d63f0807b628733a7))
+* allow bot chats to start without a first turn ([2162a02](https://github.com/oliexe/paseo-bots/commit/2162a022e19e1b3caa7c27f870e3775c73347440))
+* archive the current chat from its header menu ([20f946b](https://github.com/oliexe/paseo-bots/commit/20f946b4b41fd3acb009754750fcd39a34598879)), closes [#89](https://github.com/oliexe/paseo-bots/issues/89)
+* collapse sidebar to 56pt mini rail with chevron toggle and touch resize ([2a362b6](https://github.com/oliexe/paseo-bots/commit/2a362b6099e1facd7501f5df5a2d02fbc196e874))
+* let mobile drafts open Paseo attachments before the first message ([48f7658](https://github.com/oliexe/paseo-bots/commit/48f765807c312e83ddaaaa612f733438648cf3b8))
+* open Paseo attachments inside bot chats and avoid double keyboard padding ([88f2d78](https://github.com/oliexe/paseo-bots/commit/88f2d78cebc6745ae726a77cb7db4da5b0678b3b))
+* search cached chat titles and pins in the sidebar ([882661c](https://github.com/oliexe/paseo-bots/commit/882661ca4e9e829a3819b4fb7959a484903ac5ef)), closes [#90](https://github.com/oliexe/paseo-bots/issues/90)
+* support drag-and-drop bot reordering in sidebar ([2c99689](https://github.com/oliexe/paseo-bots/commit/2c996892502c33e8c83a27a043eb9858f9264e20))
+
+
+### Bug fixes
+
+* address self-review issues in profile editor, option persistence, and live profile apply ([0c74086](https://github.com/oliexe/paseo-bots/commit/0c740867c89625bbc02d292fe86b054832578804))
+* avoid duplicating transferred draft text when keeping attachments ([cd01e3b](https://github.com/oliexe/paseo-bots/commit/cd01e3bd6b1c34c72f558a22f773c7d97d418b01))
+* **chat:** keep mobile inputs visible above the Android keyboard ([f1c2df3](https://github.com/oliexe/paseo-bots/commit/f1c2df34f5e6fd66bc153de0e2a9768235e44b3a))
+* **chat:** use a forward Android list to keep card inputs in view ([1bb76d3](https://github.com/oliexe/paseo-bots/commit/1bb76d3797f9edd357c49a22f21ceabb15af470f))
+* queue rapid Shift+Tab mode cycles without losing focus and skip unattended modes mid-turn ([99c796e](https://github.com/oliexe/paseo-bots/commit/99c796efe7d71c8c14cd13eaf3644ce9262d4f7b))
+* **rail:** use map() for chat popover entries to avoid Hermes loop closure bug ([02187c9](https://github.com/oliexe/paseo-bots/commit/02187c9a8e431aa1e9df3563abf7b101003addb4))
+* refine resize handle layering, rail identity, and drag previews ([76a3057](https://github.com/oliexe/paseo-bots/commit/76a30575657828c747976c82a7932f7a5af8b110))
+* restore native sidebar scroll position across chat routes ([33def3b](https://github.com/oliexe/paseo-bots/commit/33def3ba8afa387dfbd05e086fba28855eac3474))
+* surface refresh errors, track keyboard scroll, and drop unreachable closed hint ([415e7f5](https://github.com/oliexe/paseo-bots/commit/415e7f50082f7d070d54e9007f0261df6fa61c73))
+* unstick native sidebar restore on sub-pixel and shortened lists ([e015367](https://github.com/oliexe/paseo-bots/commit/e0153672666a60346e4ff17729be19097055ed15))
+
+
+### Performance
+
+* hibernate hidden screens, patch chat cache in-memory, and optimize chat streaming ([6857259](https://github.com/oliexe/paseo-bots/commit/6857259e8a57cd149ebcfd19beeba867c99545e2))
+
 ## [0.8.0](https://github.com/oliexe/paseo-bots/compare/v0.7.0...v0.8.0) (2026-12-19)
 
 
