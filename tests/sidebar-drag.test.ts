@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { SidebarChatDragState } from "../client/web";
+import type { SidebarBotDragState, SidebarChatDragState } from "../client/web";
 
 let mockOs = "web";
 vi.mock("react-native", () => ({ Platform: { get OS() { return mockOs; } } }));
@@ -345,5 +345,163 @@ describe("listenForSidebarChatReorder", () => {
     });
     expect(nativeHarness.groupListeners.size).toBe(0);
     stopNative();
+  });
+});
+
+function createVariableBotHarness(groupsSpec: Array<{ id: string; top: number; bottom: number }>) {
+  const winListeners = new Map<string, Set<Listener>>();
+  const listListeners = new Map<string, Set<Listener>>();
+  const bodyStyle: Record<string, string | undefined> = { cursor: "auto", userSelect: "text" };
+
+  vi.stubGlobal("document", { body: { appendChild: vi.fn(), style: bodyStyle } });
+  vi.stubGlobal("window", {
+    addEventListener: (type: string, cb: Listener) => {
+      let set = winListeners.get(type);
+      if (!set) { set = new Set(); winListeners.set(type, set); }
+      set.add(cb);
+    },
+    removeEventListener: (type: string, cb: Listener) => {
+      winListeners.get(type)?.delete(cb);
+    },
+  });
+
+  const prefix = "bot-group-";
+  const selector = `[data-testid^="${prefix}"]`;
+
+  const items = groupsSpec.map(({ id, top, bottom }) => {
+    const style: Record<string, string | undefined> = {};
+    const groupEl = {
+      style,
+      getAttribute: (name: string) => (name === "data-testid" ? `${prefix}${id}` : null),
+      getBoundingClientRect: () => ({ top, bottom }),
+      closest: (sel: string) => (sel === selector ? groupEl : null),
+    };
+    const handleTarget = {
+      closest: (sel: string) => {
+        if (sel === '[data-testid^="bot-row-"]' || sel === selector) return groupEl;
+        return null;
+      },
+    };
+    const actionsTarget = {
+      closest: (sel: string) => {
+        if (sel === '[data-testid="bot-row-actions"]') return {};
+        if (sel === '[data-testid^="bot-row-"]' || sel === selector) return groupEl;
+        return null;
+      },
+    };
+    const chatChildTarget = {
+      closest: (sel: string) => (sel === selector ? groupEl : null),
+    };
+    return { id, groupEl, style, handleTarget, actionsTarget, chatChildTarget };
+  });
+
+  const scrollableNode = {
+    scrollTop: 0,
+    scrollHeight: 800,
+    clientHeight: 600,
+    contains: (node: unknown) => items.some((entry) => entry.groupEl === node),
+    querySelectorAll: (sel: string) => (sel === selector ? items.map((entry) => entry.groupEl) : []),
+    getBoundingClientRect: () => ({ top: 0, bottom: 600 }),
+    scroll: vi.fn(({ top }: { top: number }) => { scrollableNode.scrollTop = top; }),
+    addEventListener: (type: string, cb: Listener) => {
+      let set = listListeners.get(type);
+      if (!set) { set = new Set(); listListeners.set(type, set); }
+      set.add(cb);
+    },
+    removeEventListener: (type: string, cb: Listener) => {
+      listListeners.get(type)?.delete(cb);
+    },
+  };
+  const scrollList = { getScrollableNode: () => scrollableNode };
+
+  const emitList = (type: string, event: unknown) => {
+    for (const cb of [...(listListeners.get(type) ?? [])]) cb(event);
+  };
+  const emitWindow = (type: string, event: unknown) => {
+    for (const cb of [...(winListeners.get(type) ?? [])]) cb(event);
+  };
+
+  return { items, scrollList, bodyStyle, emitList, emitWindow };
+}
+
+describe("listenForSidebarBotReorder", () => {
+  it("reorders variable-height BotGroups down and up using leading-edge thresholds without overlap", async () => {
+    vi.useFakeTimers();
+    const harness = createVariableBotHarness([
+      { id: "b0", top: 0, bottom: 320 },
+      { id: "b1", top: 320, bottom: 400 },
+      { id: "b2", top: 400, bottom: 480 },
+    ]);
+    const { listenForSidebarBotReorder } = await import("../client/web");
+    const states: SidebarBotDragState[] = [];
+    const onDrop = vi.fn();
+
+    const dispose = listenForSidebarBotReorder(harness.scrollList, {
+      enabled: true,
+      dragSurfaceBackground: "#1e1e1e",
+      getPartition: () => "unpinned",
+      onStateChange: (state) => states.push(state),
+      onDrop,
+    });
+
+    // Grab tall b0 (0..320) by its header at y=16, drag down 130px: b0.bottom=450 >= b2.mid(440) => targetIndex=2
+    harness.emitList("pointerdown", { button: 0, pointerId: 1, clientX: 40, clientY: 16, target: harness.items[0]!.handleTarget });
+    harness.emitWindow("pointermove", { pointerId: 1, clientX: 40, clientY: 146, preventDefault: vi.fn() });
+
+    expect(harness.items[0]!.style.backgroundColor).toBe("#1e1e1e");
+    expect(harness.items[0]!.style.borderRadius).toBe("8px");
+    expect(harness.items[1]!.style.transform).toBe("translate3d(0px, -320px, 0px)");
+    expect(harness.items[2]!.style.transform).toBe("translate3d(0px, -320px, 0px)");
+
+    harness.emitWindow("pointerup", { pointerId: 1, clientX: 40, clientY: 146 });
+    expect(states).toEqual([{ draggedBotId: "b0" }, { draggedBotId: null }]);
+    expect(onDrop).toHaveBeenCalledWith("b0", 2);
+    expect(harness.items[0]!.style.backgroundColor).toBe("");
+
+    // Now drag short b2 (400..480) upward past tall b0 (0..320, mid=160) -> dy = -260 => b2.top = 140 <= 160
+    onDrop.mockReset();
+    harness.emitList("pointerdown", { button: 0, pointerId: 2, clientX: 40, clientY: 416, target: harness.items[2]!.handleTarget });
+    harness.emitWindow("pointermove", { pointerId: 2, clientX: 40, clientY: 156, preventDefault: vi.fn() });
+    expect(harness.items[0]!.style.transform).toBe("translate3d(0px, 80px, 0px)");
+    expect(harness.items[1]!.style.transform).toBe("translate3d(0px, 80px, 0px)");
+
+    harness.emitWindow("pointerup", { pointerId: 2, clientX: 40, clientY: 156 });
+    expect(onDrop).toHaveBeenCalledWith("b2", 0);
+    dispose();
+  });
+
+  it("ignores action buttons, inner ChatRows, non-draggable leads, and clamps partitions", async () => {
+    const harness = createVariableBotHarness([
+      { id: "lead", top: 0, bottom: 80 },
+      { id: "m1", top: 80, bottom: 160 },
+      { id: "m2", top: 160, bottom: 240 },
+    ]);
+    const { listenForSidebarBotReorder } = await import("../client/web");
+    const onDrop = vi.fn();
+
+    const dispose = listenForSidebarBotReorder(harness.scrollList, {
+      enabled: true,
+      getPartition: (id) => (id === "lead" ? null : "member"),
+      onStateChange: vi.fn(),
+      onDrop,
+    });
+
+    // Actions (+ / kebab), inner chat rows, and lead header do not drag
+    for (const target of [harness.items[1]!.actionsTarget, harness.items[1]!.chatChildTarget, harness.items[0]!.handleTarget]) {
+      harness.emitList("pointerdown", { button: 0, pointerId: 5, clientX: 40, clientY: 96, target });
+      harness.emitWindow("pointermove", { pointerId: 5, clientX: 40, clientY: 200 });
+      harness.emitWindow("pointerup", { pointerId: 5, clientX: 40, clientY: 200 });
+    }
+    expect(onDrop).not.toHaveBeenCalled();
+
+    // Dragging m2 way up past lead clamps at m1 (index 1), never crossing index 0
+    harness.emitList("pointerdown", { button: 0, pointerId: 6, clientX: 40, clientY: 176, target: harness.items[2]!.handleTarget });
+    harness.emitWindow("pointermove", { pointerId: 6, clientX: 40, clientY: -100, preventDefault: vi.fn() });
+    expect(harness.items[2]!.style.transform).toBe("translate3d(0px, -80px, 0px) scale(1.01)");
+    expect(harness.items[0]!.style.transform).toBeUndefined();
+    expect(harness.items[1]!.style.transform).toBe("translate3d(0px, 80px, 0px)");
+    harness.emitWindow("pointerup", { pointerId: 6, clientX: 40, clientY: -100 });
+    expect(onDrop).toHaveBeenCalledWith("m2", 1);
+    dispose();
   });
 });

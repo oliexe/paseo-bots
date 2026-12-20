@@ -16,7 +16,7 @@ import { ui } from "./typography";
 import { SearchField } from "./panel/controls";
 import { contextMenuProps, measureAnchor } from "./ui/Menu";
 import { tooltip } from "./ui/Tooltip";
-import { listenForSidebarChatReorder, trackSidebarPosition, type SidebarChatDragState } from "./web";
+import { listenForSidebarBotReorder, listenForSidebarChatReorder, trackSidebarPosition, type SidebarBotDragState, type SidebarChatDragState } from "./web";
 import { useStrings } from "./i18n";
 import { surfaceStrings } from "./i18n/surface";
 
@@ -68,6 +68,7 @@ interface BotSidebarProps {
   onBotMenu(bot: Bot, anchor: LayoutRectangle, source: MenuSource): void;
   onChatMenu(bot: Bot, chat: PaseoAgent, anchor: LayoutRectangle, source: MenuSource, context: ChatMenuContext): void;
   onReorderChats(botId: string, order: string[]): void;
+  onReorderBots?(botId: string, targetIndex: number): void;
   onDisplayMenu(anchor: LayoutRectangle): void;
   onEditTeam(group: BotGroup): void;
   onTeamMap(): void;
@@ -107,6 +108,17 @@ export function BotSidebar(props: BotSidebarProps) {
   const listedBots = new Map(shown.map((bot) => [bot.id, bot]));
   const pins = listUi.pinnedChats.filter((pin) => listedBots.has(pin.botId));
   const leadId = openTab?.group?.leadId ?? null;
+  const botDragState = useBotDragReorder({
+    listRef,
+    bots: shown,
+    leadId,
+    isTeam: !!openTab?.group,
+    enabled: terms.length === 0,
+    dragSurfaceBackground: tokens.surfaceSidebar,
+    onReorderBots: props.onReorderBots,
+    beforeDrop: () => capturePosition.current(),
+  });
+  const botDragActive = botDragState.draggedBotId !== null;
   if (props.splash && bots.length === 0 && hiddenArchivedCount === 0 && pins.length === 0 && !openTab) {
     return (
       <View style={{ flex: 1, paddingBottom: bottomInset, backgroundColor: tokens.surfaceSidebar }}>
@@ -140,7 +152,18 @@ export function BotSidebar(props: BotSidebarProps) {
         {pins.length > 0 ? <PinnedSection {...rowProps} pins={pins} botById={listedBots} tokens={tokens} /> : null}
         {available.length > 0 || hiddenArchivedCount > 0 ? <SectionHeader colors={colors} onDisplayMenu={props.onDisplayMenu} /> : null}
         {shown.map((bot) => (
-          <BotGroup key={bot.id} {...rowProps} tokens={tokens} bot={bot} lead={bot.id === leadId} pinnedIds={pinnedIds} listRef={listRef} capturePosition={capturePosition} />
+          <BotGroup
+            key={bot.id}
+            {...rowProps}
+            tokens={tokens}
+            bot={bot}
+            lead={bot.id === leadId}
+            pinnedIds={pinnedIds}
+            listRef={listRef}
+            capturePosition={capturePosition}
+            botDragging={botDragState.draggedBotId === bot.id}
+            botDragActive={botDragActive}
+          />
         ))}
         {terms.length > 0 && shown.length === 0 ? <EmptyState colors={colors} title={t("sidebar.noMatchTitle")} description={t("sidebar.noMatchDescription")} action={{ icon: "X", label: t("sidebar.clearSearch"), onPress: () => setQuery("") }} /> : openTab?.group && shown.length === 0 ? (
           <EmptyState colors={colors} title={t("sidebar.emptyTeamTitle")} description={t("sidebar.emptyTeamDescription")} action={{ icon: "Pencil", label: t("sidebar.editTeam"), onPress: () => onEditTeam(openTab.group!) }} />
@@ -160,6 +183,77 @@ export function BotSidebar(props: BotSidebarProps) {
       <Footer colors={colors} touch={props.touch} onNewBot={onNewBot} onTeamMap={onTeamMap} />
     </View>
   );
+}
+
+// ------------------------------------------------------------------ bot drag reorder
+
+function useBotDragReorder({
+  listRef,
+  bots,
+  leadId,
+  isTeam,
+  enabled = true,
+  dragSurfaceBackground,
+  onReorderBots,
+  beforeDrop,
+}: {
+  listRef: RefObject<NativeScrollView | null>;
+  bots: readonly Bot[];
+  leadId: string | null;
+  isTeam: boolean;
+  enabled?: boolean;
+  dragSurfaceBackground?: string;
+  onReorderBots?: (botId: string, targetIndex: number) => void;
+  beforeDrop?: () => void;
+}): SidebarBotDragState {
+  const [dragState, setDragState] = useState<SidebarBotDragState>({ draggedBotId: null });
+  const botsRef = useRef(bots);
+  botsRef.current = bots;
+  const leadIdRef = useRef(leadId);
+  leadIdRef.current = leadId;
+  const isTeamRef = useRef(isTeam);
+  isTeamRef.current = isTeam;
+  const onReorderBotsRef = useRef(onReorderBots);
+  onReorderBotsRef.current = onReorderBots;
+  const beforeDropRef = useRef(beforeDrop);
+  beforeDropRef.current = beforeDrop;
+  const dragBotsKeyRef = useRef<string | null>(null);
+  const botsKey = bots.map((bot) => `${bot.id}:${Number(bot.pinned)}`).join("\n");
+  const botsKeyRef = useRef(botsKey);
+  botsKeyRef.current = botsKey;
+  const draggableCount = leadId ? bots.filter((bot) => bot.id !== leadId).length : bots.length;
+  const canReorder = !!onReorderBots && enabled && draggableCount > 1;
+
+  useEffect(() => {
+    if (!canReorder) {
+      setDragState((prev) => (prev.draggedBotId === null ? prev : { draggedBotId: null }));
+      return;
+    }
+    return listenForSidebarBotReorder(listRef.current, {
+      enabled: true,
+      dragSurfaceBackground,
+      getPartition: (botId) => {
+        const bot = botsRef.current.find((entry) => entry.id === botId);
+        if (!bot) return null;
+        if (leadIdRef.current && bot.id === leadIdRef.current) return null;
+        if (isTeamRef.current) return "member";
+        return bot.pinned ? "pinned" : "unpinned";
+      },
+      onStateChange: (state) => {
+        if (state.draggedBotId !== null) dragBotsKeyRef.current = botsKeyRef.current;
+        setDragState(state);
+      },
+      onDrop: (botId, targetIndex) => {
+        const started = dragBotsKeyRef.current;
+        dragBotsKeyRef.current = null;
+        if (!started || started !== botsKeyRef.current) return;
+        beforeDropRef.current?.();
+        onReorderBotsRef.current?.(botId, targetIndex);
+      },
+    });
+  }, [canReorder, listRef, dragSurfaceBackground]);
+
+  return dragState;
 }
 
 // ------------------------------------------------------------------ header / footer / empty
@@ -382,10 +476,12 @@ type GroupProps = BotSidebarProps & {
   capturePosition: RefObject<() => void>;
   /** The team's Chief of Staff. */
   lead?: boolean;
+  botDragging?: boolean;
+  botDragActive?: boolean;
 };
 
 function BotGroup(props: GroupProps) {
-  const { colors, tokens, bot, selection, ui: listUi, localHost, touch, pinnedIds, listRef, capturePosition, onSelect, onChatMenu, onReorderChats } = props;
+  const { colors, tokens, bot, selection, ui: listUi, localHost, touch, pinnedIds, listRef, capturePosition, botDragging, botDragActive, onSelect, onChatMenu, onReorderChats } = props;
   const host = useBotHost(bot.hostId, localHost);
   const chats = useBotChats(host, bot);
   const [expanded, setExpanded] = useState(false);
@@ -409,8 +505,8 @@ function BotGroup(props: GroupProps) {
   onReorderRef.current = onReorderChats;
   /** The order the dragged rows were measured in; a drop is dropped if chats came or went meanwhile. */
   const dragSiblingsRef = useRef<string[] | null>(null);
-  const canDrag = isOpen && !loading && listUi.chatSort === "manual" && ordered.length > 1;
-  const dragActive = dragState.draggedChatId !== null;
+  const canDrag = isOpen && !loading && listUi.chatSort === "manual" && ordered.length > 1 && !botDragActive;
+  const dragActive = dragState.draggedChatId !== null || !!botDragActive;
 
   useEffect(() => {
     if (!canDrag) {
@@ -468,24 +564,28 @@ function BotGroup(props: GroupProps) {
 
   return (
     <View ref={groupRef} testID={`bot-group-${bot.id}`} role="group" accessibilityLabel={bot.name} style={{ paddingBottom: children ? 12 : 0 }}>
-      <BotRow {...props} isOpen={isOpen} aggregate={aggregate} hostLabel={host.online ? null : host.label} />
+      <BotRow {...props} isOpen={isOpen} aggregate={aggregate} hostLabel={host.online ? null : host.label} dragging={botDragging} dragActive={botDragActive} />
       {children}
     </View>
   );
 }
 
-function BotRow({ colors, tokens, bot, lead, touch, isOpen, aggregate, hostLabel, onToggle, onSelect, onBotMenu }: GroupProps & { isOpen: boolean; aggregate: ChatBucket | null; hostLabel: string | null }) {
+function BotRow({ colors, tokens, bot, lead, touch, isOpen, aggregate, hostLabel, dragging, dragActive, onToggle, onSelect, onBotMenu }: GroupProps & { isOpen: boolean; aggregate: ChatBucket | null; hostLabel: string | null; dragging?: boolean; dragActive?: boolean }) {
   const t = useStrings(surfaceStrings);
   const [hovered, setHovered] = useState(false);
   const kebabRef = useRef<View>(null);
   const plus = useHover();
-  const actionsVisible = hovered || touch;
-  const backdrop = hovered ? colors.surface1 : tokens.surfaceSidebar;
+  useEffect(() => {
+    if (dragActive) setHovered(false);
+  }, [dragActive]);
+  const actionsVisible = !dragActive && (hovered || touch);
+  const backdrop = dragging ? colors.surface2 : !dragActive && hovered ? colors.surface1 : tokens.surfaceSidebar;
   // The row's press target sits behind its content and the + / ⋮ buttons are its siblings,
   // not children: nested pressables let a button press leak into the row on react-native-web.
   return (
     <View
-      onPointerEnter={() => setHovered(true)}
+      testID={`bot-row-${bot.id}`}
+      onPointerEnter={() => { if (!dragActive) setHovered(true); }}
       onPointerLeave={() => setHovered(false)}
       style={[
         {
@@ -499,7 +599,7 @@ function BotRow({ colors, tokens, bot, lead, touch, isOpen, aggregate, hostLabel
           alignItems: "center",
           justifyContent: "space-between",
           gap: 8,
-          backgroundColor: hovered ? colors.surface1 : "transparent",
+          backgroundColor: dragging ? colors.surface2 : !dragActive && hovered ? colors.surface1 : "transparent",
         },
         noSelect,
       ]}
@@ -514,7 +614,7 @@ function BotRow({ colors, tokens, bot, lead, touch, isOpen, aggregate, hostLabel
       />
       <View pointerEvents="none" style={{ flexDirection: "row", alignItems: "center", gap: 8, flex: 1, minWidth: 0 }}>
         <View style={{ width: 16, height: 20, flexShrink: 0, alignItems: "center", justifyContent: "center" }}>
-          {hovered ? (
+          {!dragActive && hovered ? (
             <Icon name={isOpen ? "ChevronDown" : "ChevronRight"} size={14} color={CHEVRON_COLOR} />
           ) : (
             <View style={{ position: "relative", width: 16, height: 16 }}>
@@ -529,7 +629,7 @@ function BotRow({ colors, tokens, bot, lead, touch, isOpen, aggregate, hostLabel
         </Text>
         {lead ? <Icon name="Crown" size={12} color={colors.foregroundMuted} /> : null}
       </View>
-      <View style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0, marginRight: -6 }}>
+      <View testID="bot-row-actions" style={{ flexDirection: "row", alignItems: "center", gap: 2, flexShrink: 0, marginRight: -6 }}>
         <View style={{ width: 24, height: 24, alignItems: "center", justifyContent: "center", flexShrink: 0, opacity: actionsVisible ? 1 : 0 }} pointerEvents={actionsVisible ? "auto" : "none"}>
           <Pressable
             accessibilityRole="button"
