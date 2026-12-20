@@ -40,7 +40,7 @@ export type MenuEntry =
   | { kind: "header"; label: string; subtitle?: string; leading?: ReactNode }
   | { kind: "separator" };
 
-export interface MenuSpec {
+export type MenuSpec = {
   /** Window coordinates of the trigger, or of the pointer for context menus. */
   anchor: LayoutRectangle;
   align?: "start" | "end";
@@ -50,8 +50,10 @@ export interface MenuSpec {
   maxHeight?: number;
   /** Sheet title on compact, e.g. "Bot actions". */
   title: string;
-  entries: MenuEntry[];
-}
+} & (
+  | { entries: MenuEntry[]; render?: never }
+  | { render(onClose: () => void): ReactNode; entries?: never }
+);
 
 export interface PopoverLayout {
   left: number;
@@ -220,9 +222,15 @@ export function MenuProvider({ colors, compact, children }: { colors: Colors; co
       </View>
       {spec && compact ? (
         <Modal title={spec.title} open onOpenChange={(value) => !value && close()}>
-          <Modal.Content contentContainerStyle={{ padding: 8, gap: 0 }}>
-            <MenuEntries colors={colors} entries={spec.entries} compact onClose={close} />
-          </Modal.Content>
+          {spec.render ? (
+            <Modal.Content scrollable={false} contentContainerStyle={{ padding: 0, flex: 1, minHeight: 360 }}>
+              {spec.render(close)}
+            </Modal.Content>
+          ) : (
+            <Modal.Content contentContainerStyle={{ padding: 8, gap: 0 }}>
+              <MenuEntries colors={colors} entries={spec.entries} compact onClose={close} />
+            </Modal.Content>
+          )}
         </Modal>
       ) : null}
     </MenuContext.Provider>
@@ -265,28 +273,44 @@ function Popover({ colors, spec, origin, onClose }: { colors: Colors; spec: Menu
           elevation: 8,
         }}
       >
-        <ScrollView
-          bounces={false}
-          nestedScrollEnabled
-          keyboardShouldPersistTaps="handled"
-          showsVerticalScrollIndicator={layout.scrollable}
-          style={{
-            flexGrow: 0,
-            flexShrink: 1,
-            minHeight: 0,
-            ...(layout.scrollable ? { height: scrollViewportHeight } : {}),
-          }}
-        >
+        {spec.render ? (
           <View
             onLayout={(event) => {
               const next = Math.ceil(event.nativeEvent.layout.height);
               if (next > 0 && next !== contentHeight) setContentHeight(next);
             }}
-            style={{ paddingVertical: 4 }}
+            style={{
+              height: Math.min(spec.maxHeight ?? scrollViewportHeight, scrollViewportHeight),
+              minHeight: 0,
+              flexShrink: 1,
+            }}
           >
-            <MenuEntries colors={colors} entries={spec.entries} compact={false} onClose={onClose} />
+            {spec.render(onClose)}
           </View>
-        </ScrollView>
+        ) : (
+          <ScrollView
+            bounces={false}
+            nestedScrollEnabled
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={layout.scrollable}
+            style={{
+              flexGrow: 0,
+              flexShrink: 1,
+              minHeight: 0,
+              ...(layout.scrollable ? { height: scrollViewportHeight } : {}),
+            }}
+          >
+            <View
+              onLayout={(event) => {
+                const next = Math.ceil(event.nativeEvent.layout.height);
+                if (next > 0 && next !== contentHeight) setContentHeight(next);
+              }}
+              style={{ paddingVertical: 4 }}
+            >
+              <MenuEntries colors={colors} entries={spec.entries} compact={false} onClose={onClose} />
+            </View>
+          </ScrollView>
+        )}
       </View>
     </View>
   );

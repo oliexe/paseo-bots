@@ -3,7 +3,7 @@ import { homedir } from "node:os";
 import { join } from "node:path";
 import { promisify } from "node:util";
 import { createHostClient } from "@getpaseo/client/node";
-import type { ChatConfigPatch } from "../shared/rpc";
+import type { ChatConfigPatch, ChatSwitchProviderInput } from "../shared/rpc";
 import { commandLaunch } from "./command";
 
 const execute = promisify(execFile);
@@ -103,6 +103,33 @@ export class DaemonControl {
     if (patch.modelId !== undefined) await daemon.setAgentModel(agentId, patch.modelId);
     if (patch.thinkingOptionId !== undefined) await daemon.setAgentThinkingOption(agentId, patch.thinkingOptionId);
     if (patch.modeId !== undefined) await daemon.setAgentMode(agentId, patch.modeId);
+  }
+
+  async supportsProviderSwitching(): Promise<boolean> {
+    const daemon = await this.daemon();
+    return daemon.getLastServerInfoMessage()?.features?.providerSwitching === true;
+  }
+
+  /** Switches an existing chat to another provider while sending its next message. */
+  async switchAgentProvider(
+    agentId: string,
+    input: Omit<ChatSwitchProviderInput, "agentId">,
+  ): Promise<{ queued: boolean }> {
+    const daemon = await this.daemon();
+    const supportsQueue = daemon.getLastServerInfoMessage()?.features?.nonAgentMessageQueue === true;
+    const result = await daemon.switchAgentProvider(agentId, {
+      provider: input.provider,
+      ...(input.model !== undefined ? { model: input.model } : {}),
+      ...(input.modeId !== undefined ? { modeId: input.modeId } : {}),
+      ...(input.thinkingOptionId !== undefined ? { thinkingOptionId: input.thinkingOptionId } : {}),
+      ...(input.providerOptions !== undefined ? { providerOptions: input.providerOptions } : {}),
+      text: input.text,
+      ...(input.messageId !== undefined ? { messageId: input.messageId } : {}),
+      ...(input.images?.length ? { images: input.images } : {}),
+      ...(input.attachments?.length ? { attachments: input.attachments as never } : {}),
+      ...(input.activeTurnBehavior && supportsQueue ? { activeTurnBehavior: input.activeTurnBehavior } : {}),
+    });
+    return { queued: result.deliveryStatus === "queued" };
   }
 
   async stop(): Promise<void> {

@@ -188,6 +188,8 @@ export interface StartChatInput {
   placement: BotPlacement;
   prompt: string;
   systemPrompt: string;
+  /** Provider-specific options chosen on the draft (`config.options`). */
+  options?: Record<string, unknown>;
   /** Defaults to Paseo's own title derived from the prompt. */
   title?: string;
   labels?: Record<string, string>;
@@ -247,7 +249,7 @@ export async function startBotChat(api: ChatApi, input: StartChatInput): Promise
   const workspace = await ensureBotWorkspace(api, bot, input.placement);
   const agent = await workspace.agents.create({
     ...(input.agentId ? { agentId: input.agentId } : {}),
-    config: buildAgentConfig(bot, input.library, model, input.systemPrompt, input.plugin),
+    config: buildAgentConfig(bot, input.library, model, input.systemPrompt, input.plugin, input.options),
     labels: { [BOT_LABEL]: bot.id, [SETUP_LABEL]: botSetupFingerprint(bot), ...input.labels },
     ...(input.metadata ? { metadata: input.metadata } : {}),
     prompt: input.prompt,

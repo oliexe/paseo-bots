@@ -15,7 +15,8 @@ import { useAgentStepsLevel } from "./chat/stream/steps-preference";
 import { BookmarksSheet, useMessageBookmarks } from "./chat/Bookmarks";
 import { pendingBookmarkReveal, requestBookmarkReveal, takeBookmarkReveal } from "./chat/bookmark-reveal";
 import { insertDraftText, useDraftStore } from "./chat/composer/drafts";
-import type { ChatConfigPatch, ChatControlOverride, ProviderCatalogEntry } from "./chat/composer/controls-logic";
+import type { ChatConfigPatch, ChatControlOverride, PickerAgentProfile, ProviderCatalogEntry, ProviderOptionControl, StagedProviderSwitch } from "./chat/composer/controls-logic";
+import type { PickerRefreshResult } from "./chat/composer/ModelProfilePicker";
 import { composerDraftKey, type ClientSlashCommandKind } from "./chat/composer/logic";
 import { useChatSubagents, type BotHost } from "./data";
 import { errorText, nativeTokens } from "./native";
@@ -54,11 +55,29 @@ export interface ChatPaneProps {
   onStart(message: OutgoingMessage): Promise<void>;
   /** Provider catalog entry for this chat's provider (models, thinking options, modes). */
   providerEntry?: ProviderCatalogEntry | null;
+  /** Enabled providers on the host (for draft cross-provider switching & search). */
+  providers?: readonly ProviderCatalogEntry[];
+  /** Saved agent profiles on the host. */
+  profiles?: readonly PickerAgentProfile[];
+  providerControls?: { controls?: readonly ProviderOptionControl[]; options?: Record<string, unknown> } | null;
+  onRefreshProviders?(): Promise<PickerRefreshResult | void>;
+  onSaveProfile?(profile: PickerAgentProfile): Promise<void>;
+  onDeleteProfile?(profileId: string): Promise<void>;
+  onSetOptions?(options: Record<string, unknown>): Promise<void>;
   /** Unsent per-draft overrides when `chatId === null`. */
   draftOverride?: ChatControlOverride;
   onDraftOverride?(patch: ChatControlOverride): void;
   /** Updates model, thinking level or approval mode on a live local bot chat. */
   onConfigureChat?(patch: ChatConfigPatch): Promise<void>;
+  /** True when the host supports switching providers mid-chat via `switchAgentProvider`. */
+  supportsProviderSwitching?: boolean;
+  /** Pending cross-provider switch staged for the next sent message on a live chat. */
+  stagedSwitch?: StagedProviderSwitch | null;
+  onStageSwitch?(next: StagedProviderSwitch | null): void;
+  onSwitchProvider?(
+    message: OutgoingMessage & { activeTurnBehavior?: "queue" },
+    target: StagedProviderSwitch,
+  ): Promise<void>;
   /** Executes a built-in Paseo client slash command (e.g. /clear, /exit). */
   forkId?: string;
   onFork?(row: import("./chat/stream/fork").ForkRow): void;
@@ -87,7 +106,7 @@ export interface OutgoingMessage {
   attachments: ReturnType<typeof toWire>["attachments"];
 }
 
-export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, providerEntry, draftOverride, onDraftOverride, onConfigureChat, forkId, onFork, nativeChat, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat, onOpenAgentInPaseo }: ChatPaneProps) {
+export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, panelOpen, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, providerEntry, providers, profiles, providerControls, onRefreshProviders, onSaveProfile, onDeleteProfile, onSetOptions, draftOverride, onDraftOverride, onConfigureChat, supportsProviderSwitching, stagedSwitch, onStageSwitch, onSwitchProvider, forkId, onFork, nativeChat, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat, onOpenAgentInPaseo }: ChatPaneProps) {
   const t = useStrings(surfaceStrings);
   const subagents = useChatSubagents(host, chatId);
   const running = chat.agent?.status === "running" || chat.agent?.status === "initializing";
@@ -172,9 +191,20 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, pa
         agentId={chatId}
         agent={chat.agent}
         providerEntry={providerEntry}
+        providers={providers}
+        profiles={profiles}
+        providerControls={providerControls}
+        onRefreshProviders={onRefreshProviders}
+        onSaveProfile={onSaveProfile}
+        onDeleteProfile={onDeleteProfile}
+        onSetOptions={onSetOptions}
         draftOverride={draftOverride}
         onDraftOverride={onDraftOverride}
         onConfigureChat={onConfigureChat}
+        supportsProviderSwitching={supportsProviderSwitching}
+        stagedSwitch={stagedSwitch}
+        onStageSwitch={onStageSwitch}
+        onSwitchProvider={onSwitchProvider}
         stepsLevel={stepsLevel}
         onStepsLevelChange={setStepsLevel}
         running={running}

@@ -1,32 +1,31 @@
 import type { PluginTheme } from "@getpaseo/plugin";
-import * as pluginUi from "@getpaseo/plugin/client/ui";
 import { Icon } from "@getpaseo/plugin/client/ui";
-import { useEffect, useRef, type ComponentType, type MutableRefObject, type ReactNode, type RefObject } from "react";
+import { useEffect, useMemo, useRef, type MutableRefObject, type ReactNode, type RefObject } from "react";
 import { Pressable, Text, View, type LayoutRectangle } from "react-native";
 import { useHover } from "../../native";
 import { useStrings } from "../../i18n";
 import { chatStrings } from "../../i18n/chat";
 import { ui } from "../../typography";
-import { measureAnchor, useMenu } from "../../ui/Menu";
+import { measureAnchor, useMenu, type MenuEntry } from "../../ui/Menu";
 import { tooltip } from "../../ui/Tooltip";
 import {
   modeIconName,
   modelSelectionPatch,
+  profileDraftOverride,
+  profileLivePatch,
+  resolveProviderSelection,
   type ChatConfigPatch,
+  type ChatControlOverride,
+  type PickerAgentProfile,
+  type ProviderCatalogEntry,
+  type ProviderOptionControl,
   type ResolvedChatControls,
+  type StagedProviderSwitch,
 } from "./controls-logic";
+import { ModelProfilePicker, ProviderGlyph, type PickerRefreshResult } from "./ModelProfilePicker";
 import type { AgentStepsLevel } from "../stream/model";
 
 type Colors = PluginTheme["colors"];
-type ProviderIconComponent = ComponentType<{ provider: string; hostId?: string; size?: number; color?: string }>;
-
-const HostProviderIcon = (() => {
-  try {
-    return (pluginUi as { ProviderIcon?: ProviderIconComponent }).ProviderIcon;
-  } catch {
-    return undefined;
-  }
-})();
 const FALLBACK_ANCHOR: LayoutRectangle = { x: 0, y: 0, width: 0, height: 0 };
 
 export interface AgentControlsProps {
@@ -34,19 +33,32 @@ export interface AgentControlsProps {
   hostId?: string;
   compact: boolean;
   controls: ResolvedChatControls;
+  baseProviderId?: string;
+  canConfigureBaseProvider?: boolean;
+  providers?: readonly ProviderCatalogEntry[];
+  profiles?: readonly PickerAgentProfile[];
+  canSwitchProvider?: boolean;
+  onRefreshProviders?(): Promise<PickerRefreshResult | void>;
+  onOpenProfileEditor?(profile: PickerAgentProfile | null): void;
+  onSetOptions?(options: Record<string, unknown>): void;
   showAgentControls?: boolean;
   stepsLevel?: AgentStepsLevel;
   onStepsLevelChange?(level: AgentStepsLevel): void;
   busy: boolean;
   openModelRef?: MutableRefObject<(() => void) | null>;
-  onPatch(patch: ChatConfigPatch): void;
+  onDraftOverride?(patch: ChatControlOverride): void;
+  onStageSwitch?(next: StagedProviderSwitch | null): void;
+  onPatch(patch: ChatConfigPatch, optionsPatch?: Record<string, unknown>): void;
 }
 
-function ProviderGlyph({ providerId, hostId, size, color }: { providerId: string; hostId?: string; size: number; color: string }) {
-  if (HostProviderIcon && providerId) {
-    return <HostProviderIcon provider={providerId} {...(hostId ? { hostId } : {})} size={size} color={color} />;
-  }
-  return <Icon name="Sparkles" size={size} color={color} />;
+function optionIconName(raw: string | undefined, fallback: string): string {
+  if (!raw?.trim()) return fallback;
+  return raw
+    .trim()
+    .split(/[-_\s]+/)
+    .filter(Boolean)
+    .map((part) => part[0]!.toUpperCase() + part.slice(1))
+    .join("");
 }
 
 /** Compact Paseo-style toolbar button matching Paseo's `toolbarContentSlot` / `toolbarIconOnly`. */
@@ -56,6 +68,8 @@ function ControlTrigger({
   label,
   hint,
   iconOnly,
+  hideChevron,
+  selectedAccent,
   editable,
   busy,
   maxWidth,
@@ -68,6 +82,8 @@ function ControlTrigger({
   label: string;
   hint: string;
   iconOnly: boolean;
+  hideChevron?: boolean;
+  selectedAccent?: boolean;
   editable: boolean;
   busy: boolean;
   maxWidth?: number;
@@ -77,7 +93,7 @@ function ControlTrigger({
 }) {
   const { hovered, hoverProps } = useHover();
   const active = editable && hovered && !busy;
-  const fg = active ? colors.foreground : colors.foregroundMuted;
+  const fg = selectedAccent ? colors.accent : active ? colors.foreground : colors.foregroundMuted;
   return (
     <Pressable
       accessibilityRole="button"
@@ -114,9 +130,68 @@ function ControlTrigger({
             {text}
           </Text>
         ) : null}
-        {!iconOnly && editable ? <Icon name="ChevronDown" size={11} color={colors.foregroundMuted} /> : null}
+        {!iconOnly && !hideChevron && editable ? <Icon name="ChevronDown" size={11} color={colors.foregroundMuted} /> : null}
       </View>
     </Pressable>
+  );
+}
+
+function OptionSelectControl({
+  colors,
+  control,
+  value,
+  compact,
+  editable,
+  busy,
+  readOnlyHint,
+  onSelect,
+}: {
+  colors: Colors;
+  control: Extract<ProviderOptionControl, { type: "select" }>;
+  value: unknown;
+  compact: boolean;
+  editable: boolean;
+  busy: boolean;
+  readOnlyHint: string | null;
+  onSelect(value: string): void;
+}) {
+  const menu = useMenu();
+  const ref = useRef<View>(null);
+  const activeValue = typeof value === "string" ? value : (control.defaultValue ?? control.choices[0]?.value ?? "");
+  const activeChoice = control.choices.find((choice) => choice.value === activeValue);
+  const currentLabel = activeChoice?.label ?? activeValue;
+  const icon = optionIconName(control.icon, "SlidersHorizontal");
+  const iconOnly = compact || control.desktopTrigger === "icon";
+  const open = async () => {
+    if (!editable || busy || control.choices.length === 0) return;
+    const anchor = (await measureAnchor(ref)) ?? FALLBACK_ANCHOR;
+    menu.open({
+      anchor,
+      align: "start",
+      width: 260,
+      title: control.label,
+      entries: control.choices.map((choice) => ({
+        label: choice.label,
+        selected: choice.value === activeValue,
+        trailing: choice.description,
+        onSelect: () => onSelect(choice.value),
+      })),
+    });
+  };
+  return (
+    <ControlTrigger
+      colors={colors}
+      anchorRef={ref}
+      label={`${control.label}: ${currentLabel}`}
+      hint={readOnlyHint ?? control.tooltip ?? `${control.label}: ${currentLabel}`}
+      iconOnly={iconOnly}
+      editable={editable && control.choices.length > 0}
+      busy={busy}
+      maxWidth={96}
+      leading={(color) => <Icon name={icon} size={13} color={color} />}
+      text={currentLabel}
+      onPress={() => void open()}
+    />
   );
 }
 
@@ -153,11 +228,21 @@ export function AgentControls({
   hostId,
   compact,
   controls,
+  baseProviderId = controls.providerId,
+  canConfigureBaseProvider = controls.canEdit,
+  providers,
+  profiles,
+  canSwitchProvider = false,
+  onRefreshProviders,
+  onOpenProfileEditor,
+  onSetOptions,
   showAgentControls = true,
   stepsLevel,
   onStepsLevelChange,
   busy,
   openModelRef,
+  onDraftOverride,
+  onStageSwitch,
   onPatch,
 }: AgentControlsProps) {
   const t = useStrings(chatStrings);
@@ -167,10 +252,20 @@ export function AgentControls({
   const modeRef = useRef<View>(null);
   const stepsRef = useRef<View>(null);
 
+  const pickerProviders = useMemo<readonly ProviderCatalogEntry[]>(() => {
+    if (providers && providers.length > 0) return providers;
+    if (!controls.providerId) return [];
+    return [{ provider: controls.providerId, label: controls.providerId, models: controls.models, modes: controls.modes }];
+  }, [providers, controls.providerId, controls.models, controls.modes]);
+
+  const canOpenModelPicker =
+    (controls.canEdit && controls.models.length > 0) ||
+    (canSwitchProvider && ((providers?.length ?? 0) > 1 || (profiles?.length ?? 0) > 0));
+
   const openAnchoredMenu = async (
     anchorRef: RefObject<View | null>,
     title: string,
-    entries: Parameters<typeof menu.open>[0]["entries"],
+    entries: MenuEntry[],
   ) => {
     if (!controls.canEdit || busy || entries.length === 0) return;
     const anchor = (await measureAnchor(anchorRef)) ?? FALLBACK_ANCHOR;
@@ -178,17 +273,93 @@ export function AgentControls({
   };
 
   const openModelMenu = () => {
-    void openAnchoredMenu(
-      modelRef,
-      t("composer.controls.model"),
-      controls.models.map((model) => ({
-        label: model.label,
-        leading: <ProviderGlyph providerId={controls.providerId} hostId={hostId} size={14} color={colors.foregroundMuted} />,
-        selected: model.id === controls.modelId,
-        trailing: model.isDefault ? t("composer.controls.defaultModel") : undefined,
-        onSelect: () => onPatch(modelSelectionPatch(model.id, controls.thinkingOptionId, controls.models)),
-      })),
-    );
+    if (!canOpenModelPicker || busy) return;
+    void (async () => {
+      const anchor = (await measureAnchor(modelRef)) ?? FALLBACK_ANCHOR;
+      menu.open({
+        anchor,
+        align: "start",
+        width: 520,
+        maxHeight: 380,
+        title: t("composer.controls.model"),
+        render: (onClose) => (
+          <ModelProfilePicker
+            colors={colors}
+            hostId={hostId}
+            compact={compact}
+            controls={controls}
+            baseProviderId={baseProviderId}
+            canConfigureBaseProvider={canConfigureBaseProvider}
+            providers={pickerProviders}
+            profiles={profiles ?? []}
+            canSwitchProvider={canSwitchProvider}
+            onRefreshProviders={onRefreshProviders}
+            onOpenProfileEditor={onOpenProfileEditor}
+            onSelectModel={(providerId, modelId) => {
+              if (onStageSwitch) {
+                if (providerId === baseProviderId) {
+                  onStageSwitch(null);
+                  if (!canConfigureBaseProvider) return;
+                  const baseEntry = pickerProviders.find((entry) => entry.provider === baseProviderId);
+                  const baseModels = (baseEntry?.models ?? controls.models).filter((model) => model.isSelectable !== false);
+                  onPatch(modelSelectionPatch(modelId, controls.providerId === baseProviderId ? controls.thinkingOptionId : null, baseModels));
+                  return;
+                }
+                const next = resolveProviderSelection(providerId, modelId, controls.modeId, controls.thinkingOptionId, pickerProviders);
+                onStageSwitch({
+                  provider: providerId,
+                  model: next.model ?? modelId,
+                  thinkingOptionId: next.thinkingOptionId ?? null,
+                  modeId: next.modeId ?? null,
+                });
+                return;
+              }
+              if (providerId === controls.providerId) {
+                onPatch(modelSelectionPatch(modelId, controls.thinkingOptionId, controls.models));
+                return;
+              }
+              if (canSwitchProvider && onDraftOverride) {
+                onDraftOverride(
+                  resolveProviderSelection(providerId, modelId, controls.modeId, controls.thinkingOptionId, pickerProviders),
+                );
+              }
+            }}
+            onSelectProfile={(profile) => {
+              const profileOptions =
+                profile.options && Object.keys(profile.options).length > 0 ? { ...profile.options } : undefined;
+              if (onStageSwitch) {
+                if (profile.provider === baseProviderId) {
+                  onStageSwitch(null);
+                  if (!canConfigureBaseProvider) return;
+                  const baseEntry = pickerProviders.find((entry) => entry.provider === baseProviderId);
+                  const baseModels = (baseEntry?.models ?? controls.models).filter((model) => model.isSelectable !== false);
+                  const baseModes = baseEntry?.modes ?? controls.modes;
+                  const patch = profileLivePatch(profile, { ...controls, providerId: baseProviderId, models: baseModels, modes: baseModes });
+                  if (patch || profileOptions) onPatch(patch ?? {}, profileOptions);
+                  return;
+                }
+                const next = profileDraftOverride(profile, pickerProviders);
+                onStageSwitch({
+                  provider: profile.provider,
+                  model: next.model ?? null,
+                  thinkingOptionId: next.thinkingOptionId ?? null,
+                  modeId: next.modeId ?? null,
+                  ...(next.options ? { options: next.options } : {}),
+                });
+                return;
+              }
+              if (canSwitchProvider && onDraftOverride) {
+                onDraftOverride(profileDraftOverride(profile, pickerProviders));
+                return;
+              }
+              const patch = profileLivePatch(profile, controls);
+              if (patch || profileOptions) onPatch(patch ?? {}, profileOptions);
+            }}
+            onClose={onClose}
+          />
+        ),
+      });
+    })();
   };
 
   const openThinkingMenu = () => {
@@ -259,8 +430,9 @@ export function AgentControls({
   const hasModels = showAgentControls && controls.models.length > 0;
   const hasThinking = showAgentControls && controls.thinkingOptions.length > 0;
   const hasModes = showAgentControls && controls.modes.length > 0;
+  const hasOptions = showAgentControls && controls.optionControls.length > 0;
   const hasSteps = Boolean(stepsLevel && onStepsLevelChange);
-  if (!hasProvider && !hasModels && !hasThinking && !hasModes && !hasSteps) return null;
+  if (!hasProvider && !hasModels && !hasThinking && !hasModes && !hasOptions && !hasSteps) return null;
 
   const stepsLabel = stepsLevel ? t(`composer.steps.${stepsLevel}`) : "";
 
@@ -273,7 +445,7 @@ export function AgentControls({
           label={`${t("composer.controls.model")}: ${controls.modelLabel}`}
           hint={readOnlyHint ?? t("composer.controls.selectModel")}
           iconOnly={false}
-          editable={controls.canEdit && hasModels}
+          editable={canOpenModelPicker}
           busy={busy}
           maxWidth={compact ? 116 : 156}
           leading={(color) => <ProviderGlyph providerId={controls.providerId} hostId={hostId} size={13} color={color} />}
@@ -311,6 +483,39 @@ export function AgentControls({
           onPress={openModeMenu}
         />
       ) : null}
+      {hasOptions
+        ? controls.optionControls.map((control) =>
+            control.type === "toggle" ? (
+              <ControlTrigger
+                key={control.key}
+                colors={colors}
+                label={control.label}
+                hint={readOnlyHint ?? control.tooltip ?? control.description ?? control.label}
+                iconOnly={compact}
+                hideChevron
+                selectedAccent={Boolean(controls.optionValues[control.key] ?? control.defaultValue)}
+                editable={controls.canEdit && Boolean(onSetOptions)}
+                busy={busy}
+                maxWidth={96}
+                leading={(color) => <Icon name={optionIconName(control.icon, "Sparkles")} size={13} color={color} />}
+                text={control.label}
+                onPress={() => onSetOptions?.({ [control.key]: !Boolean(controls.optionValues[control.key] ?? control.defaultValue) })}
+              />
+            ) : (
+              <OptionSelectControl
+                key={control.key}
+                colors={colors}
+                control={control}
+                value={controls.optionValues[control.key]}
+                compact={compact}
+                editable={controls.canEdit && Boolean(onSetOptions)}
+                busy={busy}
+                readOnlyHint={readOnlyHint}
+                onSelect={(nextValue) => onSetOptions?.({ [control.key]: nextValue })}
+              />
+            ),
+          )
+        : null}
       {hasSteps ? (
         <ControlTrigger
           colors={colors}
