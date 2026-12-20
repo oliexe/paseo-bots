@@ -8,7 +8,7 @@ import { useSyncExternalStore, useEffect, useMemo, useRef, useState, type Mutabl
 import { ActivityIndicator, BackHandler, Dimensions, type LayoutRectangle, Platform, Pressable, Text, View } from "react-native";
 import { randomSeed } from "../shared/avatar";
 import { applyDefaults, DEFAULT_AUTO_RENAME, DEFAULT_BOT_DEFAULTS, DEFAULT_BOT_LIST_UI, defaultModel, EMPTY_LIBRARY, newBotId, newGroupId, presetFromBot, pushHistory, type Bot, type BotGroup, type BotListUi, type Library } from "../shared/bot";
-import { saveTeam, tabOf, teamTabs, withoutBot } from "../shared/groups";
+import { revealBot, saveTeam, teamTabs, withoutBot } from "../shared/groups";
 import { addImportedBots } from "../shared/library";
 import { autoRenameModelLabel, chatSettingsDrift, displayTitle, formatProviderModel, startBotChat, syncBotWorkspaceTitle } from "../shared/chat";
 import { applyStoredOrdering, moveKey, reorderBotKeys } from "../shared/sidebar";
@@ -290,6 +290,21 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
     void commit((values) => ({ ...values, ui: uiRef.current ?? next }));
   };
 
+  /** Shows a bot in the list: its team's tab open, its chats expanded. */
+  const showInList = (botId: string) => {
+    const groups = latest.current.status === "ready" ? latest.current.values.groups ?? [] : [];
+    if (revealBot(currentUi(), botId, groups) !== currentUi()) updateUi((current) => revealBot(current, botId, groups));
+  };
+
+  // Paseo's sidebar and links open a bot by route, without `select`. Once per route, so a tab picked afterwards stays.
+  const settingsReady = settings.status === "ready";
+  const revealedRoute = useRef<string | null>(null);
+  useEffect(() => {
+    if (!settingsReady || revealedRoute.current === routeKey) return;
+    revealedRoute.current = routeKey;
+    if (params.botId && rawBots.some((bot) => bot.id === params.botId)) showInList(params.botId);
+  }, [routeKey, settingsReady]);
+
   /** Applies a patch to the saved bot and to any unsaved draft of it, so autosave can't undo it. */
   const updateBot = (botId: string, patch: Partial<Bot>, recordHistory = false) => {
     const current = draftsRef.current;
@@ -431,10 +446,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   /** Opens a chat, showing its bot in the list: expanded, and its team's tab open. */
   const select = (next: Selection, nextPanel = panel) => {
     const bot = allBots.find((entry) => entry.id === next.botId);
-    const tab = openTab && tabOf(next.botId, groups) !== openTab.id ? tabOf(next.botId, groups) : null;
-    if (tab || currentUi().collapsed.includes(next.botId)) {
-      updateUi((current) => ({ ...current, tab: tab ?? current.tab, collapsed: current.collapsed.filter((id) => id !== next.botId) }));
-    }
+    showInList(next.botId);
     if (routed) {
       // Paseo may retain the previous screen in its back stack.
       if (next.chatId !== selection?.chatId || next.botId !== selection?.botId) setTemporaryNativeChat(null);

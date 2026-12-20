@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
-import { promptSections, type BotGroup } from "../shared/bot";
-import { groupBots, OTHER_BOTS_TAB, saveTeam, tabOf, teamLogoOf, teamOf, teamPrompt, teamTabs, withoutBot } from "../shared/groups";
+import { DEFAULT_BOT_LIST_UI, promptSections, type BotGroup } from "../shared/bot";
+import { groupBots, OTHER_BOTS_TAB, revealBot, saveTeam, tabOf, teamLogoOf, teamOf, teamPrompt, teamTabs, withoutBot } from "../shared/groups";
 import { LOGO_SIZE, MOTIF_NAMES, teamLogo, type TeamLogoImage } from "../shared/team-logo";
 import { makeBot } from "./helpers";
 
@@ -90,5 +90,19 @@ describe("team logos", () => {
       for (const y of [0, LOGO_SIZE - 1]) expect(rows[y]!.every((run) => run.color === null), `${motif} row ${y}`).toBe(true);
       for (const runs of rows) expect(runs[0]!.x === 0 && runs[0]!.color === null && runs[runs.length - 1]!.color === null, motif).toBe(true);
     }
+  });
+});
+
+describe("revealBot", () => {
+  it("opens the bot's team tab and expands the bot", () => {
+    const ui = { ...DEFAULT_BOT_LIST_UI, tab: "t2", collapsed: ["scout", "solo"] };
+    expect(revealBot(ui, "scout", [team()])).toEqual({ ...ui, tab: "t1", collapsed: ["solo"] });
+    expect(revealBot(ui, "solo", [team()]).tab).toBe(OTHER_BOTS_TAB);
+  });
+
+  it("changes nothing when the bot already shows or there are no teams", () => {
+    const ui = { ...DEFAULT_BOT_LIST_UI, tab: "t1" };
+    expect(revealBot(ui, "scout", [team()])).toBe(ui);
+    expect(revealBot(DEFAULT_BOT_LIST_UI, "scout", [])).toBe(DEFAULT_BOT_LIST_UI);
   });
 });
