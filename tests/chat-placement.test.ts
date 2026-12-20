@@ -10,7 +10,7 @@ function fixture(background: boolean) {
     refresh: async () => snapshot,
     setTitle: vi.fn(),
     archive: vi.fn(),
-    agents: { create: vi.fn(async () => ({ id: "chat" })) },
+    agents: { create: vi.fn(async (_options: object) => ({ id: "chat" })) },
   };
   const api = {
     projects: { list: async () => ({ projects: [snapshot] }) },
@@ -18,10 +18,20 @@ function fixture(background: boolean) {
     providers: { snapshot: async () => ({ entries: [] }) },
   } satisfies ChatApi;
   const start = () => startBotChat(api, { bot: makeBot({ model: "model" }), library: EMPTY_LIBRARY, placement: { path: "/bots/inbox", projectRoot: "/bots" }, prompt: "Hello", systemPrompt: "Help" });
-  return { api, start };
+  return { api, start, createAgent: handle.agents.create };
 }
 
 describe("bot chat placement", () => {
+  it("returns the idle agent's id without passing a prompt to create", async () => {
+    const { api, createAgent } = fixture(true);
+    const id = await startBotChat(api, {
+      bot: makeBot({ model: "model" }), library: EMPTY_LIBRARY,
+      placement: { path: "/bots/inbox", projectRoot: "/bots" }, systemPrompt: "Help",
+    });
+    expect(id).toBe("chat");
+    expect(createAgent.mock.calls[0]![0]).not.toHaveProperty("prompt");
+  });
+
   it("creates a background workspace instead of reusing an older visible workspace", async () => {
     const { api, start } = fixture(false);
     expect(await start()).toBe("chat");
