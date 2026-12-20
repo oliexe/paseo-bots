@@ -24,6 +24,7 @@ export interface BotRailProps {
   openTab: TeamTab | null;
   selection: Selection | null;
   ui: BotListUi;
+  active?: boolean;
   localHost: LocalHost;
   touch: boolean;
   bottomInset: number;
@@ -41,6 +42,7 @@ export function BotRail({
   openTab,
   selection,
   ui: listUi,
+  active = true,
   localHost,
   touch,
   bottomInset,
@@ -97,6 +99,7 @@ export function BotRail({
             selection={selection}
             ui={listUi}
             pinnedIds={pinnedIds}
+            active={active}
             localHost={localHost}
             onSelect={onSelect}
             onBotMenu={onBotMenu}
@@ -121,6 +124,7 @@ function RailBotButton({
   selection,
   ui: listUi,
   pinnedIds,
+  active = true,
   localHost,
   onSelect,
   onBotMenu,
@@ -132,6 +136,7 @@ function RailBotButton({
   selection: Selection | null;
   ui: BotListUi;
   pinnedIds: ReadonlySet<string>;
+  active?: boolean;
   localHost: LocalHost;
   onSelect(selection: Selection): void;
   onBotMenu(bot: Bot, anchor: LayoutRectangle, source: MenuSource): void;
@@ -141,7 +146,7 @@ function RailBotButton({
   const btnRef = useRef<View>(null);
   const { hovered, hoverProps } = useHover();
   const host = useBotHost(bot.hostId, localHost);
-  const chats = useBotChats(host, bot);
+  const chats = useBotChats(host, bot, active);
   const allChats = chats.data ?? [];
   const byId = new Map(allChats.map((chat) => [chat.id, chat]));
   const pinnedForBot = listUi.pinnedChats

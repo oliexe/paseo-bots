@@ -38,7 +38,14 @@ vi.mock("../client/panel/controls", () => ({
 vi.mock("../client/Splash", () => ({
   Splash: "Splash",
 }));
+vi.mock("@tanstack/react-query", () => ({
+  useIsFetching: () => 0,
+  useQueries: ({ queries }: { queries: { queryKey: string[] }[] }) =>
+    queries.map(({ queryKey }) => ({ data: mockState.chatsByBot[queryKey[3]!] ?? [] })),
+}));
 vi.mock("../client/web", () => ({
+  ensureStyle: vi.fn(),
+  listenForSidebarBotReorder: () => () => {},
   listenForSidebarChatReorder: () => () => {},
   trackSidebarPosition: () => ({ capture: () => {}, dispose: () => {} }),
 }));

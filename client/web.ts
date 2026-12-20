@@ -128,11 +128,35 @@ export function watchWebListSize(list: WebList, changed: () => void): () => void
   if (!node) return () => {};
   changed();
   if (!ResizeObserverCtor) return () => {};
+  const globals = globalThis as {
+    requestAnimationFrame?: (callback: () => void) => number;
+    cancelAnimationFrame?: (id: number) => void;
+  };
+  const raf = globals.requestAnimationFrame;
+  const caf = globals.cancelAnimationFrame;
   let disposed = false;
-  const observer = new ResizeObserverCtor(() => { if (!disposed) changed(); });
+  let frame: number | null = null;
+  const schedule = () => {
+    if (disposed) return;
+    if (typeof raf !== "function") {
+      changed();
+      return;
+    }
+    if (frame !== null) return;
+    frame = raf(() => {
+      frame = null;
+      if (!disposed) changed();
+    });
+  };
+  const observer = new ResizeObserverCtor(schedule);
   observer.observe(node);
   if (node.firstElementChild) observer.observe(node.firstElementChild);
-  return () => { disposed = true; observer.disconnect(); };
+  return () => {
+    disposed = true;
+    if (frame !== null && typeof caf === "function") caf(frame);
+    frame = null;
+    observer.disconnect();
+  };
 }
 
 /**
@@ -724,6 +748,23 @@ export function surfaceIsVisible(node: unknown): boolean {
     if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") return false;
   }
   return true;
+}
+
+/** True when a connected web node or one of its ancestors is explicitly hidden. */
+export function surfaceIsExplicitlyHidden(node: unknown): boolean {
+  if (!web || !node) return false;
+  const element = node as SurfaceElement;
+  if (element.isConnected === false) return false;
+  const getStyle =
+    typeof window !== "undefined" && typeof window.getComputedStyle === "function"
+      ? (target: SurfaceElement) => window.getComputedStyle(target)
+      : null;
+  for (let current: SurfaceElement | null | undefined = element; current; current = current.parentElement) {
+    if (current.getAttribute?.("aria-hidden") === "true" || current.getAttribute?.("hidden") != null) return true;
+    const style = getStyle?.(current);
+    if (style && (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse")) return true;
+  }
+  return false;
 }
 
 /** Expo may retain a mounted screen under a hidden ancestor after navigation. */

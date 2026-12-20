@@ -22,6 +22,7 @@ vi.mock("@getpaseo/plugin/client/ui", () => ({
   Icon: "Icon",
 }));
 vi.mock("@tanstack/react-query", () => ({
+  useQuery: () => ({}),
   useQueryClient: () => ({ getQueryData: () => [{ workspaceId: "workspace" }], invalidateQueries: vi.fn() }),
 }));
 vi.mock("../shared/chat", async (load) => ({
@@ -32,11 +33,12 @@ vi.mock("../client/data", () => ({
   useBotHost: () => host,
   useHostResolver: () => () => host,
   useProviders: () => ({}),
+  useAgentProfiles: () => ({}),
   useChatSubagents: () => ({}),
   useChatInvalidation: vi.fn(),
 }));
 vi.mock("../client/chat/composer/storage", () => ({ useDeviceStorage: () => device }));
-vi.mock("../client/keyboard", () => ({ useKeyboardHeight: () => 280 }));
+vi.mock("../client/keyboard", () => ({ useKeyboardHeight: () => ({ height: 280, open: true }) }));
 vi.mock("../client/useSurfaceVisibility", () => ({ useSurfaceVisibility: () => ({ visible: true, isVisible: () => true }) }));
 vi.mock("../client/useChat", () => ({ useChat: () => ({ entries: [], agent: null }) }));
 vi.mock("../client/typography", () => ({ useTypeScale: () => 0, ui: (size: number) => size }));
@@ -62,6 +64,7 @@ vi.mock("react-native", async () => {
   const Pressable = ({ children, style, ...rest }: Record<string, unknown>) =>
     React.createElement("Pressable", { ...rest, style: typeof style === "function" ? style({ pressed: false }) : style }, children as React.ReactNode);
   return {
+    PanResponder: { create: () => ({ panHandlers: {} }) },
     Alert: { alert: vi.fn() },
     Dimensions: { get: () => ({ width: 1000 }) },
     Platform: { OS: "web", select: (map: Record<string, unknown>) => map.web ?? map.default },
@@ -104,11 +107,11 @@ describe("chat header", () => {
     };
     const header = async () => {
       await press("Bot actions");
-      return menu.mock.calls.at(-1)![0].entries;
+      return menu.mock.calls.at(-1)![0].entries!;
     };
     const choose = async (label: string) => {
       const entry = (await header()).find((item) => item.kind !== "separator" && item.label === label);
-      if (!entry || entry.kind === "separator") throw new Error(`Missing menu action: ${label}`);
+      if (!entry || !("onSelect" in entry)) throw new Error(`Missing menu action: ${label}`);
       await act(async () => { await entry.onSelect(); });
     };
     return { root, props, navigation, openScreen, press, header, choose };
@@ -144,8 +147,8 @@ describe("chat header", () => {
     // Device-wide native chat (from Bot list options) omits the temporary attachment return bar.
     const toggleDisplayNativeChat = async () => {
       await act(async () => { root.root.findByType("BotSidebar" as never).props.onDisplayMenu({ x: 0, y: 0, width: 32, height: 32 }); });
-      const entry = menu.mock.calls.at(-1)![0].entries.find((item) => item.kind !== "separator" && item.label === "Use Paseo chat on this device");
-      if (!entry || entry.kind === "separator") throw new Error("Missing display nativeChat toggle");
+      const entry = menu.mock.calls.at(-1)![0].entries!.find((item) => item.kind !== "separator" && item.label === "Use Paseo chat on this device");
+      if (!entry || !("onSelect" in entry)) throw new Error("Missing display nativeChat toggle");
       await act(async () => { await entry.onSelect(); });
     };
     await toggleDisplayNativeChat();

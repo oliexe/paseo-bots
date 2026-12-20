@@ -17,7 +17,7 @@ import { ui } from "./typography";
 import { SearchField } from "./panel/controls";
 import { contextMenuProps, measureAnchor } from "./ui/Menu";
 import { tooltip } from "./ui/Tooltip";
-import { listenForSidebarBotReorder, listenForSidebarChatReorder, trackNativeSidebarPosition, trackSidebarPosition, type SidebarBotDragState, type SidebarChatDragState } from "./web";
+import { ensureStyle, listenForSidebarBotReorder, listenForSidebarChatReorder, trackNativeSidebarPosition, trackSidebarPosition, type SidebarBotDragState, type SidebarChatDragState } from "./web";
 import { useStrings } from "./i18n";
 import { surfaceStrings } from "./i18n/surface";
 
@@ -57,6 +57,8 @@ interface BotSidebarProps {
   localHost: LocalHost;
   /** Touch devices have no hover: row actions stay visible. */
   touch: boolean;
+  /** False while the surface is hidden; stops chat polling and subscriptions. */
+  active?: boolean;
   /** Phone layout: with no bots at all, show the Paseo Bots splash instead of the empty state. */
   splash?: boolean;
   /** The home indicator: Paseo's mobile sidebar pads its panel by the bottom safe area. */
@@ -451,9 +453,9 @@ function PinnedSection(props: PinnedProps) {
   );
 }
 
-function PinnedChatRow({ colors, tokens, bot, chatId, selection, localHost, touch, onSelect, onChatMenu }: PinnedProps & { bot: Bot; chatId: string }) {
+function PinnedChatRow({ colors, tokens, bot, chatId, selection, localHost, touch, active = true, onSelect, onChatMenu }: PinnedProps & { bot: Bot; chatId: string }) {
   const host = useBotHost(bot.hostId, localHost);
-  const chats = useBotChats(host, bot);
+  const chats = useBotChats(host, bot, active);
   const chat = chats.data?.find((entry) => entry.id === chatId);
   if (!chat) return null;
   return (
@@ -486,9 +488,9 @@ type GroupProps = BotSidebarProps & {
 };
 
 function BotGroup(props: GroupProps) {
-  const { colors, tokens, bot, selection, ui: listUi, localHost, touch, pinnedIds, listRef, capturePosition, botDragging, botDragActive, onSelect, onChatMenu, onReorderChats } = props;
+  const { colors, tokens, bot, selection, ui: listUi, localHost, touch, active = true, pinnedIds, listRef, capturePosition, botDragging, botDragActive, onSelect, onChatMenu, onReorderChats } = props;
   const host = useBotHost(bot.hostId, localHost);
-  const chats = useBotChats(host, bot);
+  const chats = useBotChats(host, bot, active);
   const [expanded, setExpanded] = useState(false);
   const groupRef = useRef<View>(null);
   const [dragState, setDragState] = useState<SidebarChatDragState>({ draggedChatId: null });
@@ -982,18 +984,22 @@ export function StatusBadge({ colors, tokens, bucket, backdrop }: { colors: Colo
 // One clock for every ring (status-ring/clock.ts): every ring reads the same value, so
 // rings that mount mid-turn land in phase with the ones already turning.
 const RING_PERIOD_MS = 900;
+const SPIN_CSS = `@keyframes pbot-status-spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }\n[data-pbot-spin] { animation: pbot-status-spin ${RING_PERIOD_MS}ms linear infinite; }`;
+
 const ringProgress = new Animated.Value(0);
 const ringRotation = ringProgress.interpolate({ inputRange: [0, 1], outputRange: ["0deg", "360deg"] });
 let ringUsers = 0;
 let ringLoop: Animated.CompositeAnimation | null = null;
 
 function useRingClock() {
+  const nativeRing = Platform.OS !== "web";
   useEffect(() => {
+    if (!nativeRing) return;
     ringUsers += 1;
     if (!ringLoop) {
       ringProgress.setValue(0);
       ringLoop = Animated.loop(
-        Animated.timing(ringProgress, { toValue: 1, duration: RING_PERIOD_MS, easing: Easing.linear, useNativeDriver: Platform.OS !== "web" }),
+        Animated.timing(ringProgress, { toValue: 1, duration: RING_PERIOD_MS, easing: Easing.linear, useNativeDriver: true }),
       );
       ringLoop.start();
     }
@@ -1004,7 +1010,7 @@ function useRingClock() {
         ringLoop = null;
       }
     };
-  }, []);
+  }, [nativeRing]);
   return ringRotation;
 }
 
@@ -1013,14 +1019,25 @@ function useRingClock() {
  * quarter arc at 0.9 turning every 900ms, in a 14pt frame that knocks out `backdrop`.
  */
 function StatusRing({ color, backdrop }: { color: string; backdrop?: string }) {
+  const nativeRing = Platform.OS !== "web";
   const rotate = useRingClock();
+  useEffect(() => {
+    if (!nativeRing) ensureStyle("pbot-status-spin", SPIN_CSS);
+  }, [nativeRing]);
   const circle = { width: 12, height: 12, borderRadius: 6, borderWidth: 1.5 } as const;
+  const arc = { ...circle, borderColor: "transparent", borderTopColor: color, opacity: 0.9 };
   return (
     <View style={{ width: RING_FRAME, height: RING_FRAME, borderRadius: RING_FRAME / 2, alignItems: "center", justifyContent: "center", backgroundColor: backdrop }}>
       <View style={{ ...circle, position: "absolute", borderColor: color, opacity: 0.3 }} />
-      <Animated.View style={{ position: "absolute", width: 12, height: 12, transform: [{ rotate }] }}>
-        <View style={{ ...circle, borderColor: "transparent", borderTopColor: color, opacity: 0.9 }} />
-      </Animated.View>
+      {nativeRing ? (
+        <Animated.View style={{ position: "absolute", width: 12, height: 12, transform: [{ rotate }] }}>
+          <View style={arc} />
+        </Animated.View>
+      ) : (
+        <View {...({ dataSet: { pbotSpin: "" } } as object)} style={{ position: "absolute", width: 12, height: 12 }}>
+          <View style={arc} />
+        </View>
+      )}
       <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: color }} />
     </View>
   );

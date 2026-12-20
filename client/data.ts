@@ -1,12 +1,13 @@
 import { getPaseoClient, usePaseo, useHosts } from "@getpaseo/plugin/client";
 import type { PaseoAgent, PaseoApi } from "./paseo";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { BOT_LABEL } from "../shared/bot";
-import { isBotWorkspace, type BotWorkspaceIdentity } from "../shared/chat";
+import { HELPER_LABEL, isBotWorkspace, isNotBotChat, PARENT_AGENT_LABEL, type BotWorkspaceIdentity } from "../shared/chat";
 import { paseoToolsState, type PaseoToolsConfig } from "../shared/paseo-tools";
-import { chatBucket } from "../shared/sidebar";
-import { listBotChats, listChatSubagents, type BotChat } from "./chat-directory";
+import { chatBucket, orderChats } from "../shared/sidebar";
+import { listBotChats, listChatSubagents, sortSubagents, type BotChat } from "./chat-directory";
+import { isChatArchiving } from "./chat-archive";
 import { observeChatActivity } from "./chat-activity";
 import { tr } from "./i18n";
 import { surfaceStrings } from "./i18n/surface";
@@ -98,7 +99,7 @@ export function useHostWorkspaces(host: BotHost) {
   });
 }
 
-export function useBotChats(host: BotHost, bot: string | BotWorkspaceIdentity) {
+export function useBotChats(host: BotHost, bot: string | BotWorkspaceIdentity, enabled = true) {
   const queryClient = useQueryClient();
   const botId = typeof bot === "string" ? bot : bot.id;
   const identity: BotWorkspaceIdentity =
@@ -107,10 +108,10 @@ export function useBotChats(host: BotHost, bot: string | BotWorkspaceIdentity) {
       : { id: bot.id, name: bot.name, cwd: bot.cwd, chatWorkspace: bot.chatWorkspace };
   return useQuery({
     queryKey: ["paseo-bots", "chats", host.key, botId],
-    enabled: !!host.api,
+    enabled: enabled && !!host.api,
     // The local host also pushes agent updates (useChatInvalidation), but a host can stop
     // delivering them (#35), so every host is polled as a fallback.
-    refetchInterval: 15_000,
+    refetchInterval: enabled ? 30_000 : false,
     queryFn: async ({ signal }): Promise<BotChat[]> => {
       let workspaceIds: string[] | undefined;
       if (typeof host.api!.workspaces?.list === "function") {
@@ -132,53 +133,182 @@ export function useBotChats(host: BotHost, bot: string | BotWorkspaceIdentity) {
 }
 
 /** Child subagents spawned by a bot chat, including background ones hidden from Paseo's lists. */
-export function useChatSubagents(host: BotHost, chatId: string | null) {
+export function useChatSubagents(host: BotHost, chatId: string | null, enabled = true) {
   return useQuery<PaseoAgent[]>({
     queryKey: ["paseo-bots", "subagents", host.key, chatId],
-    enabled: !!host.api && !!chatId,
-    refetchInterval: (query) => {
-      const active = query.state.data?.some((agent) => {
-        const bucket = chatBucket(agent);
-        return bucket === "running" || bucket === "waiting" || bucket === "needs_input";
-      });
-      return active ? 5_000 : 15_000;
-    },
+    enabled: enabled && !!host.api && !!chatId,
+    refetchInterval: enabled
+      ? (query) => {
+          const active = query.state.data?.some((agent) => {
+            const bucket = chatBucket(agent);
+            return bucket === "running" || bucket === "waiting" || bucket === "needs_input";
+          });
+          return active ? 5_000 : 15_000;
+        }
+      : false,
     queryFn: ({ signal }) => listChatSubagents(host.api!, chatId!, signal),
   });
 }
 
-/** Refetches chat lists shortly after any agent update, so chats routines start show up too. */
-export function useChatInvalidation() {
+const INVALIDATION_THROTTLE_MS = 1_500;
+
+interface SharedInvalidator {
+  refs: number;
+  dispose(): void;
+}
+
+/** One shared listener and invalidator per (paseo, queryClient) pair. */
+const invalidators = new WeakMap<object, WeakMap<object, SharedInvalidator>>();
+
+function sameRelevantAgentFields(current: PaseoAgent, next: PaseoAgent): boolean {
+  return (
+    current.status === next.status &&
+    current.title === next.title &&
+    current.updatedAt === next.updatedAt &&
+    current.requiresAttention === next.requiresAttention &&
+    current.attentionReason === next.attentionReason &&
+    current.archivedAt === next.archivedAt &&
+    (current.pendingPermissions?.length ?? 0) === (next.pendingPermissions?.length ?? 0) &&
+    current.waitingOn === next.waitingOn
+  );
+}
+
+function isKeyPrefix(parent: readonly unknown[], key: readonly unknown[]): boolean {
+  return parent.length < key.length && parent.every((value, index) => value === key[index]);
+}
+
+function createInvalidator(paseo: PaseoApi, queryClient: QueryClient, remove: () => void): SharedInvalidator {
+  let closed = false;
+  let timer: ReturnType<typeof setTimeout> | null = null;
+  let subscription: { release(): Promise<void> } | null = null;
+  const pending = new Map<string, readonly unknown[]>();
+  const flush = () => {
+    timer = null;
+    if (closed) return;
+    const all = [...pending.values()];
+    pending.clear();
+    const keys = all.filter((key) => !all.some((other) => other !== key && isKeyPrefix(other, key)));
+    for (const key of keys) void queryClient.invalidateQueries({ queryKey: key });
+  };
+  const queue = (key: readonly unknown[]) => {
+    if (closed) return;
+    pending.set(JSON.stringify(key), key);
+    if (timer === null) timer = setTimeout(flush, INVALIDATION_THROTTLE_MS);
+  };
+  const patchBotChat = (serverId: string, botId: string, agent: PaseoAgent, activityAt: string) => {
+    const key = ["paseo-bots", "chats", serverId, botId] as const;
+    const existing = queryClient.getQueryData<BotChat[]>(key);
+    if (!existing) {
+      queue(key);
+      return;
+    }
+    const idx = existing.findIndex((chat) => chat.id === agent.id);
+    if (agent.archivedAt || isChatArchiving(serverId, agent.id)) {
+      if (idx >= 0) {
+        queryClient.setQueryData<BotChat[]>(key, (current) => (current ? current.filter((chat) => chat.id !== agent.id) : current));
+      }
+      return;
+    }
+    if (idx >= 0) {
+      const current = existing[idx]!;
+      const patched: BotChat = { ...agent, activityAt };
+      if (current.activityAt === patched.activityAt && sameRelevantAgentFields(current, patched)) return;
+      queryClient.setQueryData<BotChat[]>(key, orderChats(existing.map((chat, index) => (index === idx ? patched : chat)), "activity"));
+      return;
+    }
+    if (!agent.internal && !isNotBotChat(agent.labels)) queue(key);
+  };
+  const patchSubagent = (serverId: string, parentId: string, agent: PaseoAgent) => {
+    const key = ["paseo-bots", "subagents", serverId, parentId] as const;
+    const existing = queryClient.getQueryData<PaseoAgent[]>(key);
+    if (!existing) {
+      queue(key);
+      return;
+    }
+    const idx = existing.findIndex((subagent) => subagent.id === agent.id);
+    if (agent.archivedAt) {
+      if (idx >= 0) {
+        queryClient.setQueryData<PaseoAgent[]>(key, (current) => (current ? current.filter((subagent) => subagent.id !== agent.id) : current));
+      }
+      return;
+    }
+    if (idx >= 0) {
+      const current = existing[idx]!;
+      if (sameRelevantAgentFields(current, agent)) return;
+      queryClient.setQueryData<PaseoAgent[]>(key, sortSubagents(existing.map((subagent, index) => (index === idx ? agent : subagent))));
+      return;
+    }
+    if (agent.id !== parentId && !agent.internal && !agent.labels?.[HELPER_LABEL]) queue(key);
+  };
+  const unsubscribe = paseo.agents.subscribe((update) => {
+    if (update.kind !== "upsert") {
+      queue(["paseo-bots", "chats"]);
+      queue(["paseo-bots", "subagents"]);
+      return;
+    }
+    const agent = update.agent;
+    const serverId = paseo.agents.ref(agent).address.serverId;
+    const activityAt = observeChatActivity(serverId, agent);
+    const botId = agent.labels?.[BOT_LABEL];
+    const parentId = agent.labels?.[PARENT_AGENT_LABEL];
+    if (botId) patchBotChat(serverId, botId, agent, activityAt);
+    if (parentId) patchSubagent(serverId, parentId, agent);
+    if (!botId && !parentId && !agent.internal) queue(["paseo-bots", "chats"]);
+  });
+  // The daemon only sends agent updates to sessions that subscribed through a list request.
+  void paseo.agents
+    .list({ filter: { includeBackground: true }, page: { limit: 1 }, subscribe: {} })
+    .then((result) => {
+      if (closed) void result.subscription.release();
+      else subscription = result.subscription;
+    })
+    .catch(() => {});
+  return {
+    refs: 0,
+    dispose() {
+      if (closed) return;
+      closed = true;
+      if (timer !== null) clearTimeout(timer);
+      timer = null;
+      pending.clear();
+      unsubscribe();
+      void subscription?.release();
+      remove();
+    },
+  };
+}
+
+function acquireInvalidator(paseo: PaseoApi, queryClient: QueryClient): () => void {
+  let byClient = invalidators.get(paseo);
+  if (!byClient) {
+    byClient = new WeakMap();
+    invalidators.set(paseo, byClient);
+  }
+  const map = byClient;
+  let shared = map.get(queryClient as object);
+  if (!shared) {
+    shared = createInvalidator(paseo, queryClient, () => map.delete(queryClient as object));
+    map.set(queryClient as object, shared);
+  }
+  const entry = shared;
+  entry.refs += 1;
+  let released = false;
+  return () => {
+    if (released) return;
+    released = true;
+    entry.refs -= 1;
+    if (entry.refs <= 0) entry.dispose();
+  };
+}
+
+/** Refetches chat lists shortly after relevant agent updates, so chats routines start show up too. */
+export function useChatInvalidation(enabled = true) {
   const paseo = usePaseo();
   const queryClient = useQueryClient();
   useEffect(() => {
-    let timer: ReturnType<typeof setTimeout> | null = null;
-    let closed = false;
-    let subscription: { release(): Promise<void> } | null = null;
-    const unsubscribe = paseo.agents.subscribe((update) => {
-      if (update.kind === "upsert") observeChatActivity(paseo.agents.ref(update.agent).address.serverId, update.agent);
-      if (timer) return;
-      timer = setTimeout(() => {
-        timer = null;
-        void queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats"] });
-        void queryClient.invalidateQueries({ queryKey: ["paseo-bots", "subagents"] });
-      }, 500);
-    });
-    // The daemon only sends agent updates to sessions that subscribed through a list request.
-    void paseo.agents
-      .list({ filter: { includeBackground: true }, page: { limit: 1 }, subscribe: {} })
-      .then((result) => {
-        if (closed) void result.subscription.release();
-        else subscription = result.subscription;
-      })
-      .catch(() => {});
-    return () => {
-      closed = true;
-      if (timer) clearTimeout(timer);
-      unsubscribe();
-      void subscription?.release();
-    };
-  }, [paseo, queryClient]);
+    if (!enabled) return;
+    return acquireInvalidator(paseo, queryClient);
+  }, [paseo, queryClient, enabled]);
 }
 
 /** The host's Paseo-tools settings for a provider, and a way to turn them on. */

@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
+const platform = vi.hoisted(() => ({ OS: "web" }));
+vi.mock("react-native", () => ({ Platform: platform }));
 
 function element(overrides: Record<string, unknown> = {}) {
   return { clientWidth: 800, clientHeight: 600, isConnected: true, parentElement: null, getAttribute: (_name: string): string | null => null, style: { display: "flex", visibility: "visible" }, ...overrides };
 }
 
-afterEach(() => { vi.unstubAllGlobals(); vi.resetModules(); });
+afterEach(() => { platform.OS = "web"; vi.unstubAllGlobals(); vi.resetModules(); });
 
 describe("retained screen visibility", () => {
   it("hides retained screens when an ancestor is hidden, without relying on viewport position", async () => {
@@ -23,6 +24,35 @@ describe("retained screen visibility", () => {
     parent.style.visibility = "visible";
     parent.getAttribute = (name) => name === "aria-hidden" ? "true" : null;
     expect(surfaceIsVisible(root)).toBe(false);
+  });
+
+  it("detects explicitly hidden ancestors and ignores disconnected nodes", async () => {
+    vi.stubGlobal("window", { getComputedStyle: (node: { style: unknown }) => node.style });
+    const { surfaceIsExplicitlyHidden } = await import("../client/web");
+    const parent = element();
+    const root = element({ parentElement: parent });
+    expect(surfaceIsExplicitlyHidden(root)).toBe(false);
+    parent.style.display = "none";
+    expect(surfaceIsExplicitlyHidden(root)).toBe(true);
+    parent.style.display = "flex";
+    parent.style.visibility = "collapse";
+    expect(surfaceIsExplicitlyHidden(root)).toBe(true);
+    parent.style.visibility = "visible";
+    parent.getAttribute = (name) => (name === "aria-hidden" ? "true" : null);
+    expect(surfaceIsExplicitlyHidden(root)).toBe(true);
+    parent.getAttribute = (name) => (name === "hidden" ? "" : null);
+    expect(surfaceIsExplicitlyHidden(root)).toBe(true);
+    parent.getAttribute = () => null;
+    expect(surfaceIsExplicitlyHidden(root)).toBe(false);
+    expect(surfaceIsExplicitlyHidden(null)).toBe(false);
+    expect(surfaceIsExplicitlyHidden(element({ isConnected: false }))).toBe(false);
+  });
+
+  it("does not report explicitly hidden nodes off the web", async () => {
+    platform.OS = "ios";
+    vi.stubGlobal("window", { getComputedStyle: (node: { style: unknown }) => node.style });
+    const { surfaceIsExplicitlyHidden } = await import("../client/web");
+    expect(surfaceIsExplicitlyHidden(element({ style: { display: "none", visibility: "hidden" } }))).toBe(false);
   });
 
   it("requires a connected root with actual layout dimensions", async () => {

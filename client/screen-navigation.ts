@@ -19,6 +19,11 @@ export function chatSelectionKey(hostId: string, selection: { botId: string; cha
   return JSON.stringify([hostId, selection?.botId ?? null, selection?.chatId ?? null, draftId ?? null]);
 }
 
+/** Only compact screens with a host router push chat routes; desktop updates selection locally. */
+export function routesChatSelection(compact: boolean, hasOpenScreen: boolean): boolean {
+  return compact && hasOpenScreen;
+}
+
 /** Persist chat selection at every width; a desktop settings panel can travel with it. */
 export function chatScreen(selection: { botId: string; chatId: string | null; forkId?: string; prompt?: string; title?: string }, title: string, panel?: { open: boolean; section: string | null }): PluginOpenScreenInput {
   return {

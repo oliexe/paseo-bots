@@ -47,20 +47,73 @@ function readHostSettings(): Promise<string | null> {
 
 let sendBehavior: SendBehavior = native ? DEFAULT_SEND_BEHAVIOR : parseSendBehavior(readWebStorage(APP_SETTINGS_KEY));
 
+interface WindowTarget {
+  addEventListener?(type: string, listener: () => void): void;
+  removeEventListener?(type: string, listener: () => void): void;
+}
+
+const behaviorSubscribers = new Set<() => void>();
+let behaviorTimer: ReturnType<typeof setInterval> | null = null;
+let behaviorAppSubscription: { remove(): void } | null = null;
+let behaviorWindow: WindowTarget | null = null;
+
+function refreshSendBehavior(): void {
+  void readHostSettings().then((stored) => {
+    const next = parseSendBehavior(stored);
+    if (next === sendBehavior) return;
+    sendBehavior = next;
+    for (const notify of behaviorSubscribers) notify();
+  });
+}
+
+function onBehaviorWindowChanged(): void {
+  refreshSendBehavior();
+}
+
+function startBehaviorWatchers(): void {
+  if (!native && behaviorTimer === null) behaviorTimer = setInterval(refreshSendBehavior, 5_000);
+  if (behaviorAppSubscription === null) behaviorAppSubscription = AppState.addEventListener("change", (state) => state === "active" && refreshSendBehavior());
+  if (behaviorWindow === null && !native) {
+    const win = (globalThis as { window?: WindowTarget }).window;
+    if (win && typeof win.addEventListener === "function") {
+      win.addEventListener("storage", onBehaviorWindowChanged);
+      win.addEventListener("focus", onBehaviorWindowChanged);
+      behaviorWindow = win;
+    }
+  }
+}
+
+function stopBehaviorWatchers(): void {
+  if (behaviorTimer !== null) {
+    clearInterval(behaviorTimer);
+    behaviorTimer = null;
+  }
+  behaviorAppSubscription?.remove();
+  behaviorAppSubscription = null;
+  if (behaviorWindow) {
+    behaviorWindow.removeEventListener?.("storage", onBehaviorWindowChanged);
+    behaviorWindow.removeEventListener?.("focus", onBehaviorWindowChanged);
+    behaviorWindow = null;
+  }
+}
+
+function subscribeSendBehavior(notify: () => void): () => void {
+  behaviorSubscribers.add(notify);
+  if (behaviorSubscribers.size === 1) startBehaviorWatchers();
+  return () => {
+    behaviorSubscribers.delete(notify);
+    if (behaviorSubscribers.size === 0) stopBehaviorWatchers();
+  };
+}
+
 /** Follow Paseo's “When the agent is working” preference, including later changes. */
 export function useSendBehavior(): SendBehavior {
   const [value, setValue] = useState(sendBehavior);
   useEffect(() => {
-    let alive = true;
-    const refresh = () => void readHostSettings().then((stored) => {
-      if (!alive) return;
-      sendBehavior = parseSendBehavior(stored);
-      setValue(sendBehavior);
-    });
-    refresh();
-    const timer = native ? null : setInterval(refresh, 2_000);
-    const subscription = AppState.addEventListener("change", (state) => state === "active" && refresh());
-    return () => { alive = false; if (timer) clearInterval(timer); subscription.remove(); };
+    const notify = () => setValue(sendBehavior);
+    const unsubscribe = subscribeSendBehavior(notify);
+    refreshSendBehavior();
+    return unsubscribe;
   }, []);
   return value;
 }
