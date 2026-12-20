@@ -1,27 +1,85 @@
 import { act, create, type ReactTestRenderer } from "react-test-renderer";
-import { describe, expect, it, vi } from "vitest";
-import { Splash } from "../client/Splash";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import { DEFAULT_BOT_LIST_UI, type Bot } from "../shared/bot";
 import { DeviceStore } from "../client/device-store";
 
+const mockState = vi.hoisted(() => ({
+  platformOS: "web" as "web" | "android",
+  chatsByBot: {} as Record<string, Array<Record<string, unknown>>>,
+  useBotChatsCalls: [] as Array<unknown>,
+  menuOpen: vi.fn(),
+  openLibrary: vi.fn(),
+}));
+
 vi.mock("@getpaseo/plugin/client/ui", () => ({
-  ExternalLink: "ExternalLink",
   Icon: "Icon",
+  ScrollView: "ScrollView",
 }));
 vi.mock("../client/Avatar", () => ({
-  PixelSprite: "PixelSprite",
+  Avatar: "Avatar",
+}));
+vi.mock("../client/data", () => ({
+  useBotHost: () => ({ key: "local", label: "Local", online: true, isLocal: true, api: {} }),
+  useBotChats: (_host: unknown, bot: string | { id: string }) => {
+    mockState.useBotChatsCalls.push(bot);
+    const botId = typeof bot === "string" ? bot : bot.id;
+    return {
+      data: mockState.chatsByBot[botId] ?? [],
+      isLoading: false,
+    };
+  },
+}));
+vi.mock("../client/navigation", () => ({
+  useOpenLibrary: () => mockState.openLibrary,
+}));
+vi.mock("../client/panel/controls", () => ({
+  SearchField: "SearchField",
+}));
+vi.mock("../client/Splash", () => ({
+  Splash: "Splash",
+}));
+vi.mock("../client/web", () => ({
+  listenForSidebarChatReorder: () => () => {},
+  trackSidebarPosition: () => ({ capture: () => {}, dispose: () => {} }),
+}));
+vi.mock("../client/ui/Menu", () => ({
+  useMenu: () => ({ provided: true, open: mockState.menuOpen, close: vi.fn() }),
+  measureAnchor: async () => ({ x: 0, y: 100, width: 44, height: 44 }),
+  contextMenuProps: () => ({}),
 }));
 vi.mock("react-native", async () => {
   const React = await import("react");
   const Pressable = ({ children, style, ...rest }: Record<string, unknown>) =>
-    React.createElement("Pressable", { ...rest, style: typeof style === "function" ? style({ pressed: false }) : style }, children as React.ReactNode);
+    React.createElement("Pressable", { ...rest, style: typeof style === "function" ? style({ pressed: false }) : style }, typeof children === "function" ? children({ pressed: false }) : (children as React.ReactNode));
   return {
     Alert: { alert: vi.fn() },
-    Platform: { OS: "web", select: (map: Record<string, unknown>) => map.web ?? map.default },
+    Animated: {
+      Value: class {
+        constructor(public v: number) {}
+        setValue(next: number) { this.v = next; }
+        interpolate() { return "0deg"; }
+      },
+      View: "View",
+      loop: () => ({ start: vi.fn(), stop: vi.fn() }),
+      timing: () => ({ start: (cb?: () => void) => cb?.(), stop: vi.fn() }),
+      spring: () => ({ start: (cb?: () => void) => cb?.(), stop: vi.fn() }),
+    },
+    Dimensions: { get: () => ({ width: 750, height: 900 }) },
+    Easing: { cubic: (t: number) => t, in: (fn: unknown) => fn, out: (fn: unknown) => fn },
+    PanResponder: { create: (config: Record<string, unknown>) => ({ panHandlers: config }) },
+    Platform: {
+      get OS() { return mockState.platformOS; },
+      select: (map: Record<string, unknown>) => map[mockState.platformOS] ?? map.default,
+    },
     Pressable,
     Text: "Text",
     View: "View",
   };
 });
+
+import { BotRail } from "../client/BotRail";
+import { BotSidebar } from "../client/BotSidebar";
+import { ResizeHandle } from "../client/ui/Columns";
 
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 
@@ -35,35 +93,330 @@ const colors = {
   accent: "#20744A",
 } as never;
 
-describe("Splash sidebar toggle", () => {
-  it("renders PanelLeft toggle when onToggleSidebar is provided and reflects expanded state", () => {
-    const onToggle = vi.fn();
+const localHost = { id: "local", label: "Local" };
+
+function makeBot(id: string, name: string, title = ""): Bot {
+  return {
+    id,
+    name,
+    title,
+    description: "",
+    soul: "",
+    provider: "claude",
+    model: null,
+    cwd: null,
+    hostId: null,
+    archived: false,
+    pinned: false,
+    avatar: { seed: id, palette: null, shape: "rounded", style: "pixel", imageUrl: null },
+  } as unknown as Bot;
+}
+
+function makeChat(id: string, title: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id,
+    title,
+    status: "idle",
+    createdAt: "2026-12-19T00:00:00.000Z",
+    updatedAt: "2026-12-19T00:00:00.000Z",
+    pendingPermissions: [],
+    requiresAttention: false,
+    ...overrides,
+  };
+}
+
+beforeEach(() => {
+  mockState.platformOS = "web";
+  mockState.chatsByBot = {};
+  mockState.useBotChatsCalls = [];
+  mockState.menuOpen.mockReset();
+  mockState.openLibrary.mockReset();
+});
+
+describe("BotRail", () => {
+  it("renders ChevronsRight expand button and calls onExpand", () => {
+    const onExpand = vi.fn();
     let root!: ReactTestRenderer;
-
     act(() => {
-      root = create(<Splash colors={colors} sidebarOpen={false} onToggleSidebar={onToggle} />);
+      root = create(
+        <BotRail
+          colors={colors}
+          bots={[makeBot("a", "Atlas")]}
+          openTab={null}
+          selection={null}
+          ui={DEFAULT_BOT_LIST_UI}
+          localHost={localHost}
+          touch={false}
+          bottomInset={0}
+          onExpand={onExpand}
+          onSelect={vi.fn()}
+          onNewBot={vi.fn()}
+          onTeamMap={vi.fn()}
+          onBotMenu={vi.fn()}
+        />,
+      );
     });
-    const collapsedBtn = root.root.findByType("Pressable" as never);
-    expect(collapsedBtn.props.accessibilityLabel).toBe("Show bots sidebar");
-    expect(collapsedBtn.props.accessibilityState).toEqual({ expanded: false });
-    expect(collapsedBtn.findByType("Icon" as never).props.name).toBe("PanelLeft");
-    act(() => collapsedBtn.props.onPress());
-    expect(onToggle).toHaveBeenCalledTimes(1);
-
-    act(() => {
-      root.update(<Splash colors={colors} sidebarOpen={true} onToggleSidebar={onToggle} />);
-    });
-    const openBtn = root.root.findByType("Pressable" as never);
-    expect(openBtn.props.accessibilityLabel).toBe("Hide bots sidebar");
-    expect(openBtn.props.accessibilityState).toEqual({ expanded: true });
+    const expandBtn = root.root.findByProps({ testID: "bots-rail-expand" }).findByType("Pressable" as never);
+    expect(expandBtn.props.accessibilityLabel).toBe("Show bots sidebar");
+    expect(expandBtn.props.accessibilityState).toEqual({ expanded: false });
+    expect(expandBtn.findByType("Icon" as never).props.name).toBe("ChevronsRight");
+    act(() => expandBtn.props.onPress());
+    expect(onExpand).toHaveBeenCalledTimes(1);
   });
 
-  it("omits the toggle button when onToggleSidebar is undefined (mobile splash)", () => {
+  it("shows urgent status badges, pin badge for pinned-only bots, and opens bot chat menu", async () => {
+    const bots = [
+      makeBot("b-input", "Mina", "Design Review"),
+      makeBot("b-fail", "Pulse"),
+      makeBot("b-run", "Atlas"),
+      makeBot("b-wait", "Nova"),
+      makeBot("b-attn", "Iris"),
+      makeBot("b-pin", "Sage"),
+      makeBot("b-idle", "Echo"),
+    ];
+    mockState.chatsByBot = {
+      "b-input": [makeChat("c1", "Approve state", { pendingPermissions: [{}] })],
+      "b-fail": [makeChat("c2", "Build failed", { status: "error" })],
+      "b-run": [
+        makeChat("c3", "Draft notes", { status: "running" }),
+        makeChat("c4", "Pinned checklist"),
+      ],
+      "b-wait": [makeChat("c5", "Waiting task", { waitingOn: 1 })],
+      "b-attn": [makeChat("c6", "Ready review", { requiresAttention: true })],
+      "b-pin": [makeChat("c7", "Pinned docs")],
+      "b-idle": [makeChat("c8", "Done chat")],
+    };
+    const ui = {
+      ...DEFAULT_BOT_LIST_UI,
+      pinnedChats: [
+        { botId: "b-run", chatId: "c4" },
+        { botId: "b-pin", chatId: "c7" },
+      ],
+    };
+    const onSelect = vi.fn();
     let root!: ReactTestRenderer;
     act(() => {
-      root = create(<Splash colors={colors} />);
+      root = create(
+        <BotRail
+          colors={colors}
+          bots={bots}
+          openTab={null}
+          selection={{ botId: "b-run", chatId: "c3" }}
+          ui={ui}
+          localHost={localHost}
+          touch={false}
+          bottomInset={0}
+          onExpand={vi.fn()}
+          onSelect={onSelect}
+          onNewBot={vi.fn()}
+          onTeamMap={vi.fn()}
+          onBotMenu={vi.fn()}
+        />,
+      );
     });
-    expect(root.root.findAllByType("Pressable" as never)).toHaveLength(0);
+
+    expect(root.root.findByProps({ testID: "rail-bot-b-input" }).props.accessibilityLabel).toBe("Mina · Needs input");
+    expect(root.root.findByProps({ testID: "rail-bot-b-fail" }).props.accessibilityLabel).toBe("Pulse · Failed");
+    expect(root.root.findByProps({ testID: "rail-bot-b-run" }).props.accessibilityLabel).toBe("Atlas · Working");
+    expect(root.root.findByProps({ testID: "rail-bot-b-wait" }).props.accessibilityLabel).toBe("Nova · Waiting");
+    expect(root.root.findByProps({ testID: "rail-bot-b-attn" }).props.accessibilityLabel).toBe("Iris · Ready to review");
+    expect(root.root.findByProps({ testID: "rail-bot-b-pin" }).props.accessibilityLabel).toBe("Sage · Pinned");
+    expect(root.root.findByProps({ testID: "rail-bot-b-pin" }).findByType("Icon" as never).props.name).toBe("Pin");
+    expect(root.root.findByProps({ testID: "rail-bot-b-idle" }).props.accessibilityLabel).toBe("Echo");
+
+    await act(async () => {
+      root.root.findByProps({ testID: "rail-bot-b-run" }).props.onPress();
+      await Promise.resolve();
+    });
+    expect(mockState.menuOpen).toHaveBeenCalledTimes(1);
+    const spec = mockState.menuOpen.mock.calls[0]![0];
+    expect(spec.title).toBe("Atlas");
+    expect(spec.entries[0]).toMatchObject({ kind: "header", label: "Atlas" });
+    expect(spec.entries[1]).toMatchObject({ label: "New chat", icon: "Plus" });
+    expect(spec.entries[2]).toEqual({ kind: "separator" });
+    expect(spec.entries[3]).toMatchObject({ label: "Pinned checklist", trailing: "Pinned", selected: false });
+    expect(spec.entries[4]).toMatchObject({ label: "Draft notes", selected: true });
+
+    spec.entries[1].onSelect();
+    expect(onSelect).toHaveBeenCalledWith({ botId: "b-run", chatId: null });
+    spec.entries[3].onSelect();
+    expect(onSelect).toHaveBeenCalledWith({ botId: "b-run", chatId: "c4" });
+    spec.entries[4].onSelect();
+    expect(onSelect).toHaveBeenCalledWith({ botId: "b-run", chatId: "c3" });
+  });
+
+  it("invokes New bot, Team map, and Skills & Tools footer callbacks", () => {
+    const onNewBot = vi.fn();
+    const onTeamMap = vi.fn();
+    let root!: ReactTestRenderer;
+    act(() => {
+      root = create(
+        <BotRail
+          colors={colors}
+          bots={[]}
+          openTab={null}
+          selection={null}
+          ui={DEFAULT_BOT_LIST_UI}
+          localHost={localHost}
+          touch={false}
+          bottomInset={0}
+          onExpand={vi.fn()}
+          onSelect={vi.fn()}
+          onNewBot={onNewBot}
+          onTeamMap={onTeamMap}
+          onBotMenu={vi.fn()}
+        />,
+      );
+    });
+    act(() => root.root.findByProps({ accessibilityLabel: "New bot" }).props.onPress());
+    act(() => root.root.findByProps({ accessibilityLabel: "Team map" }).props.onPress());
+    act(() => root.root.findByProps({ accessibilityLabel: "Skills & Tools" }).props.onPress());
+    expect(onNewBot).toHaveBeenCalledTimes(1);
+    expect(onTeamMap).toHaveBeenCalledTimes(1);
+    expect(mockState.openLibrary).toHaveBeenCalledTimes(1);
+  });
+
+  it("passes the full Bot object to useBotChats and opens bot actions on long press", async () => {
+    const bot = { ...makeBot("custom-cwd", "Kuma"), cwd: "/work/custom", chatWorkspace: "visible" as const };
+    const onBotMenu = vi.fn();
+    let root!: ReactTestRenderer;
+    act(() => {
+      root = create(
+        <BotRail
+          colors={colors}
+          bots={[bot]}
+          openTab={null}
+          selection={null}
+          ui={DEFAULT_BOT_LIST_UI}
+          localHost={localHost}
+          touch
+          bottomInset={0}
+          onExpand={vi.fn()}
+          onSelect={vi.fn()}
+          onNewBot={vi.fn()}
+          onTeamMap={vi.fn()}
+          onBotMenu={onBotMenu}
+        />,
+      );
+    });
+    expect(mockState.useBotChatsCalls).toContain(bot);
+    await act(async () => {
+      root.root.findByProps({ testID: "rail-bot-custom-cwd" }).props.onLongPress();
+      await Promise.resolve();
+    });
+    expect(onBotMenu).toHaveBeenCalledWith(bot, { x: 0, y: 100, width: 44, height: 44 }, "context");
+  });
+});
+
+describe("BotSidebar collapse button", () => {
+  const baseProps = {
+    colors,
+    bots: [makeBot("a", "Atlas")],
+    openTab: null,
+    hiddenArchivedCount: 0,
+    selection: null,
+    ui: DEFAULT_BOT_LIST_UI,
+    localHost,
+    touch: false,
+    bottomInset: 0,
+    onToggle: vi.fn(),
+    onTogglePinnedSection: vi.fn(),
+    onShowArchived: vi.fn(),
+    onSelect: vi.fn(),
+    onNewBot: vi.fn(),
+    onBotMenu: vi.fn(),
+    onChatMenu: vi.fn(),
+    onReorderChats: vi.fn(),
+    onDisplayMenu: vi.fn(),
+    onEditTeam: vi.fn(),
+    onTeamMap: vi.fn(),
+  };
+
+  it("renders ChevronsLeft button when onCollapse is provided", () => {
+    const onCollapse = vi.fn();
+    let root!: ReactTestRenderer;
+    act(() => {
+      root = create(<BotSidebar {...baseProps} onCollapse={onCollapse} />);
+    });
+    const btn = root.root.findByProps({ testID: "bots-sidebar-collapse" });
+    expect(btn.props.accessibilityLabel).toBe("Hide bots sidebar");
+    expect(btn.props.accessibilityState).toEqual({ expanded: true });
+    expect(btn.findByType("Icon" as never).props.name).toBe("ChevronsLeft");
+    act(() => btn.props.onPress());
+    expect(onCollapse).toHaveBeenCalledTimes(1);
+  });
+
+  it("omits collapse button on compact/mobile stacked layouts", () => {
+    let root!: ReactTestRenderer;
+    act(() => {
+      root = create(<BotSidebar {...baseProps} />);
+    });
+    expect(root.root.findAllByProps({ testID: "bots-sidebar-collapse" })).toHaveLength(0);
+  });
+});
+
+describe("ResizeHandle touch pill", () => {
+  it("renders drag-only pill handle on native Android/touch layouts and supports anchorLeft", () => {
+    mockState.platformOS = "android";
+    let root!: ReactTestRenderer;
+    act(() => {
+      root = create(
+        <ResizeHandle side="right" anchorLeft={280} width={280} touch colors={colors} onResize={vi.fn()} onCommit={vi.fn()} />,
+      );
+    });
+    const pill = root.root.findByProps({ testID: "bots-resize-pill" });
+    expect(pill.props.style).toMatchObject({ left: 276 });
+    expect(pill.props.onStartShouldSetPanResponder()).toBe(false);
+    expect(pill.props.onMoveShouldSetPanResponder({}, { dx: 3, dy: 0 })).toBe(false);
+    expect(pill.props.onMoveShouldSetPanResponder({}, { dx: 8, dy: 2 })).toBe(true);
+    expect(pill.props.onMoveShouldSetPanResponder({}, { dx: 8, dy: 12 })).toBe(false);
+  });
+
+  it("positions desktop web handle with anchorLeft and cleans up pointer listeners on unmount", () => {
+    mockState.platformOS = "web";
+    const addEventListener = vi.fn();
+    const removeEventListener = vi.fn();
+    const g = globalThis as unknown as {
+      addEventListener?: typeof addEventListener;
+      removeEventListener?: typeof removeEventListener;
+    };
+    const prevAdd = g.addEventListener;
+    const prevRemove = g.removeEventListener;
+    g.addEventListener = addEventListener;
+    g.removeEventListener = removeEventListener;
+    try {
+      let root!: ReactTestRenderer;
+      act(() => {
+        root = create(
+          <ResizeHandle
+            testID="bots-resize-handle"
+            side="right"
+            anchorLeft={320}
+            width={320}
+            colors={colors}
+            onResize={vi.fn()}
+          />,
+        );
+      });
+      const handle = root.root.findByProps({ testID: "bots-resize-handle" }).findByType("View" as never);
+      expect(handle.props.style[0]).toMatchObject({ left: 315 });
+
+      act(() => {
+        handle.props.onPointerDown({ nativeEvent: { clientX: 320 } });
+      });
+      expect(addEventListener).toHaveBeenCalledTimes(3);
+
+      act(() => {
+        root.unmount();
+      });
+      expect(removeEventListener).toHaveBeenCalledTimes(3);
+      expect(removeEventListener).toHaveBeenCalledWith("pointermove", expect.any(Function));
+      expect(removeEventListener).toHaveBeenCalledWith("pointerup", expect.any(Function));
+      expect(removeEventListener).toHaveBeenCalledWith("pointercancel", expect.any(Function));
+    } finally {
+      g.addEventListener = prevAdd;
+      g.removeEventListener = prevRemove;
+    }
   });
 });
 

@@ -1,5 +1,7 @@
+import type { PluginTheme } from "@getpaseo/plugin";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Animated, Dimensions, Easing, PanResponder, Platform, View } from "react-native";
+import { SIDEBAR_DRAG_MIN_DX } from "../../shared/layout";
 import { useStrings } from "../i18n";
 import { surfaceStrings } from "../i18n/surface";
 
@@ -10,49 +12,215 @@ const win = globalThis as unknown as {
   removeEventListener?: (type: "pointermove" | "pointerup" | "pointercancel", listener: PointerListener) => void;
 };
 
+export interface ResizeHandleProps {
+  testID?: string;
+  side: "left" | "right";
+  /** Pixel x-offset within a shared row container, keeping the handle above sibling panes. */
+  anchorLeft?: number;
+  width: number;
+  touch?: boolean;
+  colors?: Pick<PluginTheme["colors"], "border" | "accent" | "foregroundMuted">;
+  onResize(width: number): void;
+  onCommit?(width: number): void;
+  onDragEnd?(result: { startWidth: number; dx: number; cancelled: boolean }): void;
+}
+
 /**
- * Drag handle on a column edge, like Paseo's sidebar/explorer resize handles
- * (10px wide, col-resize cursor). Web and desktop only; phones don't resize columns.
- * A drag starts only with a pointer-down on the handle itself and follows window
- * pointer events until release, so no other gesture can resize a column.
+ * Drag handle on a column edge. On non-touch web/desktop it spans the full height;
+ * on touch screens (native foldables/tablets or touch web) it renders a drag-only,
+ * chat-biased centered pill handle so quick taps and list scrolling never misfire.
  */
-export function ResizeHandle({ side, width, onResize, onCommit }: { side: "left" | "right"; width: number; onResize(width: number): void; onCommit(width: number): void }) {
+export function ResizeHandle({
+  testID,
+  side,
+  anchorLeft,
+  width,
+  touch = false,
+  colors,
+  onResize,
+  onCommit,
+  onDragEnd,
+}: ResizeHandleProps) {
   const latest = useRef(width);
   latest.current = width;
   const onResizeRef = useRef(onResize);
   const onCommitRef = useRef(onCommit);
+  const onDragEndRef = useRef(onDragEnd);
   onResizeRef.current = onResize;
   onCommitRef.current = onCommit;
+  onDragEndRef.current = onDragEnd;
+  const sideRef = useRef(side);
+  sideRef.current = side;
+  const activeCleanupRef = useRef<(() => void) | null>(null);
+  const [dragging, setDragging] = useState(false);
+  const [hovered, setHovered] = useState(false);
   const t = useStrings(surfaceStrings);
-  if (Platform.OS !== "web" || !win.addEventListener) return null;
 
-  const begin = (event: { nativeEvent: { clientX?: number; pageX?: number } }) => {
+  useEffect(() => () => {
+    activeCleanupRef.current?.();
+  }, []);
+
+  const isWeb = Platform.OS === "web";
+  const showTouchPill = touch;
+  const startWidthRef = useRef(width);
+
+  const nativeResponder = useRef(
+    PanResponder.create({
+      onStartShouldSetPanResponder: () => false,
+      onMoveShouldSetPanResponder: (_event, gesture) =>
+        Math.abs(gesture.dx) >= SIDEBAR_DRAG_MIN_DX && Math.abs(gesture.dx) > Math.abs(gesture.dy),
+      onPanResponderGrant: () => {
+        startWidthRef.current = latest.current;
+        setDragging(true);
+      },
+      onPanResponderMove: (_event, gesture) => {
+        const signed = sideRef.current === "right" ? gesture.dx : -gesture.dx;
+        onResizeRef.current(startWidthRef.current + signed);
+      },
+      onPanResponderRelease: (_event, gesture) => {
+        setDragging(false);
+        const signed = sideRef.current === "right" ? gesture.dx : -gesture.dx;
+        if (onDragEndRef.current) {
+          onDragEndRef.current({ startWidth: startWidthRef.current, dx: signed, cancelled: false });
+        } else if (Math.abs(signed) >= SIDEBAR_DRAG_MIN_DX) {
+          onCommitRef.current?.(latest.current);
+        }
+      },
+      onPanResponderTerminate: () => {
+        setDragging(false);
+        onDragEndRef.current?.({ startWidth: startWidthRef.current, dx: 0, cancelled: true });
+      },
+    }),
+  ).current;
+
+  const beginWebDrag = (event: { nativeEvent: { clientX?: number; pageX?: number } }) => {
+    activeCleanupRef.current?.();
     const startX = event.nativeEvent.clientX ?? event.nativeEvent.pageX ?? 0;
     const startWidth = latest.current;
     let moved = false;
-    const move: PointerListener = (next) => {
-      const dx = next.clientX - startX;
-      if (dx !== 0) moved = true;
-      onResizeRef.current(startWidth + (side === "right" ? dx : -dx));
-    };
-    const end: PointerListener = () => {
+    let lastSigned = 0;
+
+    const cleanup = () => {
       win.removeEventListener?.("pointermove", move);
-      win.removeEventListener?.("pointerup", end);
-      win.removeEventListener?.("pointercancel", end);
-      if (moved) onCommitRef.current(latest.current);
+      win.removeEventListener?.("pointerup", up);
+      win.removeEventListener?.("pointercancel", cancel);
+      if (activeCleanupRef.current === cleanup) activeCleanupRef.current = null;
     };
+
+    const move: PointerListener = (next) => {
+      const signed = (sideRef.current === "right" ? 1 : -1) * (next.clientX - startX);
+      lastSigned = signed;
+      if (!moved && Math.abs(signed) < SIDEBAR_DRAG_MIN_DX) return;
+      if (!moved) {
+        moved = true;
+        setDragging(true);
+      }
+      onResizeRef.current(startWidth + signed);
+    };
+
+    const finish = (cancelled: boolean) => {
+      cleanup();
+      if (!moved) return;
+      setDragging(false);
+      if (onDragEndRef.current) {
+        onDragEndRef.current({ startWidth, dx: cancelled ? 0 : lastSigned, cancelled });
+      } else if (!cancelled) {
+        onCommitRef.current?.(latest.current);
+      }
+    };
+
+    const up: PointerListener = () => finish(false);
+    const cancel: PointerListener = () => finish(true);
+    activeCleanupRef.current = cleanup;
     win.addEventListener?.("pointermove", move);
-    win.addEventListener?.("pointerup", end);
-    win.addEventListener?.("pointercancel", end);
+    win.addEventListener?.("pointerup", up);
+    win.addEventListener?.("pointercancel", cancel);
   };
+
+  if (showTouchPill) {
+    if (isWeb && !win.addEventListener) return null;
+    const pillColor = dragging
+      ? colors?.accent ?? "#3b82f6"
+      : colors?.foregroundMuted ?? "#71717a";
+    const pillStyle = {
+      position: "absolute" as const,
+      top: "50%" as const,
+      marginTop: -48,
+      height: 96,
+      width: 44,
+      zIndex: 20,
+      justifyContent: "center" as const,
+      alignItems: side === "right" ? ("flex-start" as const) : ("flex-end" as const),
+      paddingLeft: side === "right" ? 6 : 0,
+      paddingRight: side === "left" ? 6 : 0,
+      ...(anchorLeft !== undefined ? { left: anchorLeft - 4 } : side === "right" ? { right: -40 } : { left: -40 }),
+    };
+    const pillProps = isWeb
+      ? {
+          onPointerDown: beginWebDrag,
+          style: [pillStyle, { cursor: "col-resize", touchAction: "none" } as object],
+        }
+      : {
+          ...nativeResponder.panHandlers,
+          style: pillStyle,
+        };
+
+    return (
+      <View
+        testID={testID ?? "bots-resize-pill"}
+        accessibilityRole="adjustable"
+        accessibilityLabel={t("ui.resize")}
+        {...pillProps}
+      >
+        <View
+          pointerEvents="none"
+          style={{
+            width: dragging ? 5 : 4,
+            height: dragging ? 60 : 44,
+            borderRadius: 999,
+            backgroundColor: pillColor,
+            opacity: dragging ? 1 : 0.45,
+          }}
+        />
+      </View>
+    );
+  }
+
+  if (!isWeb || !win.addEventListener) return null;
 
   return (
     <View
+      testID={testID}
       accessibilityRole="adjustable"
       accessibilityLabel={t("ui.resize")}
-      onPointerDown={begin}
-      style={[{ position: "absolute", top: 0, bottom: 0, width: 10, zIndex: 10, [side]: -5 }, { cursor: "col-resize" } as object]}
-    />
+      onPointerDown={beginWebDrag}
+      onPointerEnter={() => setHovered(true)}
+      onPointerLeave={() => setHovered(false)}
+      style={[
+        {
+          position: "absolute",
+          top: 0,
+          bottom: 0,
+          width: 10,
+          zIndex: 10,
+          alignItems: "center",
+          ...(anchorLeft !== undefined ? { left: anchorLeft - 5 } : { [side]: -5 }),
+        },
+        { cursor: "col-resize", touchAction: "none" } as object,
+      ]}
+    >
+      {hovered || dragging ? (
+        <View
+          pointerEvents="none"
+          style={{
+            width: 2,
+            flex: 1,
+            backgroundColor: colors?.accent ?? "#3b82f6",
+            opacity: dragging ? 0.9 : 0.55,
+          }}
+        />
+      ) : null}
+    </View>
   );
 }
 
