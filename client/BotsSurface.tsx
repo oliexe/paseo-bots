@@ -228,9 +228,9 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       doc.removeEventListener("dragstart", blockDefault, true);
     };
   }, []);
-  const keyboardHeight = useKeyboardHeight();
+  const { height: keyboardHeight, open: keyboardOpen } = useKeyboardHeight();
   /** The home indicator on phones; the keyboard covers it while it's up. */
-  const bottomInset = keyboardHeight > 0 ? 0 : homeIndicatorInset();
+  const bottomInset = keyboardOpen ? 0 : homeIndicatorInset();
   /** Widths while a resize handle is being dragged; saved to the list UI on release. */
   const [dragWidths, setDragWidths] = useState<{ list?: number; panel?: number }>({});
   // Re-renders the whole surface when platform accessibility text scaling changes.
@@ -927,7 +927,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       panelOpen={panel.open}
       hostHeader={routed}
       layout={layout}
-      keyboardOpen={keyboardHeight > 0}
+      keyboardOpen={keyboardOpen}
       typeVersion={typeVersion}
       onBack={ownBack ? () => openScreen!({ screenId: "bots" }) : layout.compact && !routed ? () => setSelection(null) : undefined}
       onBotMenu={(anchor) => (anchor ? openBotMenu(selectedBot, anchor, "kebab") : openBotMenuFromPane(selectedBot))}

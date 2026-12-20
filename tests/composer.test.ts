@@ -19,6 +19,7 @@ import {
   resolveActiveSendBehavior,
   resolveAlternateAction,
   resolveClientSlashCommand,
+  resolveComposerPadding,
   resolveDefaultAction,
   resolveEnterKey,
   resolveMaxInputHeight,
@@ -101,6 +102,13 @@ describe("enter key", () => {
 });
 
 describe("input height", () => {
+  it("tightens the wide composer for an Android keyboard while keeping desktop web spacing", () => {
+    const wide = { compact: false, platform: "android" };
+    expect(resolveComposerPadding(wide, false)).toEqual({ vertical: 16, bottom: 16 });
+    expect(resolveComposerPadding(wide, true)).toEqual({ vertical: 8, bottom: 8 });
+    expect(resolveComposerPadding({ compact: false, platform: "web" }, true)).toEqual({ vertical: 16, bottom: 16 });
+  });
+
   it("caps at max(160, half the window)", () => {
     expect(resolveMaxInputHeight(200)).toBe(160);
     expect(resolveMaxInputHeight(1001)).toBe(500);

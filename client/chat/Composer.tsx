@@ -67,6 +67,7 @@ import {
   resolveActiveSendBehavior,
   resolveAlternateAction,
   resolveClientSlashCommand,
+  resolveComposerPadding,
   resolveDefaultAction,
   resolveEnterKey,
   resolveMaxInputHeight,
@@ -843,13 +844,14 @@ function ChatComposer({
   // ------------------------------------------------------------ render
 
   const bottomInset = keyboardOpen ? 0 : homeIndicatorInset();
+  const padding = resolveComposerPadding(layout, keyboardOpen);
   const usage = contextUsage(agent?.lastUsage);
   const placeholder = agentId ? (layout.compact ? t("composer.placeholderCompact") : t("composer.placeholder", { name: bot.name })) : t("composer.messageBot", { name: bot.name });
   const submitLabel = SUBMIT_LABELS[submitAccessibilityLabel({ canPressLoading, behavior, running })];
   const webInputStyle = web ? ({ lineHeight: content() * 1.4, outlineStyle: "none", outlineWidth: 0 } as object) : null;
 
   return (
-    <View ref={outerRef} collapsable={false} style={{ width: "100%", minHeight: 75, alignItems: "center", paddingHorizontal: 16, paddingBottom: 16 + bottomInset, flexShrink: 1 }}>
+    <View ref={outerRef} collapsable={false} style={{ width: "100%", minHeight: 75, alignItems: "center", paddingHorizontal: 16, paddingBottom: padding.bottom + bottomInset, flexShrink: 1 }}>
       <View style={{ width: "100%", maxWidth: CONTENT_MAX_WIDTH, gap: 12, flexShrink: 1 }}>
         {queue.length > 0 ? (
           <View style={{ gap: 8 }}>
@@ -884,7 +886,7 @@ function ChatComposer({
               borderWidth: 1,
               borderColor: tokens.borderAccent,
               borderRadius: 16,
-              paddingVertical: layout.compact ? 8 : 16,
+              paddingVertical: padding.vertical,
               paddingHorizontal: layout.compact ? 12 : 16,
             }}
           >
