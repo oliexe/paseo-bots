@@ -339,6 +339,28 @@ describe("BotSidebar collapse button", () => {
     onTeamMap: vi.fn(),
   };
 
+  it("finds matching chats and pins without changing saved collapse state", () => {
+    mockState.chatsByBot.a = [
+      { id: "one", title: "Flight plans" }, { id: "two", title: "Travel" },
+      { id: "three", title: "Plans for flight" }, { id: "four", title: "Dinner" },
+    ];
+    const ui = { ...DEFAULT_BOT_LIST_UI, collapsed: ["a"], pinnedCollapsed: true,
+      pinnedChats: ["three", "four"].map((chatId) => ({ botId: "a", chatId })) };
+    let root!: ReactTestRenderer;
+    act(() => { root = create(<BotSidebar {...baseProps} ui={ui} />); });
+    const search = (value: string) => act(() => root.root.findByType("SearchField" as never).props.onChangeText(value));
+    const rows = () => root.root.findAll((node) => typeof node.type === "string" && node.props.testID?.startsWith("bot-chat-")).map((node) => node.props.testID);
+    expect(rows()).toEqual([]);
+    search("PLANS flight");
+    expect(rows()).toEqual(["bot-chat-three", "bot-chat-one"]);
+    search("Atlas");
+    expect(rows()).toEqual(["bot-chat-three", "bot-chat-four"]);
+    search("");
+    expect(rows()).toEqual([]);
+    expect(baseProps.onToggle).not.toHaveBeenCalled();
+    act(() => root.unmount());
+  });
+
   it("renders ChevronsLeft button when onCollapse is provided", () => {
     const onCollapse = vi.fn();
     let root!: ReactTestRenderer;

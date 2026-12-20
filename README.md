@@ -21,7 +21,7 @@ Personal bots for [Paseo](https://paseo.sh). Give each bot instructions, a model
 | **Interactive chat** | Review editable drafts, answer forms, select options and confirm actions in the conversation. Completed tool steps collapse together; search results have source cards. |
 | **Conversations** | Threads beneath each bot, pinned chats, saved messages, search and device-local reply drafts. Handoff cards link to another bot's conversation. |
 | **Avatars** | Built-in Blob, Sprout, Gem, Jelly, Visor, Patch, Pixel, Modern and Orbital generators with a seed and palette, plus custom image uploads. New bots start as blobs. No image service or API key is needed. |
-| **Quick access** | A Bots entry in Paseo's sidebar, plus a row with avatar and status for each bot you pin there. Search and pin bots inside Bots, and manage routines from Bot list options. |
+| **Quick access** | A Bots entry in Paseo's sidebar, plus a row with avatar and status for each bot you pin there. Search bots and cached chat titles, drag bots to reorder them, and manage routines from Bot list options. |
 | **Notifications** | A Paseo notification when a reply finishes in a chat you aren't reading, per bot: for chats, for chats and routines, or off. Opening a chat clears its dot. |
 | **Generative UI** | ```` ```ui ```` cards from the [genui](https://github.com/anh-chu/paseo-plugin-genui) plugin render in bot chats, and their buttons reply to the bot. |
 | **Languages** | The UI follows Paseo's app language; Simplified Chinese and Korean are included. |
@@ -60,7 +60,7 @@ For an existing checkout, pull changes, run `npm ci`, then `paseo plugin reload 
 
 Choose **Fork chat from here** on a prompt or completed reply to open a separate draft for the same bot. The removable text attachment includes user and assistant prose through that row (up to 1 MB). Files, tool outputs and interactive cards stay in the original conversation. Type a prompt and send when ready.
 
-In the bot list options, **Use Paseo chat on this device** switches existing conversations to Paseo’s composer and installed timeline plugins on supported clients. Turn it off to use Bots’ bookmarks, forks, search and interactive cards. **Pinned bots open in** separately controls where Paseo sidebar shortcuts take you. On mobile, choose **+ → Attach in Paseo…** in an existing Bots chat to open the same agent and use Paseo’s photo picker.
+In the bot list options, **Use Paseo chat on this device** switches existing conversations to Paseo’s composer and installed timeline plugins on supported clients. Turn it off to use Bots’ bookmarks, forks, search and interactive cards. **Pinned bots open in** separately controls where Paseo sidebar shortcuts take you. On supported mobile clients, **+ → Attach in Paseo chat…** opens the native composer inside Bots, even from a new draft. Use **Back to Bots chat** to return.
 
 You can use Bots through Paseo's desktop, browser or mobile client, including when the Paseo host runs on another machine. Separately, a bot's **Host** setting can send its chats to another machine. That target does not receive this installation's memory, skills, connected apps or bot tools, so handoffs and `/learn` are unavailable there. File uploads also require the bot to run on the host selected for Bots; images and text attachments work with other targets. For all features on another machine, install Bots there and select that installation in Paseo.
 
@@ -75,6 +75,10 @@ You can use Bots through Paseo's desktop, browser or mobile client, including wh
 You can also ask a bot to do the setup, for example "Create a research team of three bots". It shows the changes on a card, and nothing changes until you press **Apply changes**.
 
 ### Chats
+
+- Search by bot details or chat title in the sidebar. Collapse the sidebar to keep bot avatars and status indicators visible.
+- In an existing chat, choose **⋯ → Archive chat** to archive just that conversation immediately.
+- Use the model picker to manage profiles and provider options. Bots remembers your selection per bot on this device. On supported local hosts you can switch providers with your next message. **Shift+Tab** cycles modes.
 
 - Pin bots and chats, search bots, save messages, and use **Find in chat**.
 - Bots can ask you things with cards: confirmations, choices, forms and editable drafts.

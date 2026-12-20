@@ -1,7 +1,7 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PaseoAgent } from "./paseo";
 import { Icon, ScrollView } from "@getpaseo/plugin/client/ui";
-import { useIsFetching } from "@tanstack/react-query";
+import { useIsFetching, useQueries } from "@tanstack/react-query";
 import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { Animated, Easing, Platform, Pressable, Text, View, type LayoutRectangle, type ScrollView as NativeScrollView } from "react-native";
 import type { Bot, BotGroup, BotListUi } from "../shared/bot";
@@ -106,13 +106,29 @@ export function BotSidebar(props: BotSidebarProps) {
   const rowProps = { ...props, onSelect: (next: Selection) => { capturePosition.current(); props.onSelect(next); } };
   const terms = query.trim().toLocaleLowerCase().split(/\s+/).filter(Boolean);
   const available = openTab?.bots ?? bots;
-  const shown = available.filter((bot) => {
-    const text = `${bot.name} ${bot.title} ${bot.description}`.toLocaleLowerCase();
+  // Observe the existing chat cache only while searching. BotGroup owns fetching.
+  const cached = useQueries({
+    queries: terms.length ? available.map((bot) => ({
+      queryKey: ["paseo-bots", "chats", bot.hostId || props.localHost.id, bot.id],
+      enabled: false,
+      select: (chats: PaseoAgent[]) => chats,
+    })) : [],
+  });
+  const matches = (value: string) => {
+    const text = value.toLocaleLowerCase();
     return terms.every((term) => text.includes(term));
+  };
+  const chatMatches = new Map<string, Set<string>>();
+  const shown = available.filter((bot, index) => {
+    if (!terms.length || matches(`${bot.name} ${bot.title} ${bot.description}`)) return true;
+    const ids = new Set((cached[index]?.data ?? []).filter((chat) => matches(displayTitle(chat.title))).map((chat) => chat.id));
+    if (!ids.size) return false;
+    chatMatches.set(bot.id, ids);
+    return true;
   });
   const pinnedIds = new Set(listUi.pinnedChats.map((pin) => pin.chatId));
   const listedBots = new Map(shown.map((bot) => [bot.id, bot]));
-  const pins = listUi.pinnedChats.filter((pin) => listedBots.has(pin.botId));
+  const pins = listUi.pinnedChats.filter((pin) => listedBots.has(pin.botId) && (chatMatches.get(pin.botId)?.has(pin.chatId) ?? true));
   const leadId = openTab?.group?.leadId ?? null;
   const botDragState = useBotDragReorder({
     listRef,
@@ -156,7 +172,7 @@ export function BotSidebar(props: BotSidebarProps) {
         contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 2, paddingBottom: 16 }}
         {...nativePosition?.scrollProps}
       >
-        {pins.length > 0 ? <PinnedSection {...rowProps} pins={pins} botById={listedBots} tokens={tokens} /> : null}
+        {pins.length > 0 ? <PinnedSection {...rowProps} searching={terms.length > 0} pins={pins} botById={listedBots} tokens={tokens} /> : null}
         {available.length > 0 || hiddenArchivedCount > 0 ? <SectionHeader colors={colors} onDisplayMenu={props.onDisplayMenu} /> : null}
         {shown.map((bot) => (
           <BotGroup
@@ -164,6 +180,7 @@ export function BotSidebar(props: BotSidebarProps) {
             {...rowProps}
             tokens={tokens}
             bot={bot}
+            matchingIds={chatMatches.get(bot.id)}
             lead={bot.id === leadId}
             pinnedIds={pinnedIds}
             listRef={listRef}
@@ -419,12 +436,12 @@ function GhostButton({ colors, icon, label, onPress }: { colors: Colors; icon: s
 
 // ------------------------------------------------------------------ pinned
 
-type PinnedProps = BotSidebarProps & { pins: BotListUi["pinnedChats"]; botById: ReadonlyMap<string, Bot>; tokens: NativeTokens };
+type PinnedProps = BotSidebarProps & { searching: boolean; pins: BotListUi["pinnedChats"]; botById: ReadonlyMap<string, Bot>; tokens: NativeTokens };
 
 function PinnedSection(props: PinnedProps) {
   const { colors, pins, ui: listUi, touch, onTogglePinnedSection } = props;
   const t = useStrings(surfaceStrings);
-  const collapsed = listUi.pinnedCollapsed;
+  const collapsed = !props.searching && listUi.pinnedCollapsed;
   const [expanded, setExpanded] = useState(false);
   const visible = expanded ? pins : pins.slice(0, SIDEBAR_GROUP_LIMIT);
   const { hovered, hoverProps } = useHover();
@@ -434,6 +451,7 @@ function PinnedSection(props: PinnedProps) {
         accessibilityRole="button"
         accessibilityLabel={t("sidebar.pinned")}
         accessibilityState={{ expanded: !collapsed }}
+        disabled={props.searching}
         onPress={onTogglePinnedSection}
         {...hoverProps}
         style={[{ minHeight: 36, flexDirection: "row", alignItems: "center", alignSelf: "flex-start", gap: 4, paddingHorizontal: 8, paddingVertical: 4 }, noSelect]}
@@ -483,6 +501,7 @@ type GroupProps = BotSidebarProps & {
   capturePosition: RefObject<() => void>;
   /** The team's Chief of Staff. */
   lead?: boolean;
+  matchingIds?: ReadonlySet<string>;
   botDragging?: boolean;
   botDragActive?: boolean;
 };
@@ -494,14 +513,15 @@ function BotGroup(props: GroupProps) {
   const [expanded, setExpanded] = useState(false);
   const groupRef = useRef<View>(null);
   const [dragState, setDragState] = useState<SidebarChatDragState>({ draggedChatId: null });
-  const isOpen = !listUi.collapsed.includes(bot.id);
+  const isOpen = !!props.matchingIds || !listUi.collapsed.includes(bot.id);
   const botSelected = selection?.botId === bot.id;
   const draftSelected = botSelected && selection?.chatId === null;
 
   const unpinned = (chats.data ?? []).filter((chat) => !pinnedIds.has(chat.id));
   const ordered = orderChats(unpinned, listUi.chatSort, listUi.chatOrder[bot.id]);
   const siblings = ordered.map((chat) => chat.id);
-  const visible = expanded ? ordered : ordered.slice(0, SIDEBAR_GROUP_LIMIT);
+  const results = props.matchingIds ? ordered.filter((chat) => props.matchingIds!.has(chat.id)) : ordered;
+  const visible = expanded ? results : results.slice(0, SIDEBAR_GROUP_LIMIT);
   const loading = !!host.api && chats.isLoading;
   // Collapsed rows carry their chats' most urgent status; open ones leave it to the rows.
   const aggregate = isOpen ? null : aggregateBuckets(unpinned.map(chatBucket));
@@ -512,7 +532,7 @@ function BotGroup(props: GroupProps) {
   onReorderRef.current = onReorderChats;
   /** The order the dragged rows were measured in; a drop is dropped if chats came or went meanwhile. */
   const dragSiblingsRef = useRef<string[] | null>(null);
-  const canDrag = isOpen && !loading && listUi.chatSort === "manual" && ordered.length > 1 && !botDragActive;
+  const canDrag = !props.matchingIds && isOpen && !loading && listUi.chatSort === "manual" && ordered.length > 1 && !botDragActive;
   const dragActive = dragState.draggedChatId !== null || !!botDragActive;
 
   useEffect(() => {
@@ -541,10 +561,10 @@ function BotGroup(props: GroupProps) {
   let children: ReactNode = null;
   if (isOpen) {
     if (loading) children = <SkeletonRows colors={colors} />;
-    else if (ordered.length > 0 || draftSelected) {
+    else if (props.matchingIds || ordered.length > 0 || draftSelected) {
       children = (
         <>
-          {draftSelected && ordered.length > 0 ? <NewChatGhostRow colors={colors} tokens={tokens} selected onPress={() => onSelect({ botId: bot.id, chatId: null })} /> : null}
+          {!props.matchingIds && draftSelected && ordered.length > 0 ? <NewChatGhostRow colors={colors} tokens={tokens} selected onPress={() => onSelect({ botId: bot.id, chatId: null })} /> : null}
           {visible.map((chat) => (
             <ChatRow
               key={chat.id}
@@ -560,8 +580,8 @@ function BotGroup(props: GroupProps) {
               onMenu={(anchor, source) => onChatMenu(bot, chat, anchor, source, { siblings, pinned: false })}
             />
           ))}
-          {ordered.length > SIDEBAR_GROUP_LIMIT ? <ShowMoreRow colors={colors} expanded={expanded} onPress={() => setExpanded(!expanded)} /> : null}
-          {ordered.length === 0 ? <NewChatGhostRow colors={colors} tokens={tokens} selected onPress={() => onSelect({ botId: bot.id, chatId: null })} /> : null}
+          {results.length > SIDEBAR_GROUP_LIMIT ? <ShowMoreRow colors={colors} expanded={expanded} onPress={() => setExpanded(!expanded)} /> : null}
+          {!props.matchingIds && ordered.length === 0 ? <NewChatGhostRow colors={colors} tokens={tokens} selected onPress={() => onSelect({ botId: bot.id, chatId: null })} /> : null}
         </>
       );
     } else if (host.api) {

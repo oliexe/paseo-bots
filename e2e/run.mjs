@@ -138,9 +138,21 @@ try {
     await see(chatRow("Trip planning"));
   });
 
+  await run("Search by chat title and check the chat header menu", async () => {
+    const search = visible(page.getByPlaceholder("Find bots or chats…"));
+    await search.fill("planning trip");
+    await see(chatRow("Trip planning"));
+    await search.fill("no matching conversation");
+    await see(text("No matching bots or chats"));
+    await search.fill("");
+    await press(page.getByRole("button", { name: "Bot actions", exact: true }).filter({ visible: true }).last());
+    await see(text("Archive chat"));
+    await page.keyboard.press("Escape");
+  });
+
   await run("Toggle the sidebar and cancel bot archiving", async () => {
     await press(button("Hide bots sidebar"));
-    await visible(page.getByTestId("bots-sidebar-column")).waitFor({ state: "hidden" });
+    await see(page.getByTestId("bots-rail-list"));
     await press(button("Show bots sidebar"));
     await press(botRow(), { button: "right" });
     let confirmation = "";
