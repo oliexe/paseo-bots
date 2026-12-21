@@ -100,6 +100,7 @@ afterEach(async () => {
 });
 
 async function mountComposer(options: {
+  onActivity?(): void;
   platform?: "ios" | "android" | "web";
   onAttachNative?(): void;
   onOpenInPaseo?(): void;
@@ -133,6 +134,7 @@ async function mountComposer(options: {
   await act(async () => {
     root = create(
       <Composer
+        onActivity={options.onActivity}
         colors={{
           surface0: "#000",
           surface1: "#111",
@@ -181,6 +183,15 @@ async function mountComposer(options: {
 
   return { sendMock, onStart, onClientCommand, input, typeText, pressKey, moveCaret };
 }
+
+it("reports composer focus and text changes as activity", async () => {
+  const onActivity = vi.fn();
+  const { input, typeText } = await mountComposer({ onActivity });
+  act(() => { input().props.onFocus(); });
+  expect(onActivity).toHaveBeenCalledTimes(1);
+  await typeText("hello");
+  expect(onActivity).toHaveBeenCalledTimes(2);
+});
 
 describe("Composer built-in client slash commands", () => {
   it("executes /clear immediately from CommandMenu without calling agent.send()", async () => {

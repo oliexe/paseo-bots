@@ -98,6 +98,7 @@ const RED_600 = "#dc2626";
 const RED_500 = "#ef4444";
 
 interface ComposerProps {
+  onActivity?(): void;
   colors: Colors;
   bot: Bot;
   host: BotHost;
@@ -166,6 +167,7 @@ const commandCache = new Map<string, Promise<{ commands: SlashCommand[]; error: 
 // auto-growing input, then a toolbar with "Add attachment" on the left and the context
 // meter and send/stop button on the right.
 function ChatComposer({
+  onActivity,
   colors,
   bot,
   host,
@@ -943,9 +945,9 @@ function ChatComposer({
               ref={inputRef}
               accessibilityLabel={t("composer.messageBot", { name: bot.name })}
               value={text}
-              onChangeText={updateText}
+              onChangeText={(value) => { onActivity?.(); updateText(value); }}
               onSelectionChange={(event) => setCursor(event.nativeEvent.selection.end)}
-              onFocus={() => setInputFocused(true)}
+              onFocus={() => { onActivity?.(); setInputFocused(true); }}
               onBlur={() => setInputFocused(false)}
               placeholder={placeholder}
               placeholderTextColor={placeholderColor(colors)}

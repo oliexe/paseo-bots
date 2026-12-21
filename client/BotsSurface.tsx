@@ -1320,7 +1320,7 @@ function SelectedChat({ visible, active, colors, theme, bot, library, selection,
     () => (openAgentInPaseo && chatId ? () => openAgentInPaseo(chatId) : undefined),
     [openAgentInPaseo, chatId],
   );
-  useChatSeen(selection.chatId, host.isLocal, visible, chat.agent?.requiresAttention === true, !chat.loading && !!chat.agent);
+  const reportActivity = useChatSeen(selection.chatId, host.isLocal, visible, chat.agent?.requiresAttention === true, !chat.loading && !!chat.agent);
   const ensureHome = useRpc(ensureBotHomeRpc);
   const compose = useRpc(systemPromptRpc);
   const mountServers = useRpc(mountRpc);
@@ -1633,6 +1633,7 @@ function SelectedChat({ visible, active, colors, theme, bot, library, selection,
 
   return (
     <ChatPane
+      onActivity={reportActivity}
       colors={colors}
       theme={theme}
       playAudio={playAudioDataUrl}

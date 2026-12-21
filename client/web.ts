@@ -92,10 +92,11 @@ declare const document: {
   body: { appendChild(node: unknown): void; style?: DomStyle };
   head: { appendChild(node: DomStyleNode): void } | null;
   activeElement: unknown;
+  visibilityState: string;
   addEventListener(type: string, listener: (event: TooltipEvent) => void, capture: boolean): void;
   removeEventListener(type: string, listener: (event: TooltipEvent) => void, capture: boolean): void;
 };
-declare const window: { innerWidth: number; innerHeight: number; getComputedStyle(element: unknown): DomStyle; matchMedia?(query: string): { matches: boolean } };
+declare const window: EventTarget & { innerWidth: number; innerHeight: number; getComputedStyle(element: unknown): DomStyle; matchMedia?(query: string): { matches: boolean } };
 declare const localStorage: { getItem(key: string): string | null; setItem(key: string, value: string): void } | undefined;
 declare class FileReader {
   result: string | null;
@@ -765,6 +766,19 @@ export function surfaceIsExplicitlyHidden(node: unknown): boolean {
     if (style && (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse")) return true;
   }
   return false;
+}
+
+export function observeWindowFocus(onFocus: () => void): () => void {
+  if (!web || typeof window === "undefined" || typeof document === "undefined") return () => {};
+  const report = () => {
+    if (document.visibilityState === "visible") onFocus();
+  };
+  window.addEventListener("focus", report);
+  document.addEventListener("visibilitychange", report, false);
+  return () => {
+    window.removeEventListener("focus", report);
+    document.removeEventListener("visibilitychange", report, false);
+  };
 }
 
 /** Expo may retain a mounted screen under a hidden ancestor after navigation. */
