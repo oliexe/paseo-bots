@@ -93,6 +93,44 @@ export interface StreamLayout {
 
 const EMPTY: never[] = [];
 
+const parsedHandoffs = new WeakMap<object, HandoffCard | null>();
+const parsedInteractions = new WeakMap<object, Interaction | null>();
+const parsedRoutineRuns = new WeakMap<object, RoutineRunCard | null>();
+const parsedForeignCards = new WeakMap<object, PluginItemCard | null>();
+
+function cachedParse<T>(cache: WeakMap<object, T | null>, key: unknown, parse: () => T | null): T | null {
+  if (typeof key !== "object" || key === null) return parse();
+  if (cache.has(key)) return cache.get(key) ?? null;
+  const value = parse();
+  cache.set(key, value);
+  return value;
+}
+
+function parseInteraction(data: unknown): Interaction | null {
+  return cachedParse(parsedInteractions, data, () => {
+    const parsed = InteractionSchema.safeParse(data);
+    return parsed.success ? parsed.data : null;
+  });
+}
+
+function parseHandoff(data: unknown): HandoffCard | null {
+  return cachedParse(parsedHandoffs, data, () => {
+    const parsed = HandoffCardSchema.safeParse(data);
+    return parsed.success ? parsed.data : null;
+  });
+}
+
+function parseRoutineRun(data: unknown): RoutineRunCard | null {
+  return cachedParse(parsedRoutineRuns, data, () => {
+    const parsed = RoutineRunCardSchema.safeParse(data);
+    return parsed.success ? parsed.data : null;
+  });
+}
+
+function parseForeignCard(item: Readonly<Record<string, unknown>>): PluginItemCard | null {
+  return cachedParse(parsedForeignCards, item, () => foreignPluginCard(item));
+}
+
 // genui (paseo-plugin-genui) appends its rendered cards to the timeline as
 // plugin items and also leaves raw ```ui/```app fences in assistant text.
 // We accept only these two kinds at version 1; the data schemas mirror
@@ -135,8 +173,8 @@ export function buildRows(entries: readonly StreamEntry[], running: boolean): St
   const interactions = new Map<string, Interaction>();
   for (const { item } of entries) {
     if (item.type !== "plugin" || item.pluginId !== PLUGIN_ID || item.kind !== INTERACTION_CARD.kind || item.version !== INTERACTION_CARD.version) continue;
-    const card = InteractionSchema.safeParse(item.data);
-    if (card.success) interactions.set(`bots-card-${card.data.id}`, card.data);
+    const card = parseInteraction(item.data);
+    if (card) interactions.set(`bots-card-${card.id}`, card);
   }
 
   const appendTodo = (entry: StreamEntry, items: TaskEntry[]) => {
@@ -206,9 +244,12 @@ export function buildRows(entries: readonly StreamEntry[], running: boolean): St
             rows.push({ ...base, key: `${base.key}:genui:${segment.fenceIndex}`, kind: "genui", language: segment.language, code: segment.code, complete: segment.complete, fenceIndex: segment.fenceIndex });
             return;
           }
+          // Keep the leading prose segment on the plain entry key so adding a
+          // ui/app fence mid-stream does not remount the already-shown text row.
+          const key = index === 0 ? base.key : `${base.key}:text:${index}`;
           // The streaming phase applies to the last emitted row of the entry
           // only if it is prose; blocks carry their own `complete` flag.
-          rows.push({ ...base, key: `${base.key}:text:${index}`, kind: "assistant", text: segment.text, phase: phase === "streaming" && index === segments.length - 1 ? "streaming" : "complete" });
+          rows.push({ ...base, key, kind: "assistant", text: segment.text, phase: phase === "streaming" && index === segments.length - 1 ? "streaming" : "complete" });
         });
         break;
       }
@@ -302,7 +343,7 @@ export function buildRows(entries: readonly StreamEntry[], running: boolean): St
         if (item.pluginId !== PLUGIN_ID) {
           // Another plugin's card (Follow-up's "Needs you"): Paseo draws it with that plugin's
           // renderer, which Bots can't reach, so show what it says instead of dropping it (#38).
-          const card = foreignPluginCard(item);
+          const card = parseForeignCard(item);
           if (!card) break;
           const key = `plugin:${card.pluginId}:${typeof item.id === "string" && item.id ? item.id : base.key}`;
           // A plugin re-appends an item with the same id to update it; the newest copy wins, in place.
@@ -314,19 +355,19 @@ export function buildRows(entries: readonly StreamEntry[], running: boolean): St
         }
         if (item.kind === HANDOFF_CARD.kind) {
           if (item.version !== HANDOFF_CARD.version) break;
-          const card = HandoffCardSchema.safeParse(item.data);
-          if (card.success) rows.push({ ...base, key: `handoff:${card.data.targetAgentId}`, kind: "handoff", card: card.data });
+          const card = parseHandoff(item.data);
+          if (card) rows.push({ ...base, key: `handoff:${card.targetAgentId}`, kind: "handoff", card });
           break;
         }
         if (item.kind === INTERACTION_CARD.kind) {
           if (item.version !== INTERACTION_CARD.version) break;
-          const card = InteractionSchema.safeParse(item.data);
-          if (card.success) rows.push({ ...base, key: `interaction:${card.data.id}`, kind: "interaction", card: card.data });
+          const card = parseInteraction(item.data);
+          if (card) rows.push({ ...base, key: `interaction:${card.id}`, kind: "interaction", card });
           break;
         }
         if (item.kind !== ROUTINE_RUN_CARD.kind) break;
-        const card = RoutineRunCardSchema.safeParse(item.data);
-        if (card.success) rows.push({ ...base, key: `plugin:${String(item.id ?? entry.seqStart)}`, kind: "routine-run", card: card.data });
+        const card = parseRoutineRun(item.data);
+        if (card) rows.push({ ...base, key: `plugin:${String(item.id ?? entry.seqStart)}`, kind: "routine-run", card });
         break;
       }
       default:

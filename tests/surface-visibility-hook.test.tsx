@@ -86,10 +86,12 @@ describe("useSurfaceVisibility dormant state", () => {
     await attach(hiddenNode);
     expect(latest.visible).toBe(false);
     expect(latest.dormant).toBe(true);
+    expect(latest.explicitlyHidden).toBe(true);
 
     await attach(node);
     expect(latest.visible).toBe(true);
     expect(latest.dormant).toBe(false);
+    expect(latest.explicitlyHidden).toBe(false);
   });
 
   it("becomes dormant when the app backgrounds and wakes on foreground", async () => {
@@ -97,6 +99,7 @@ describe("useSurfaceVisibility dormant state", () => {
     await mount(element());
     expect(latest.visible).toBe(true);
     expect(latest.dormant).toBe(false);
+    expect(latest.explicitlyHidden).toBe(false);
 
     await act(async () => {
       appState.currentState = "background";
@@ -104,6 +107,7 @@ describe("useSurfaceVisibility dormant state", () => {
     });
     expect(latest.visible).toBe(false);
     expect(latest.dormant).toBe(true);
+    expect(latest.explicitlyHidden).toBe(false);
 
     await act(async () => {
       appState.currentState = "active";
@@ -111,6 +115,7 @@ describe("useSurfaceVisibility dormant state", () => {
     });
     expect(latest.visible).toBe(true);
     expect(latest.dormant).toBe(false);
+    expect(latest.explicitlyHidden).toBe(false);
   });
 
   it("re-renders dormant on app background changes even while no node is visible", async () => {

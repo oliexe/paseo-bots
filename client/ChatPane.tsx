@@ -41,9 +41,11 @@ export interface ChatPaneProps {
   host: BotHost;
   chat: ChatState;
   chatId: string | null;
-  /** False while the surface is hidden; unmounts the heavy stream subtree. */
+  /** False while the surface is dormant or hidden; pauses polling like subagent refreshes. */
   active?: boolean;
   onActivity?(): void;
+  /** False when the surface is explicitly hidden; unmounts the heavy stream subtree. Defaults to `active`. */
+  streamMounted?: boolean;
   panelOpen: boolean;
   hostHeader?: boolean;
   layout: { compact: boolean; platform: "ios" | "android" | "web" };
@@ -113,7 +115,7 @@ export interface OutgoingMessage {
   attachments: ReturnType<typeof toWire>["attachments"];
 }
 
-export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, active = true, onActivity, panelOpen, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, onAttachNative, providerEntry, providers, profiles, providerControls, onRefreshProviders, onSaveProfile, onDeleteProfile, onSetOptions, draftOverride, onDraftOverride, onConfigureChat, supportsProviderSwitching, stagedSwitch, onStageSwitch, onSwitchProvider, forkId, onFork, nativeChat, onExitTemporaryNative, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat, onOpenAgentInPaseo }: ChatPaneProps) {
+export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, active = true, streamMounted = active, onActivity, panelOpen, layout, keyboardOpen, typeVersion, hostHeader = false, onBack, onBotMenu, onTogglePanel, onStart, onAttachNative, providerEntry, providers, profiles, providerControls, onRefreshProviders, onSaveProfile, onDeleteProfile, onSetOptions, draftOverride, onDraftOverride, onConfigureChat, supportsProviderSwitching, stagedSwitch, onStageSwitch, onSwitchProvider, forkId, onFork, nativeChat, onExitTemporaryNative, onClientCommand, onOpenChat, onOpenBotChat, onOpenInPaseo, drift, onNewChat, onOpenAgentInPaseo }: ChatPaneProps) {
   const t = useStrings(surfaceStrings);
   const subagents = useChatSubagents(host, chatId, active);
   const running = chat.agent?.status === "running" || chat.agent?.status === "initializing";
@@ -214,7 +216,7 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, ac
             <Text style={{ color: colors.foregroundMuted, fontSize: ui(14), textAlign: "center", maxWidth: 420 }}>{bot.description}</Text>
           ) : null}
         </View>
-      ) : !active ? (
+      ) : !streamMounted ? (
         <View style={{ flex: 1 }} />
       ) : (
         <ChatStream key={chatId} colors={colors} theme={theme} chat={chat} api={host.api} agentId={chatId} compact={layout.compact} platform={layout.platform} typeVersion={typeVersion} playAudio={playAudio} onOpenChat={onOpenChat} onOpenBotChat={onOpenBotChat} onOpenInPaseo={onOpenInPaseo} voice={bot.voice} findOpen={findOpen} onCloseFind={() => setFindOpen(false)} onUseDraft={(text) => void useDraft(text)}

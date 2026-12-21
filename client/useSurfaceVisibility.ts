@@ -28,5 +28,5 @@ export function useSurfaceVisibility() {
     return () => { stopObserving(); app.remove(); };
   }, [element, isVisible]);
   const dormant = (hasBeenVisible.current && !visible) || explicitlyHidden || !appIsActive;
-  return { ref, visible, isVisible, dormant };
+  return { ref, visible, isVisible, dormant, explicitlyHidden };
 }

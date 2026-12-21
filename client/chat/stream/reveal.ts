@@ -35,7 +35,9 @@ export function splitStreamingMarkdown(text: string): { stable: string; active: 
  * which draws plain text; the rows here render the paced text as Markdown, so the pacing lives here.
  */
 export function useRevealedText(text: string, phase: "streaming" | "complete", stepMs = STEP_MS): string {
-  const [shown, setShown] = useState(() => (phase === "complete" ? text.length : 0));
+  // Start from the text already received so mounting mid-stream (or remounting
+  // after a row split) never replays completed prefixes from character 0.
+  const [shown, setShown] = useState(() => text.length);
   const shownRef = useRef(shown);
   const targetRef = useRef(text.length);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);

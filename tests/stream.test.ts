@@ -209,9 +209,17 @@ describe("genui blocks", () => {
   it("splits assistant text around a ui fence into prose and genui rows", () => {
     const rows = buildRows([entry({ type: "assistant_message", text: "Before.\n```ui\nCard(\"x\")\n```\nAfter." }, { seqStart: 120, at: 0 })], false);
     expect(rows.map((row) => row.kind)).toEqual(["assistant", "genui", "assistant"]);
-    expect(rows[0]).toMatchObject({ kind: "assistant", key: "e120:text:0", text: "Before.", phase: "complete" });
+    expect(rows[0]).toMatchObject({ kind: "assistant", key: "e120", text: "Before.", phase: "complete" });
     expect(rows[1]).toMatchObject({ kind: "genui", key: "e120:genui:0", language: "ui", code: 'Card("x")', complete: true, fenceIndex: 0 });
     expect(rows[2]).toMatchObject({ kind: "assistant", key: "e120:text:2", text: "After.", phase: "complete" });
+  });
+
+  it("keeps the leading prose key stable when a ui fence starts mid-stream", () => {
+    const before = buildRows([entry({ type: "assistant_message", text: "Intro." }, { seqStart: 200, at: 1000 })], true);
+    const after = buildRows([entry({ type: "assistant_message", text: "Intro.\n```ui\nCard(" }, { seqStart: 200, at: 1000 })], true);
+    expect(before[0]).toMatchObject({ kind: "assistant", key: "e200", text: "Intro." });
+    expect(after[0]).toMatchObject({ kind: "assistant", key: "e200", text: "Intro." });
+    expect(after[1]).toMatchObject({ kind: "genui", key: "e200:genui:0", complete: false });
   });
 
   it("keeps fence-free assistant messages as one row with the plain key", () => {
@@ -243,7 +251,7 @@ describe("genui blocks", () => {
     );
     expect(rows.map((row) => row.kind)).toEqual(["user", "assistant", "genui"]);
     expect(rows[2]).toMatchObject({ kind: "genui", key: "e151:genui:0", language: "ui", code: "Card(", complete: false });
-    expect(rows[1]).toMatchObject({ kind: "assistant", key: "e151:text:0", text: "Intro.", phase: "complete" });
+    expect(rows[1]).toMatchObject({ kind: "assistant", key: "e151", text: "Intro.", phase: "complete" });
   });
 
   it("keeps the turn footer on the prose when a response ends in a genui block", () => {
@@ -256,7 +264,7 @@ describe("genui blocks", () => {
     );
     expect(rows.map((row) => row.kind)).toEqual(["user", "assistant", "genui"]);
     const layout = layoutStream(rows, false);
-    expect(layout.auxiliaryFooter).toMatchObject({ key: "e161:text:0", copy: "Done.", completedAt: 5000, durationMs: 5000 });
+    expect(layout.auxiliaryFooter).toMatchObject({ key: "e161", copy: "Done.", completedAt: 5000, durationMs: 5000 });
   });
 
   it("shows no footer for a response that is only a genui block", () => {
@@ -287,6 +295,40 @@ describe("retainLayout", () => {
     expect(second.items[1]).not.toBe(first.items[1]);
     const third = retainLayout(second, layoutStream(buildRows(grown, true), true));
     expect(third).toBe(second);
+  });
+
+  it("keeps unchanged plugin card rows by identity while another row streams", () => {
+    const foreignEntry = entry(
+      { type: "plugin", pluginId: "follow-up", id: "brief-1", kind: "brief", version: 1, data: { ask: "Ship it?", kind: "decision", state: "open" } },
+      { seqStart: 1, at: 0 },
+    );
+    const handoffEntry = entry(
+      {
+        type: "plugin",
+        pluginId: "paseo-bots",
+        id: "h1",
+        kind: "bot-handoff",
+        version: 1,
+        data: {
+          requesterBotId: "a",
+          requesterAgentId: "agent-1",
+          targetBotId: "b",
+          targetAgentId: "agent-2",
+          targetName: "Beta",
+          request: "Check logs",
+          createdAt: "2026-11-15T12:00:00Z",
+          status: { state: "finished", reply: "All good", error: null },
+        },
+      },
+      { seqStart: 2, at: 100 },
+    );
+    const streaming = entry({ type: "assistant_message", text: "Working" }, { seqStart: 3, at: 200 });
+    const first = layoutStream(buildRows([foreignEntry, handoffEntry, streaming], true), true);
+    const grown = [foreignEntry, handoffEntry, { ...streaming, item: { type: "assistant_message", text: "Working on it" } }];
+    const second = retainLayout(first, layoutStream(buildRows(grown, true), true));
+    expect(second.items[0]).toBe(first.items[0]);
+    expect(second.items[1]).toBe(first.items[1]);
+    expect(second.items[2]).not.toBe(first.items[2]);
   });
 });
 
