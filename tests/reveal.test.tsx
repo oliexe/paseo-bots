@@ -33,12 +33,29 @@ function mountReveal(initialText: string, initialPhase: "streaming" | "complete"
 }
 
 describe("useRevealedText", () => {
+  it("starts at already-received text when mounting mid-stream and animates only appended deltas", async () => {
+    vi.useFakeTimers();
+    const harness = mountReveal("Already streamed prefix", "streaming");
+    await harness.mount();
+    expect(harness.value()).toBe("Already streamed prefix");
+    expect(vi.getTimerCount()).toBe(0);
+
+    await harness.update("Already streamed prefix + new delta", "streaming");
+    expect(harness.value()).toBe("Already streamed prefix");
+    expect(vi.getTimerCount()).toBe(1);
+
+    await act(async () => { await vi.advanceTimersByTimeAsync(1_000); });
+    expect(harness.value()).toBe("Already streamed prefix + new delta");
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
   it("keeps revealing smoothly when streaming updates arrive faster than the 32ms tick", async () => {
     vi.useFakeTimers();
-    const harness = mountReveal("Hello", "streaming");
+    const harness = mountReveal("", "streaming");
     await harness.mount();
     expect(harness.value()).toBe("");
 
+    await harness.update("Hello", "streaming");
     // Rapid updates every 15ms must not starve the 32ms reveal interval.
     await act(async () => { await vi.advanceTimersByTimeAsync(15); });
     await harness.update("Hello world", "streaming");
@@ -56,8 +73,9 @@ describe("useRevealedText", () => {
 
   it("clamps immediately when streaming text is replaced by a shorter string", async () => {
     vi.useFakeTimers();
-    const harness = mountReveal("A very long message in progress", "streaming");
+    const harness = mountReveal("", "streaming");
     await harness.mount();
+    await harness.update("A very long message in progress", "streaming");
     await act(async () => { await vi.advanceTimersByTimeAsync(128); });
     expect(harness.value().length).toBeGreaterThan(5);
 
@@ -68,8 +86,9 @@ describe("useRevealedText", () => {
 
   it("shows the full text at once and stops pending timers on completion", async () => {
     vi.useFakeTimers();
-    const harness = mountReveal("Streaming text that completes early", "streaming");
+    const harness = mountReveal("", "streaming");
     await harness.mount();
+    await harness.update("Streaming text that completes early", "streaming");
     expect(harness.value()).toBe("");
     expect(vi.getTimerCount()).toBe(1);
 

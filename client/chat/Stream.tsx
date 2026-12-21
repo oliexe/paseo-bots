@@ -45,6 +45,7 @@ const WEB_NEAR_BOTTOM = 64;
 const NATIVE_NEAR_BOTTOM = 32;
 const HISTORY_START_THRESHOLD = 96;
 const EMPTY_ATTACHMENTS: ComposerAttachment[] = [];
+const EMPTY_PERMISSIONS: NonNullable<ChatState["agent"]>["pendingPermissions"] = [];
 const BASE_INITIAL_NUM_TO_RENDER = 12;
 /** Cap forward initial rendering so long paginated histories still virtualize. */
 export const WEB_INITIAL_RENDER_CAP = 200;
@@ -182,7 +183,7 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
     return next;
   }, [chat.entries, running, stepsLevel]);
   const data = useMemo(() => (inverted ? [...layout.items].reverse() : layout.items), [layout.items, inverted]);
-  const permissions = chat.agent?.pendingPermissions ?? [];
+  const permissions = chat.agent?.pendingPermissions ?? EMPTY_PERMISSIONS;
   const cwd = chat.agent?.cwd;
 
   // ---------------------------------------------------------------- scrolling
@@ -488,10 +489,11 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
 
   const renderItem = useCallback(({ item }: ListRenderItemInfo<StreamLayoutItem>) => <StreamItem item={item} context={context} typeVersion={typeVersion} />, [context, typeVersion]);
 
-  const auxiliary = (
+  const startedAt = chat.agent?.activeTurn?.startedAt;
+  const auxiliary = useMemo(() => (
     <View>
       {running ? (
-        <WorkingIndicator colors={colors} startedAt={chat.agent?.activeTurn?.startedAt} />
+        <WorkingIndicator colors={colors} startedAt={startedAt} />
       ) : (
         <>
           {layout.auxiliaryFooter ? <CompletedTurnFooter colors={colors} footer={layout.auxiliaryFooter} voice={context.voice} tightBottom={waitingOn > 0} /> : null}
@@ -510,7 +512,7 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
         </View>
       ) : null}
     </View>
-  );
+  ), [running, colors, startedAt, layout.auxiliaryFooter, context.voice, waitingOn, permissions, api, agentId, compact, botId, cwd]);
 
   const olderSpinner = chat.loadingOlder ? (
     <View style={{ paddingVertical: 12, alignItems: "center" }}>

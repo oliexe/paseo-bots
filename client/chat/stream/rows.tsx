@@ -325,7 +325,7 @@ const ToolCallRow = memo(function ToolCallRow({ colors, compact, cwd, name, stat
   );
 });
 
-function ToolActivityGroup({ row, context }: { row: Extract<StreamRow, { kind: "tool-group" }>; context: RowContext }) {
+const ToolActivityGroup = memo(function ToolActivityGroup({ row, context }: { row: Extract<StreamRow, { kind: "tool-group" }>; context: RowContext }) {
   const t = useStrings(chatStrings);
   const [expanded, setExpanded] = useState(false);
   const { colors } = context;
@@ -341,7 +341,7 @@ function ToolActivityGroup({ row, context }: { row: Extract<StreamRow, { kind: "
       {expanded ? <View style={{ marginLeft: 7, paddingLeft: 16, borderLeftWidth: 1, borderLeftColor: colors.border }}>{row.tools.map((tool) => <RowContent key={tool.key} row={tool} context={context} compactBottom={false} />)}</View> : null}
     </View>
   );
-}
+});
 
 /** Reasoning renders as Paseo's "Thinking" tool call. */
 const ThoughtRow = memo(function ThoughtRow({ colors, compact, text, loading }: { colors: Colors; compact: boolean; text: string; loading: boolean }) {

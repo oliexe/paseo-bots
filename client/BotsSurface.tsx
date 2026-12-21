@@ -931,6 +931,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       visible={surfaceVisibility.visible}
       host={selectedHost}
       active={active}
+      streamMounted={!surfaceVisibility.explicitlyHidden}
       panelOpen={panel.open}
       hostHeader={routed}
       layout={layout}
@@ -1277,8 +1278,10 @@ function MobileNavigation({ colors, screen, params, openScreen }: {
 interface SelectedChatProps {
   /** The Bots surface is on screen and the app is in front. */
   visible: boolean;
-  /** False while the surface is dormant or hidden; pauses chat sync and unmounts the stream. */
+  /** False while the surface is dormant or hidden; pauses chat sync. */
   active: boolean;
+  /** False only when the surface is explicitly hidden; unmounts the heavy stream subtree. */
+  streamMounted: boolean;
   colors: Colors;
   /** The full theme, threaded to the stream for genui cards. */
   theme: PluginTheme;
@@ -1309,7 +1312,7 @@ interface SelectedChatProps {
   fileContextRef: MutableRefObject<ActiveChatFileContext | null>;
 }
 
-function SelectedChat({ visible, active, colors, theme, bot, library, selection, selectionIdentity, host, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onArchiveChat, onOpenChat, onOpenBotChat, onNewChat, useNative, openNativeChat, onExitTemporaryNative, openAgent, fileContextRef }: SelectedChatProps) {
+function SelectedChat({ visible, active, streamMounted, colors, theme, bot, library, selection, selectionIdentity, host, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onArchiveChat, onOpenChat, onOpenBotChat, onNewChat, useNative, openNativeChat, onExitTemporaryNative, openAgent, fileContextRef }: SelectedChatProps) {
   const chat = useChat(host.api, selection.chatId, host.isLocal, active);
   const chatId = selection.chatId;
   const openAgentInPaseo = useMemo(
@@ -1641,6 +1644,7 @@ function SelectedChat({ visible, active, colors, theme, bot, library, selection,
       chat={chat}
       chatId={selection.chatId}
       active={active}
+      streamMounted={streamMounted}
       panelOpen={panelOpen}
       hostHeader={hostHeader}
       layout={layout}
