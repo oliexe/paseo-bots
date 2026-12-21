@@ -14,6 +14,7 @@ import type { BotHost } from "../data";
 import { homeIndicatorInset } from "../keyboard";
 import { CONTENT_MAX_WIDTH, errorText, nativeTokens, placeholderColor, useHover } from "../native";
 import { newMessageId, rememberSent } from "../sent-attachments";
+import type { PendingUserMessage } from "../useChat";
 import { stopAgent } from "../stop-agent";
 import { measureAnchor, useMenu, type MenuEntry } from "../ui/Menu";
 import { decodeUtf8, domNode, focusWithRetries, listenForFileDrop, listenForImagePaste, pickFileHandles, surfaceIsVisible, type FileHandle } from "../web";
@@ -135,6 +136,12 @@ interface ComposerProps {
   stepsLevel?: AgentStepsLevel;
   onStepsLevelChange?(level: AgentStepsLevel): void;
   onStart(message: OutgoingMessage): Promise<void>;
+  /** Shows an outgoing user message immediately before the daemon round-trip finishes. */
+  onOptimisticSend?(targetAgentId: string, message: PendingUserMessage): void;
+  /** Removes a pending optimistic message when delivery fails. */
+  onOptimisticRollback?(targetAgentId: string, messageId: string): void;
+  /** Triggers an immediate incremental timeline sync after delivery resolves. */
+  onSent?(): void;
   forkId?: string;
   onAttachNative?(): void;
   onOpenInPaseo?(): void;
@@ -192,6 +199,9 @@ function ChatComposer({
   stepsLevel,
   onStepsLevelChange,
   onStart,
+  onOptimisticSend,
+  onOptimisticRollback,
+  onSent,
   onAttachNative,
   onOpenInPaseo,
   onClientCommand,
@@ -444,14 +454,27 @@ function ChatComposer({
     const messageId = newMessageId();
     const wire = toWire(message.attachments);
     rememberSent(messageId, outgoing, message.attachments);
+    const sendWithOptimistic = async (targetAgentId: string, task: () => Promise<void>) => {
+      onOptimisticSend?.(targetAgentId, { messageId, text: outgoing, timestamp: new Date().toISOString() });
+      try {
+        await task();
+        onSent?.();
+      } catch (error) {
+        onOptimisticRollback?.(targetAgentId, messageId);
+        throw error;
+      }
+    };
     if (agentId && activeStagedSwitch && onSwitchProvider) {
-      await onSwitchProvider(
-        { text: outgoing, messageId, ...wire, ...(running ? { activeTurnBehavior: "queue" as const } : {}) },
-        activeStagedSwitch,
+      await sendWithOptimistic(agentId, () =>
+        onSwitchProvider(
+          { text: outgoing, messageId, ...wire, ...(running ? { activeTurnBehavior: "queue" as const } : {}) },
+          activeStagedSwitch,
+        ),
       );
       return;
     }
     if (agentId && host.api) {
+      const targetAgentId = agentId;
       // `activeTurnBehavior` is forwarded to the daemon as-is (send_agent_message_request).
       const options = {
         messageId,
@@ -459,7 +482,7 @@ function ChatComposer({
         ...(wire.images.length ? { images: wire.images } : {}),
         ...(wire.attachments.length ? { attachments: wire.attachments } : {}),
       } as PaseoAgentSendOptions;
-      await host.api.agents.ref(agentId).send(outgoing, options);
+      await sendWithOptimistic(targetAgentId, () => host.api!.agents.ref(targetAgentId).send(outgoing, options));
     } else {
       await onStart({ text: outgoing, messageId, ...wire });
     }

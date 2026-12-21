@@ -264,6 +264,9 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, ac
         layout={layout}
         keyboardOpen={keyboardOpen}
         onStart={onStart}
+        onOptimisticSend={chat.addPendingMessage}
+        onOptimisticRollback={chat.removePendingMessage}
+        onSent={chat.syncNow}
         forkId={forkId}
         onAttachNative={onAttachNative}
         onOpenInPaseo={onOpenInPaseo}

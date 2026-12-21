@@ -205,6 +205,7 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
   /** Set while a forward list loads an older page above the reader. */
   const olderAnchor = useRef(false);
   const lastKey = useRef<string | null>(null);
+  const lastUserMessageId = useRef<string | null>(null);
 
   const stopInitialFollow = () => {
     initialFollow.current = false;
@@ -346,8 +347,12 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
   useEffect(() => {
     const last = layout.items[layout.items.length - 1]?.row;
     const key = last?.key ?? null;
-    if (key && key !== lastKey.current && last?.kind === "user" && lastKey.current !== null) scrollToBottom(false);
+    const messageId = last?.kind === "user" ? (last.clientMessageId ?? last.messageId ?? null) : null;
+    const sameOptimistic = Boolean(messageId && messageId === lastUserMessageId.current);
+    if (key && key !== lastKey.current && last?.kind === "user" && lastKey.current !== null && !sameOptimistic) scrollToBottom(false);
     lastKey.current = key;
+    if (messageId) lastUserMessageId.current = messageId;
+    else if (last?.kind !== "user") lastUserMessageId.current = null;
   }, [layout.items, scrollToBottom]);
 
   // ---------------------------------------------------------------- find
