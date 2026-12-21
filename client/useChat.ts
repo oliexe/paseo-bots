@@ -19,14 +19,17 @@ export interface PendingUserMessage {
 
 interface StoredPendingUserMessage extends PendingUserMessage {
   seq: number;
+  afterSeq: number;
+  api: PaseoApi | null;
+  agentId: string;
 }
 
 const PENDING_TIMESTAMP_SKEW_MS = 5_000;
 const PENDING_SEQ_OFFSET = 1_000_000;
-let nextPendingOrder = 0;
+
 
 /** Matches pending optimistic user messages against confirmed timeline entries (1:1). */
-export function filterPendingMessages<T extends Pick<PendingUserMessage, "messageId" | "text" | "timestamp">>(
+export function filterPendingMessages<T extends PendingUserMessage & { afterSeq?: number }>(
   pending: readonly T[],
   entries: readonly ChatEntry[],
 ): T[] {
@@ -56,6 +59,7 @@ export function filterPendingMessages<T extends Pick<PendingUserMessage, "messag
     if (!trimmed || !Number.isFinite(sentAt)) return;
     const entryIndex = entries.findIndex((entry, idx) => {
       if (matchedEntries.has(idx) || entry.item.type !== "user_message") return false;
+      if (item.afterSeq !== undefined && entry.seqEnd <= item.afterSeq) return false;
       if (typeof entry.item.clientMessageId === "string" && entry.item.clientMessageId) return false;
       if (String(entry.item.text ?? "").trim() !== trimmed) return false;
       const entryAt = Date.parse(entry.timestamp);
@@ -212,25 +216,27 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
   latestScoped.current = scoped;
   const scope = useRef<{ api: PaseoApi | null; agentId: string | null }>({ api, agentId });
   const actions = useRef<{ api: PaseoApi | null; agentId: string | null; loadOlder(): void; retry(): void; syncNow(): void }>({ api: null, agentId: null, loadOlder: noop, retry: noop, syncNow: noop });
-  const [pendingByAgent, setPendingByAgent] = useState<Readonly<Record<string, StoredPendingUserMessage[]>>>({});
-  const pendingByAgentRef = useRef(pendingByAgent);
-  pendingByAgentRef.current = pendingByAgent;
-  const prunePending = useCallback((targetAgentId: string, entries: ChatEntry[]) => {
-    const existing = pendingByAgentRef.current[targetAgentId];
-    if (!existing || existing.length === 0) return;
-    setPendingByAgent((current) => {
-      const list = current[targetAgentId];
-      if (!list || list.length === 0) return current;
+  // Keep the queue current even if React batches a send and its rejection.
+  const queue = useRef<StoredPendingUserMessage[]>([]);
+  const [messages, setMessages] = useState(queue.current);
+  const updatePending = useCallback((id: string, change: (list: StoredPendingUserMessage[]) => StoredPendingUserMessage[]) => {
+    const matches = (item: StoredPendingUserMessage) => item.api === api && item.agentId === id;
+    const list = queue.current.filter(matches);
+    const next = change(list);
+    if (next === list) return;
+    queue.current = [...queue.current.filter((item) => !matches(item)), ...next];
+    setMessages(queue.current);
+  }, [api]);
+  const prunePending = useCallback((id: string, entries: ChatEntry[]) => {
+    if (!queue.current.length) return;
+    updatePending(id, (list) => {
       const remaining = filterPendingMessages(list, entries);
-      if (remaining === list) return current;
-      if (remaining.length === 0) {
-        const next = { ...current };
-        delete next[targetAgentId];
-        return next;
-      }
-      return { ...current, [targetAgentId]: remaining };
+      if (remaining === list) return list;
+      // An ID-less echo can confirm only one send, including on subsequent polls.
+      const through = entries.at(-1)?.seqEnd ?? -1;
+      return remaining.map((item) => ({ ...item, afterSeq: Math.max(item.afterSeq, through) }));
     });
-  }, []);
+  }, [updatePending]);
 
   useEffect(() => {
     const setState = (next: ChatState | ((current: ChatState) => ChatState)) => {
@@ -527,35 +533,21 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
     if (actions.current.api === api && actions.current.agentId === agentId) actions.current.syncNow();
   }, [api, agentId]);
   const addPendingMessage = useCallback((targetAgentId: string, message: PendingUserMessage) => {
-    setPendingByAgent((current) => {
-      const existing = current[targetAgentId] ?? [];
-      if (existing.some((entry) => entry.messageId === message.messageId)) return current;
+    updatePending(targetAgentId, (existing) => {
+      if (existing.some((entry) => entry.messageId === message.messageId)) return existing;
       const baseEntries = latestScoped.current.api === api && latestScoped.current.agentId === targetAgentId
         ? latestScoped.current.state.entries
         : (api ? cachedChat(api, targetAgentId)?.entries ?? [] : []);
-      const maxServerSeq = baseEntries.length > 0 ? baseEntries[baseEntries.length - 1]!.seqEnd : 0;
-      const maxPendingSeq = existing.length > 0 ? existing[existing.length - 1]!.seq : 0;
-      const seq = Math.max(maxServerSeq + PENDING_SEQ_OFFSET, maxPendingSeq) + 1 + nextPendingOrder++;
-      return { ...current, [targetAgentId]: [...existing, { ...message, seq }] };
+      const afterSeq = baseEntries.at(-1)?.seqEnd ?? -1;
+      const seq = Math.max(afterSeq + PENDING_SEQ_OFFSET, existing.at(-1)?.seq ?? 0) + 1;
+      return [...existing, { ...message, seq, afterSeq, api, agentId: targetAgentId }];
     });
-  }, [api]);
+  }, [api, updatePending]);
   const removePendingMessage = useCallback((targetAgentId: string, messageId: string) => {
-    if (!pendingByAgentRef.current[targetAgentId]?.length) return;
-    setPendingByAgent((current) => {
-      const list = current[targetAgentId];
-      if (!list) return current;
-      const remaining = list.filter((entry) => entry.messageId !== messageId);
-      if (remaining.length === list.length) return current;
-      if (remaining.length === 0) {
-        const next = { ...current };
-        delete next[targetAgentId];
-        return next;
-      }
-      return { ...current, [targetAgentId]: remaining };
-    });
-  }, []);
+    updatePending(targetAgentId, (list) => list.filter((item) => item.messageId !== messageId));
+  }, [updatePending]);
   const state = scoped.api === api && scoped.agentId === agentId ? scoped.state : initialChatState(api, agentId);
-  const pending = agentId ? pendingByAgent[agentId] : undefined;
+  const pending = useMemo(() => messages.filter((item) => item.api === api && item.agentId === agentId), [messages, api, agentId]);
   const entries = useMemo(() => {
     if (!pending || pending.length === 0) return state.entries;
     const provider = state.entries[state.entries.length - 1]?.provider ?? state.agent?.provider ?? "unknown";

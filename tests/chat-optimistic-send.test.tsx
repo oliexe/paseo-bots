@@ -76,8 +76,8 @@ function makeHost(initial: ChatEntry[]) {
 
 async function mountChat(api: PaseoApi, agentId = "chat-1") {
   let state!: ChatState;
-  function Harness({ id }: { id: string }) {
-    state = useChat(api, id, true, true);
+  function Harness({ id, host = api }: { id: string; host?: PaseoApi }) {
+    state = useChat(host, id, true, true);
     return null;
   }
   await act(async () => {
@@ -85,9 +85,9 @@ async function mountChat(api: PaseoApi, agentId = "chat-1") {
   });
   return {
     state: () => state,
-    switchTo: async (id: string) => {
+    switchTo: async (id: string, host = api) => {
       await act(async () => {
-        root!.update(<Harness id={id} />);
+        root!.update(<Harness id={id} host={host} />);
       });
     },
   };
@@ -176,6 +176,28 @@ describe("useChat optimistic user messages", () => {
     });
     expect(chat.state().entries).toHaveLength(2);
     expect(stableBefore).toHaveLength(1);
+  });
+
+  it("rolls back before the first render and consumes each ID-less echo once per host", async () => {
+    vi.useFakeTimers();
+    const h = makeHost([userEntry(1, "ok")]);
+    const chat = await mountChat(h.api);
+    const send = (messageId: string) => chat.state().addPendingMessage!("chat-1", {
+      messageId, text: "ok", timestamp: "2026-12-21T02:00:01.000Z",
+    });
+    await act(async () => {
+      send("failed");
+      chat.state().removePendingMessage!("chat-1", "failed");
+      send("first");
+      send("second");
+    });
+    expect(chat.state().entries.map((e) => e.item.type === "user_message" ? e.item.clientMessageId : undefined)).toEqual([undefined, "first", "second"]);
+    h.setEntries([userEntry(1, "ok"), userEntry(2, "ok")]);
+    await act(async () => chat.state().syncNow!());
+    await act(async () => chat.state().syncNow!());
+    expect(chat.state().entries.map((e) => e.item.type === "user_message" ? e.item.clientMessageId : undefined)).toEqual([undefined, undefined, "second"]);
+    await chat.switchTo("chat-1", makeHost([]).api);
+    expect(chat.state().entries).toHaveLength(0);
   });
 
   it("isolates pending messages per agentId across chat switches", async () => {
