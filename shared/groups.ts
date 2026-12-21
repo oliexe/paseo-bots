@@ -1,4 +1,4 @@
-import type { Bot, BotGroup, TeamLogo } from "./bot";
+import type { Bot, BotGroup, BotListUi, TeamLogo } from "./bot";
 
 // OpenMausBot's teams: a bot belongs to at most one team, every member gets the
 // team's roster and shared instructions in its prompt, and the team's Chief of
@@ -108,4 +108,11 @@ export function teamTabs(groups: readonly BotGroup[], bots: readonly Bot[]): Tea
 /** The tab a bot is listed under. */
 export function tabOf(botId: string, groups: readonly BotGroup[]): string {
   return teamOf(botId, groups)?.id ?? OTHER_BOTS_TAB;
+}
+
+/** List state that shows a bot: its team's tab open and its chats expanded. The same object when it already does. */
+export function revealBot(ui: BotListUi, botId: string, groups: readonly BotGroup[]): BotListUi {
+  const tab = groups.length > 0 ? tabOf(botId, groups) : ui.tab;
+  if (tab === ui.tab && !ui.collapsed.includes(botId)) return ui;
+  return { ...ui, tab, collapsed: ui.collapsed.filter((id) => id !== botId) };
 }
