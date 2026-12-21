@@ -15,6 +15,7 @@ import { homeIndicatorInset } from "../keyboard";
 import { CONTENT_MAX_WIDTH, errorText, nativeTokens, placeholderColor, useHover } from "../native";
 import { newMessageId, rememberSent } from "../sent-attachments";
 import type { PendingUserMessage } from "../useChat";
+import { ComposerRecall, selectSentMessages, type RecallEntry } from "./composer/recall";
 import { stopAgent } from "../stop-agent";
 import { measureAnchor, useMenu, type MenuEntry } from "../ui/Menu";
 import { decodeUtf8, domNode, focusWithRetries, listenForFileDrop, listenForImagePaste, pickFileHandles, surfaceIsVisible, type FileHandle } from "../web";
@@ -137,6 +138,8 @@ interface ComposerProps {
   stepsLevel?: AgentStepsLevel;
   onStepsLevelChange?(level: AgentStepsLevel): void;
   onStart(message: OutgoingMessage): Promise<void>;
+  /** Timeline entries for Up/Down arrow prompt recall in the open chat. */
+  historyEntries?: readonly RecallEntry[];
   /** Shows an outgoing user message immediately before the daemon round-trip finishes. */
   onOptimisticSend?(targetAgentId: string, message: PendingUserMessage): void;
   /** Removes a pending optimistic message when delivery fails. */
@@ -201,6 +204,7 @@ function ChatComposer({
   stepsLevel,
   onStepsLevelChange,
   onStart,
+  historyEntries,
   onOptimisticSend,
   onOptimisticRollback,
   onSent,
@@ -244,6 +248,10 @@ function ChatComposer({
   const [inputFocused, setInputFocused] = useState(false);
 
   const openModelRef = useRef<(() => void) | null>(null);
+  const recallRef = useRef<ComposerRecall | null>(null);
+  if (!recallRef.current) recallRef.current = new ComposerRecall();
+  const historyEntriesRef = useRef(historyEntries);
+  historyEntriesRef.current = historyEntries;
 
   const inputRef = useRef<NativeTextInput>(null);
   const outerRef = useRef<View>(null);
@@ -859,6 +867,20 @@ function ChatComposer({
       if (shortcut === "model" && canOpenModelPicker) return consume(() => openModelRef.current?.());
       if (shortcut === "effort" && controls.canEdit && controls.thinkingOptions.length >= 2) return consume(cycleThinking);
       if (shortcut === "mode" && controls.canEdit && controls.modes.length >= 2) return consume(cycleMode);
+    }
+    if (host.api && (key.key === "ArrowUp" || key.key === "ArrowDown")) {
+      const node = domNode(inputRef.current) as { selectionStart?: number | null; selectionEnd?: number | null } | null;
+      const selectionStart = typeof node?.selectionStart === "number" ? node.selectionStart : (cursor ?? text.length);
+      const selectionEnd = typeof node?.selectionEnd === "number" ? node.selectionEnd : selectionStart;
+      const recalled = recallRef.current!.handleKeyPress(
+        key,
+        { text, selectionStart, selectionEnd },
+        () => selectSentMessages(historyEntriesRef.current),
+      );
+      if (recalled !== null) return consume(() => {
+        setCommandsDismissed(true);
+        updateText(recalled);
+      });
     }
     const action = resolveEnterKey(key, { submitOnEnter: desktopWeb, running, canQueue });
     // While a send or upload is in flight Enter falls through to a newline, like Paseo.
