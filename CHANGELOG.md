@@ -2,6 +2,25 @@
 
 Release Please writes this file from conventional commit messages (`feat:`, `fix:`, `perf:`, `docs:`).
 
+## [0.10.0](https://github.com/oliexe/paseo-bots/compare/v0.9.0...v0.10.0) (2026-12-21)
+
+
+### Features
+
+* show outgoing user messages optimistically and sync immediately ([3fe35de](https://github.com/oliexe/paseo-bots/commit/3fe35de70da1f4871dbd9ebc962d9e40dadc3389))
+* show outgoing user messages optimistically and sync immediately ([#103](https://github.com/oliexe/paseo-bots/issues/103)) ([74d7286](https://github.com/oliexe/paseo-bots/commit/74d7286fd70801de811e5df8913b4dbfcb22ceb5))
+
+
+### Bug fixes
+
+* **chat:** isolate pending sends by host and reconcile each echo once ([3ffe9a0](https://github.com/oliexe/paseo-bots/commit/3ffe9a0191c5191b9fb81d8c803a31cffb543d4f))
+* **chat:** report chat seen on window focus and composer activity ([9095bb8](https://github.com/oliexe/paseo-bots/commit/9095bb8800e58c5eb6d6f9712b3e6dc1597b04b7))
+* **chat:** report chat seen on window focus and composer activity ([#100](https://github.com/oliexe/paseo-bots/issues/100)) ([b0b0c0d](https://github.com/oliexe/paseo-bots/commit/b0b0c0d033cb4f52c7bfc4e16aa243580a9d36d4))
+* keep streaming chats mounted on focus loss and avoid reveal reset ([d854282](https://github.com/oliexe/paseo-bots/commit/d8542827ab189af34b84c0de341d073487af5544))
+* keep streaming chats mounted on focus loss and avoid reveal reset ([#102](https://github.com/oliexe/paseo-bots/issues/102)) ([9e15d25](https://github.com/oliexe/paseo-bots/commit/9e15d25a334411049b8494e492cb346053a3ecb2))
+* switch to the bot's team when opening it from Paseo's sidebar ([010d499](https://github.com/oliexe/paseo-bots/commit/010d49969dcde82d32656b763e50e9b2ac23c198))
+* switch to the bot's team when opening it from Paseo's sidebar ([#101](https://github.com/oliexe/paseo-bots/issues/101)) ([e7875aa](https://github.com/oliexe/paseo-bots/commit/e7875aafebce537d7a54661c8714f31b8d7ff3e5))
+
 ## [0.9.0](https://github.com/oliexe/paseo-bots/compare/v0.8.0...v0.9.0) (2026-12-20)
 
 
