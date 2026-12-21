@@ -1,5 +1,5 @@
 import type { PaseoAgent, PaseoApi } from "./paseo";
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRpc } from "@getpaseo/plugin/client";
 import { interactionRestoreRpc } from "../shared/interaction";
 import { mergeEntries } from "./chat/stream/model";
@@ -10,6 +10,91 @@ type AgentHandle = ReturnType<PaseoApi["agents"]["ref"]>;
 type TimelinePage = Awaited<ReturnType<AgentHandle["timeline"]["refetch"]>>;
 export type ChatEntry = TimelinePage["entries"][number];
 type Cursor = NonNullable<TimelinePage["endCursor"]>;
+
+export interface PendingUserMessage {
+  messageId: string;
+  text: string;
+  timestamp: string;
+}
+
+interface StoredPendingUserMessage extends PendingUserMessage {
+  seq: number;
+}
+
+const PENDING_TIMESTAMP_SKEW_MS = 5_000;
+const PENDING_SEQ_OFFSET = 1_000_000;
+let nextPendingOrder = 0;
+
+/** Matches pending optimistic user messages against confirmed timeline entries (1:1). */
+export function filterPendingMessages<T extends Pick<PendingUserMessage, "messageId" | "text" | "timestamp">>(
+  pending: readonly T[],
+  entries: readonly ChatEntry[],
+): T[] {
+  if (pending.length === 0 || entries.length === 0) return pending as T[];
+  const matchedEntries = new Set<number>();
+  const matchedPending = new Set<number>();
+
+  // First pass: exact client/server message id matches.
+  pending.forEach((item, pendingIndex) => {
+    const entryIndex = entries.findIndex(
+      (entry, idx) =>
+        !matchedEntries.has(idx) &&
+        entry.item.type === "user_message" &&
+        (entry.item.clientMessageId === item.messageId || entry.item.messageId === item.messageId),
+    );
+    if (entryIndex >= 0) {
+      matchedEntries.add(entryIndex);
+      matchedPending.add(pendingIndex);
+    }
+  });
+
+  // Second pass: 1:1 text + timestamp fallback for providers that drop clientMessageId.
+  pending.forEach((item, pendingIndex) => {
+    if (matchedPending.has(pendingIndex)) return;
+    const trimmed = item.text.trim();
+    const sentAt = Date.parse(item.timestamp);
+    if (!trimmed || !Number.isFinite(sentAt)) return;
+    const entryIndex = entries.findIndex((entry, idx) => {
+      if (matchedEntries.has(idx) || entry.item.type !== "user_message") return false;
+      if (typeof entry.item.clientMessageId === "string" && entry.item.clientMessageId) return false;
+      if (String(entry.item.text ?? "").trim() !== trimmed) return false;
+      const entryAt = Date.parse(entry.timestamp);
+      return Number.isFinite(entryAt) && entryAt >= sentAt - PENDING_TIMESTAMP_SKEW_MS;
+    });
+    if (entryIndex >= 0) {
+      matchedEntries.add(entryIndex);
+      matchedPending.add(pendingIndex);
+    }
+  });
+
+  if (matchedPending.size === 0) return pending as T[];
+  return pending.filter((_item, idx) => !matchedPending.has(idx));
+}
+
+function appendPendingEntries(
+  entries: ChatEntry[],
+  pending: readonly StoredPendingUserMessage[],
+  provider: string,
+): ChatEntry[] {
+  const remaining = filterPendingMessages(pending, entries);
+  if (remaining.length === 0) return entries;
+  const synthetic = remaining.map(
+    (item): ChatEntry => ({
+      provider,
+      seqStart: item.seq,
+      seqEnd: item.seq,
+      sourceSeqRanges: [{ startSeq: item.seq, endSeq: item.seq }],
+      collapsed: [],
+      timestamp: item.timestamp,
+      item: {
+        type: "user_message",
+        text: item.text,
+        clientMessageId: item.messageId,
+      },
+    }),
+  );
+  return [...entries, ...synthetic];
+}
 
 export interface ChatState {
   entries: ChatEntry[];
@@ -25,6 +110,12 @@ export interface ChatState {
   /** Loads the previous page of history (Paseo pages 40 projected items). */
   loadOlder(): void;
   retry(): void;
+  /** Shows an outgoing user message immediately until the daemon echoes it back. */
+  addPendingMessage?(targetAgentId: string, message: PendingUserMessage): void;
+  /** Removes a pending optimistic message (for example when send fails). */
+  removePendingMessage?(targetAgentId: string, messageId: string): void;
+  /** Triggers an immediate incremental timeline refresh without waiting for debounce/poll. */
+  syncNow?(): void;
 }
 
 /** Paseo's TIMELINE_FETCH_PAGE_SIZE (timeline/timeline-fetch-policy.ts). */
@@ -120,7 +211,26 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
   const latestScoped = useRef(scoped);
   latestScoped.current = scoped;
   const scope = useRef<{ api: PaseoApi | null; agentId: string | null }>({ api, agentId });
-  const actions = useRef<{ api: PaseoApi | null; agentId: string | null; loadOlder(): void; retry(): void }>({ api: null, agentId: null, loadOlder: noop, retry: noop });
+  const actions = useRef<{ api: PaseoApi | null; agentId: string | null; loadOlder(): void; retry(): void; syncNow(): void }>({ api: null, agentId: null, loadOlder: noop, retry: noop, syncNow: noop });
+  const [pendingByAgent, setPendingByAgent] = useState<Readonly<Record<string, StoredPendingUserMessage[]>>>({});
+  const pendingByAgentRef = useRef(pendingByAgent);
+  pendingByAgentRef.current = pendingByAgent;
+  const prunePending = useCallback((targetAgentId: string, entries: ChatEntry[]) => {
+    const existing = pendingByAgentRef.current[targetAgentId];
+    if (!existing || existing.length === 0) return;
+    setPendingByAgent((current) => {
+      const list = current[targetAgentId];
+      if (!list || list.length === 0) return current;
+      const remaining = filterPendingMessages(list, entries);
+      if (remaining === list) return current;
+      if (remaining.length === 0) {
+        const next = { ...current };
+        delete next[targetAgentId];
+        return next;
+      }
+      return { ...current, [targetAgentId]: remaining };
+    });
+  }, []);
 
   useEffect(() => {
     const setState = (next: ChatState | ((current: ChatState) => ChatState)) => {
@@ -138,13 +248,13 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
       const nextScoped = { api, agentId, state: EMPTY };
       latestScoped.current = nextScoped;
       setScoped(nextScoped);
-      actions.current = { api: null, agentId: null, loadOlder: noop, retry: noop };
+      actions.current = { api: null, agentId: null, loadOlder: noop, retry: noop, syncNow: noop };
       return;
     }
     const sameScope = scope.current.api === api && scope.current.agentId === agentId;
     scope.current = { api, agentId };
     if (!active) {
-      actions.current = { api, agentId, loadOlder: noop, retry: noop };
+      actions.current = { api, agentId, loadOlder: noop, retry: noop, syncNow: noop };
       return;
     }
     // A chat seen before shows what it showed then while the tail sync refreshes it.
@@ -232,6 +342,7 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
             entries = mergeEntries(entries, page.entries);
             agent = agentFrom(page, agent);
             save();
+            prunePending(agentId, entries);
             setState((current) => {
               const nextAgent = agentFrom(page, current.agent);
               if (current.entries === entries && current.agent === nextAgent && !current.loading && current.error === recoveryError && !current.retrying) return current;
@@ -251,6 +362,7 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
           if (reset) hasOlder = page.hasOlder;
           agent = agentFrom(page, agent);
           save();
+          prunePending(agentId, entries);
           setState((current) => {
             const nextAgent = agentFrom(page, current.agent);
             const nextHasOlder = reset ? page.hasOlder : current.hasOlder;
@@ -337,13 +449,21 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
         });
     };
 
+    const syncNow = () => {
+      if (timer) {
+        clearTimeout(timer);
+        timer = null;
+      }
+      if (!permanentError) void sync("after");
+    };
+
     const retry = () => {
       permanentError = false;
       setState((current) => ({ ...current, retrying: true }));
       void sync("tail");
     };
 
-    actions.current = { api, agentId, loadOlder, retry };
+    actions.current = { api, agentId, loadOlder, retry, syncNow };
 
     let stopTimeline: (() => void) | null = null;
     let resubscribe: ReturnType<typeof setTimeout> | null = null;
@@ -403,6 +523,43 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
   const retry = useCallback(() => {
     if (actions.current.api === api && actions.current.agentId === agentId) actions.current.retry();
   }, [api, agentId]);
+  const syncNow = useCallback(() => {
+    if (actions.current.api === api && actions.current.agentId === agentId) actions.current.syncNow();
+  }, [api, agentId]);
+  const addPendingMessage = useCallback((targetAgentId: string, message: PendingUserMessage) => {
+    setPendingByAgent((current) => {
+      const existing = current[targetAgentId] ?? [];
+      if (existing.some((entry) => entry.messageId === message.messageId)) return current;
+      const baseEntries = latestScoped.current.api === api && latestScoped.current.agentId === targetAgentId
+        ? latestScoped.current.state.entries
+        : (api ? cachedChat(api, targetAgentId)?.entries ?? [] : []);
+      const maxServerSeq = baseEntries.length > 0 ? baseEntries[baseEntries.length - 1]!.seqEnd : 0;
+      const maxPendingSeq = existing.length > 0 ? existing[existing.length - 1]!.seq : 0;
+      const seq = Math.max(maxServerSeq + PENDING_SEQ_OFFSET, maxPendingSeq) + 1 + nextPendingOrder++;
+      return { ...current, [targetAgentId]: [...existing, { ...message, seq }] };
+    });
+  }, [api]);
+  const removePendingMessage = useCallback((targetAgentId: string, messageId: string) => {
+    if (!pendingByAgentRef.current[targetAgentId]?.length) return;
+    setPendingByAgent((current) => {
+      const list = current[targetAgentId];
+      if (!list) return current;
+      const remaining = list.filter((entry) => entry.messageId !== messageId);
+      if (remaining.length === list.length) return current;
+      if (remaining.length === 0) {
+        const next = { ...current };
+        delete next[targetAgentId];
+        return next;
+      }
+      return { ...current, [targetAgentId]: remaining };
+    });
+  }, []);
   const state = scoped.api === api && scoped.agentId === agentId ? scoped.state : initialChatState(api, agentId);
-  return { ...state, loadOlder, retry };
+  const pending = agentId ? pendingByAgent[agentId] : undefined;
+  const entries = useMemo(() => {
+    if (!pending || pending.length === 0) return state.entries;
+    const provider = state.entries[state.entries.length - 1]?.provider ?? state.agent?.provider ?? "unknown";
+    return appendPendingEntries(state.entries, pending, provider);
+  }, [state.entries, state.agent?.provider, pending]);
+  return { ...state, entries, loadOlder, retry, addPendingMessage, removePendingMessage, syncNow };
 }
