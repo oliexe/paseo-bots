@@ -3,7 +3,8 @@ import type { PaseoAgent, PaseoApi } from "./paseo";
 import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo } from "react";
 import { BOT_LABEL } from "../shared/bot";
-import { HELPER_LABEL, isBotWorkspace, isNotBotChat, PARENT_AGENT_LABEL, type BotWorkspaceIdentity } from "../shared/chat";
+import { HELPER_LABEL, isBotWorkspace, isNotBotChat, PARENT_AGENT_LABEL, type BotWorkspaceCandidate, type BotWorkspaceIdentity } from "../shared/chat";
+import { botWorkspaceIdentity, listAllWorkspaces } from "../shared/listing";
 import { paseoToolsState, type PaseoToolsConfig } from "../shared/paseo-tools";
 import { chatBucket, orderChats } from "../shared/sidebar";
 import { listBotChats, listChatSubagents, sortSubagents, type BotChat } from "./chat-directory";
@@ -102,31 +103,31 @@ export function useHostWorkspaces(host: BotHost) {
 export function useBotChats(host: BotHost, bot: string | BotWorkspaceIdentity, enabled = true) {
   const queryClient = useQueryClient();
   const botId = typeof bot === "string" ? bot : bot.id;
-  const identity: BotWorkspaceIdentity =
-    typeof bot === "string"
-      ? { id: bot, name: "", cwd: null, chatWorkspace: "background" }
-      : { id: bot.id, name: bot.name, cwd: bot.cwd, chatWorkspace: bot.chatWorkspace };
+  const identity = botWorkspaceIdentity(bot);
   return useQuery({
     queryKey: ["paseo-bots", "chats", host.key, botId],
+    meta: { bot: identity },
     enabled: enabled && !!host.api,
     // The local host also pushes agent updates (useChatInvalidation), but a host can stop
     // delivering them (#35), so every host is polled as a fallback.
     refetchInterval: enabled ? 30_000 : false,
-    queryFn: async ({ signal }): Promise<BotChat[]> => {
-      let workspaceIds: string[] | undefined;
-      if (typeof host.api!.workspaces?.list === "function") {
-        try {
-          const workspaces = await queryClient.fetchQuery({
-            queryKey: ["paseo-bots", "all-workspaces", host.key],
-            staleTime: 15_000,
-            queryFn: async () => (await host.api!.workspaces.list({ filter: { includeBackground: true } })).entries,
-          });
-          workspaceIds = workspaces.filter((workspace) => isBotWorkspace(workspace, identity)).map((workspace) => workspace.id);
-        } catch (error) {
-          if (signal?.aborted) throw error;
-          workspaceIds = undefined;
-        }
-      }
+    queryFn: ({ signal }): Promise<BotChat[]> => {
+      const workspaceIds =
+        typeof host.api!.workspaces?.list === "function"
+          ? queryClient
+              .fetchQuery({
+                queryKey: ["paseo-bots", "all-workspaces", host.key],
+                staleTime: 15_000,
+                queryFn: ({ signal: querySignal }) => listAllWorkspaces(host.api!, querySignal),
+              })
+              .then(
+                (workspaces) => workspaces.filter((workspace) => isBotWorkspace(workspace, identity)).map((workspace) => workspace.id),
+                (error) => {
+                  if (signal?.aborted) throw error;
+                  return undefined;
+                },
+              )
+          : undefined;
       return listBotChats(host.api!, botId, signal, host.key, { bot: identity, ...(workspaceIds ? { workspaceIds } : {}) });
     },
   });
@@ -151,6 +152,8 @@ export function useChatSubagents(host: BotHost, chatId: string | null, enabled =
 }
 
 const INVALIDATION_THROTTLE_MS = 1_500;
+const WORKSPACE_PROBE_TTL_MS = 60_000;
+const WORKSPACE_PROBE_MAX_ENTRIES = 500;
 
 interface SharedInvalidator {
   refs: number;
@@ -182,6 +185,9 @@ function createInvalidator(paseo: PaseoApi, queryClient: QueryClient, remove: ()
   let timer: ReturnType<typeof setTimeout> | null = null;
   let subscription: { release(): Promise<void> } | null = null;
   const pending = new Map<string, readonly unknown[]>();
+  const probedWorkspaces = new Map<string, number>();
+  const workspaceProbes = new Map<string, { requested: Set<string>; queued: Set<string> }>();
+  const abort = new AbortController();
   const flush = () => {
     timer = null;
     if (closed) return;
@@ -240,6 +246,94 @@ function createInvalidator(paseo: PaseoApi, queryClient: QueryClient, remove: ()
     }
     if (agent.id !== parentId && !agent.internal && !agent.labels?.[HELPER_LABEL]) queue(key);
   };
+  const markWorkspaceProbed = (probeKey: string): boolean => {
+    const now = Date.now();
+    for (const [key, expiresAt] of probedWorkspaces) {
+      if (expiresAt <= now) probedWorkspaces.delete(key);
+    }
+    const existing = probedWorkspaces.get(probeKey);
+    if (existing !== undefined && existing > now) return false;
+    while (probedWorkspaces.size >= WORKSPACE_PROBE_MAX_ENTRIES) {
+      const oldest = probedWorkspaces.keys().next().value;
+      if (oldest === undefined) break;
+      probedWorkspaces.delete(oldest);
+    }
+    probedWorkspaces.set(probeKey, now + WORKSPACE_PROBE_TTL_MS);
+    return true;
+  };
+  const runWorkspaceProbe = (
+    serverId: string,
+    state: { requested: Set<string>; queued: Set<string> },
+  ) => {
+    void listAllWorkspaces(paseo, abort.signal)
+      .then((fresh) => {
+        if (closed) return;
+        queryClient.setQueryData(["paseo-bots", "all-workspaces", serverId], fresh);
+        const byId = new Map<string, (typeof fresh)[number]>();
+        for (const entry of fresh) {
+          if (!byId.has(entry.id)) byId.set(entry.id, entry);
+        }
+        const chats = queryClient.getQueryCache().findAll({ queryKey: ["paseo-bots", "chats", serverId] });
+        const classify = (ids: Iterable<string>) => {
+          for (const id of ids) {
+            const found = byId.get(id);
+            if (!found) continue;
+            for (const query of chats) {
+              const botId = typeof query.queryKey[3] === "string" ? query.queryKey[3] : undefined;
+              const metaBot = (query.meta as { bot?: BotWorkspaceIdentity } | undefined)?.bot;
+              if (botId && metaBot && isBotWorkspace(found, metaBot)) {
+                queue(["paseo-bots", "chats", serverId, botId]);
+              }
+            }
+          }
+        };
+        classify(state.requested);
+        classify(state.queued);
+        const missing = [...state.queued].filter((id) => !byId.has(id));
+        if (missing.length > 0) {
+          state.requested = new Set(missing);
+          state.queued = new Set();
+          runWorkspaceProbe(serverId, state);
+          return;
+        }
+        workspaceProbes.delete(serverId);
+      })
+      .catch(() => {
+        if (!closed && workspaceProbes.get(serverId) === state) workspaceProbes.delete(serverId);
+      });
+  };
+  const probeWorkspace = (serverId: string, workspaceId: string) => {
+    if (typeof paseo.workspaces?.list !== "function") return;
+    if (!markWorkspaceProbed(`${serverId}\0${workspaceId}`)) return;
+    const active = workspaceProbes.get(serverId);
+    if (active) {
+      active.queued.add(workspaceId);
+      return;
+    }
+    const state = { requested: new Set([workspaceId]), queued: new Set<string>() };
+    workspaceProbes.set(serverId, state);
+    runWorkspaceProbe(serverId, state);
+  };
+  const routeUnlabeledAgent = (serverId: string, agent: PaseoAgent, activityAt: string) => {
+    if (isNotBotChat(agent.labels)) return;
+    const workspaceId = agent.workspaceId;
+    const workspaces = workspaceId
+      ? queryClient.getQueryData<readonly (BotWorkspaceCandidate & { id: string })[]>(["paseo-bots", "all-workspaces", serverId])
+      : undefined;
+    const workspace = workspaceId ? workspaces?.find((entry) => entry.id === workspaceId) : undefined;
+    let matched = false;
+    for (const query of queryClient.getQueryCache().findAll({ queryKey: ["paseo-bots", "chats", serverId] })) {
+      const botId = typeof query.queryKey[3] === "string" ? query.queryKey[3] : undefined;
+      if (!botId) continue;
+      const data = query.state.data as readonly BotChat[] | undefined;
+      const metaBot = (query.meta as { bot?: BotWorkspaceIdentity } | undefined)?.bot;
+      if (data?.some((chat) => chat.id === agent.id) || (workspace && metaBot && isBotWorkspace(workspace, metaBot))) {
+        matched = true;
+        patchBotChat(serverId, botId, agent, activityAt);
+      }
+    }
+    if (!matched && workspaceId && !workspace) probeWorkspace(serverId, workspaceId);
+  };
   const unsubscribe = paseo.agents.subscribe((update) => {
     if (update.kind !== "upsert") {
       queue(["paseo-bots", "chats"]);
@@ -253,7 +347,7 @@ function createInvalidator(paseo: PaseoApi, queryClient: QueryClient, remove: ()
     const parentId = agent.labels?.[PARENT_AGENT_LABEL];
     if (botId) patchBotChat(serverId, botId, agent, activityAt);
     if (parentId) patchSubagent(serverId, parentId, agent);
-    if (!botId && !parentId && !agent.internal) queue(["paseo-bots", "chats"]);
+    if (!botId && !parentId && !agent.internal) routeUnlabeledAgent(serverId, agent, activityAt);
   });
   // The daemon only sends agent updates to sessions that subscribed through a list request.
   void paseo.agents
@@ -268,9 +362,12 @@ function createInvalidator(paseo: PaseoApi, queryClient: QueryClient, remove: ()
     dispose() {
       if (closed) return;
       closed = true;
+      abort.abort();
       if (timer !== null) clearTimeout(timer);
       timer = null;
       pending.clear();
+      probedWorkspaces.clear();
+      workspaceProbes.clear();
       unsubscribe();
       void subscription?.release();
       remove();

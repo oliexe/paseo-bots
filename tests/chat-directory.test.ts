@@ -142,4 +142,115 @@ describe("bot chat directory", () => {
     const result = await listBotChats({ agents: { list }, workspaces } as never, "bot-x");
     expect(result.map((item) => item.id)).toEqual(["labeled-only"]);
   });
+
+  it("runs workspace queries concurrently with the label query", async () => {
+    let releaseLabel!: () => void;
+    const labelDone = new Promise<void>((resolve) => {
+      releaseLabel = resolve;
+    });
+    const started: string[] = [];
+    const list = vi.fn(async ({ filter }: { filter: Record<string, unknown> }) => {
+      if (filter.labels) {
+        started.push("labels");
+        await labelDone;
+        return { entries: [agent("labeled", "2026-11-16", null, { labels: { "paseo-bots.bot": "bot-x" } })], pageInfo: { hasMore: false } };
+      }
+      started.push(String(filter.workspaceId));
+      if (started.includes("wks-1") && started.includes("wks-2")) releaseLabel();
+      return { entries: [agent(`chat-${String(filter.workspaceId)}`, "2026-11-17", null, { labels: {} })], pageInfo: { hasMore: false } };
+    });
+
+    const result = await listBotChats(
+      { agents: { list } } as never,
+      "bot-x",
+      undefined,
+      "local",
+      { workspaceIds: Promise.resolve(["wks-1", "wks-2"]) },
+    );
+    expect(started).toContain("labels");
+    expect(started).toContain("wks-1");
+    expect(started).toContain("wks-2");
+    expect(result.map((item) => item.id).sort()).toEqual(["chat-wks-1", "chat-wks-2", "labeled"]);
+  });
+
+  it("discovers bot workspaces across multiple paginated workspace pages", async () => {
+    const workspaces = {
+      list: vi.fn()
+        .mockResolvedValueOnce({
+          entries: [{ id: "wks-other", background: false, projectRootPath: "/projects/app", workspaceDirectory: "/projects/app", title: "App" }],
+          pageInfo: { hasMore: true, nextCursor: "page-2" },
+        })
+        .mockResolvedValueOnce({
+          entries: [{ id: "wks-bot-p2", background: true, projectRootPath: "/data/Bots", workspaceDirectory: "/data/Bots/bot-x", title: "Inbox" }],
+          pageInfo: { hasMore: false, nextCursor: null },
+        }),
+    };
+    const list = vi.fn(async ({ filter }: { filter: Record<string, unknown> }) => ({
+      entries: filter.workspaceId === "wks-bot-p2"
+        ? [agent("from-page-2", "2026-11-17", null, { labels: {} })]
+        : [],
+      pageInfo: { hasMore: false, nextCursor: null },
+    }));
+
+    const result = await listBotChats({ agents: { list }, workspaces } as never, "bot-x");
+    expect(workspaces.list).toHaveBeenCalledTimes(2);
+    expect(workspaces.list.mock.calls[1]?.[0]).toEqual({ filter: { includeBackground: true }, page: { limit: 200, cursor: "page-2" } });
+    expect(result.map((item) => item.id)).toEqual(["from-page-2"]);
+  });
+
+  it("merges label and workspace results deterministically when equal updatedAt arrives in reverse order", async () => {
+    const run = async (labelFirst: boolean) => {
+      let releaseFirst!: () => void;
+      const waitFirst = new Promise<void>((resolve) => { releaseFirst = resolve; });
+      const list = vi.fn(async ({ filter }: { filter: Record<string, unknown> }) => {
+        if (filter.labels) {
+          if (!labelFirst) await waitFirst;
+          const res = {
+            entries: [agent("dup", "2026-11-17T00:00:00Z", null, { title: "from-label", labels: { "paseo-bots.bot": "bot-x" } })],
+            pageInfo: { hasMore: false },
+          };
+          if (labelFirst) releaseFirst();
+          return res;
+        }
+        if (labelFirst) await waitFirst;
+        const res = {
+          entries: [agent("dup", "2026-11-17T00:00:00Z", "2026-11-17T00:00:00Z", { title: "from-workspace", labels: {} })],
+          pageInfo: { hasMore: false },
+        };
+        if (!labelFirst) releaseFirst();
+        return res;
+      });
+      return listBotChats({ agents: { list } } as never, "bot-x", undefined, "local", { workspaceIds: ["wks-1"] });
+    };
+
+    expect(await run(true)).toEqual([]);
+    expect(await run(false)).toEqual([]);
+
+    const runTie = async (labelFirst: boolean) => {
+      let releaseFirst!: () => void;
+      const waitFirst = new Promise<void>((resolve) => { releaseFirst = resolve; });
+      const list = vi.fn(async ({ filter }: { filter: Record<string, unknown> }) => {
+        if (filter.labels) {
+          if (!labelFirst) await waitFirst;
+          const res = {
+            entries: [agent("tie", "2026-11-17T00:00:00Z", null, { title: "from-label", labels: { "paseo-bots.bot": "bot-x" } })],
+            pageInfo: { hasMore: false },
+          };
+          if (labelFirst) releaseFirst();
+          return res;
+        }
+        if (labelFirst) await waitFirst;
+        const res = {
+          entries: [agent("tie", "2026-11-17T00:00:00Z", null, { title: "from-workspace", labels: {} })],
+          pageInfo: { hasMore: false },
+        };
+        if (!labelFirst) releaseFirst();
+        return res;
+      });
+      return listBotChats({ agents: { list } } as never, "bot-x", undefined, "local", { workspaceIds: ["wks-1"] });
+    };
+
+    expect((await runTie(true))[0]?.title).toBe("from-label");
+    expect((await runTie(false))[0]?.title).toBe("from-label");
+  });
 });

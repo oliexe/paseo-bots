@@ -1,5 +1,6 @@
 import { BOT_LABEL } from "../shared/bot";
 import { HELPER_LABEL, isBotWorkspace, isNotBotChat, PARENT_AGENT_LABEL, type BotWorkspaceIdentity } from "../shared/chat";
+import { botWorkspaceIdentity, listAllWorkspaces, mergeAgent } from "../shared/listing";
 import type { PaseoAgent, PaseoApi } from "./paseo";
 import { isChatArchiving } from "./chat-archive";
 import { observeChatActivity } from "./chat-activity";
@@ -10,8 +11,10 @@ export type BotChat = PaseoAgent & { activityAt: string };
 export interface ListBotChatsOptions {
   bot?: BotWorkspaceIdentity;
   /** Pre-resolved workspace IDs belonging to this bot so callers can share one workspaces.list query. */
-  workspaceIds?: readonly string[];
+  workspaceIds?: readonly string[] | Promise<readonly string[] | undefined>;
 }
+
+const WORKSPACE_LIST_CONCURRENCY = 8;
 
 type AgentListFilter = NonNullable<NonNullable<Parameters<PaseoApi["agents"]["list"]>[0]>["filter"]>;
 
@@ -34,8 +37,7 @@ async function collectAgentPages(
     });
     for (const { agent } of result.entries) {
       if (accept && !accept(agent)) continue;
-      const previous = agents.get(agent.id);
-      if (!previous || (Date.parse(agent.updatedAt) || 0) >= (Date.parse(previous.updatedAt) || 0)) agents.set(agent.id, agent);
+      mergeAgent(agents, agent);
     }
     cursor = result.pageInfo?.hasMore ? result.pageInfo.nextCursor : null;
     if (result.pageInfo?.hasMore && (!cursor || cursors.has(cursor))) throw new Error("Paseo could not load the next page of chats. Retry the chat list.");
@@ -49,13 +51,16 @@ async function resolveBotWorkspaceIds(
   signal: AbortSignal | undefined,
   options?: ListBotChatsOptions,
 ): Promise<string[]> {
-  if (options?.workspaceIds !== undefined) return [...new Set(options.workspaceIds)];
+  if (options?.workspaceIds !== undefined) {
+    const provided = await options.workspaceIds;
+    if (provided !== undefined) return [...new Set(provided)];
+  }
   if (typeof api.workspaces?.list !== "function") return [];
   if (signal?.aborted) throw Object.assign(new Error("Loading chats was canceled."), { name: "AbortError" });
   try {
-    const result = await api.workspaces.list({ filter: { includeBackground: true } });
-    const bot = options?.bot ?? { id: botId, name: "", cwd: null, chatWorkspace: "background" as const };
-    return [...new Set(result.entries.filter((workspace) => isBotWorkspace(workspace, bot)).map((workspace) => workspace.id))];
+    const entries = await listAllWorkspaces(api, signal);
+    const bot = botWorkspaceIdentity(options?.bot ?? botId);
+    return [...new Set(entries.filter((workspace) => isBotWorkspace(workspace, bot)).map((workspace) => workspace.id))];
   } catch (error) {
     if (signal?.aborted) {
       throw error instanceof Error && error.name === "AbortError"
@@ -66,6 +71,37 @@ async function resolveBotWorkspaceIds(
   }
 }
 
+async function collectBotWorkspaceChats(
+  api: PaseoApi,
+  botId: string,
+  signal: AbortSignal | undefined,
+  options?: ListBotChatsOptions,
+): Promise<Map<string, PaseoAgent>[]> {
+  const workspaceIds = await resolveBotWorkspaceIds(api, botId, signal, options);
+  const maps = workspaceIds.map(() => new Map<string, PaseoAgent>());
+  const accept = (agent: PaseoAgent) => {
+    if (agent.internal || isNotBotChat(agent.labels)) return false;
+    const owner = agent.labels?.[BOT_LABEL];
+    return !owner || owner === botId;
+  };
+  for (let i = 0; i < workspaceIds.length; i += WORKSPACE_LIST_CONCURRENCY) {
+    await Promise.all(
+      workspaceIds
+        .slice(i, i + WORKSPACE_LIST_CONCURRENCY)
+        .map((workspaceId, offset) =>
+          collectAgentPages(
+            api,
+            { workspaceId, includeBackground: true, excludeSubagents: true },
+            signal,
+            maps[i + offset]!,
+            accept,
+          ),
+        ),
+    );
+  }
+  return maps;
+}
+
 /** Read every page: the host's default list window is not a bot's entire chat history. */
 export async function listBotChats(
   api: PaseoApi,
@@ -74,22 +110,15 @@ export async function listBotChats(
   host = "local",
   options?: ListBotChatsOptions,
 ): Promise<BotChat[]> {
+  const labelAgents = new Map<string, PaseoAgent>();
+  const [, workspaceMaps] = await Promise.all([
+    collectAgentPages(api, { labels: { [BOT_LABEL]: botId }, includeBackground: true }, signal, labelAgents),
+    collectBotWorkspaceChats(api, botId, signal, options),
+  ]);
   const agents = new Map<string, PaseoAgent>();
-  await collectAgentPages(api, { labels: { [BOT_LABEL]: botId }, includeBackground: true }, signal, agents);
-
-  const workspaceIds = await resolveBotWorkspaceIds(api, botId, signal, options);
-  for (const workspaceId of workspaceIds) {
-    await collectAgentPages(
-      api,
-      { workspaceId, includeBackground: true, excludeSubagents: true },
-      signal,
-      agents,
-      (agent) => {
-        if (agent.internal || isNotBotChat(agent.labels)) return false;
-        const owner = agent.labels?.[BOT_LABEL];
-        return !owner || owner === botId;
-      },
-    );
+  for (const agent of labelAgents.values()) mergeAgent(agents, agent);
+  for (const map of workspaceMaps) {
+    for (const agent of map.values()) mergeAgent(agents, agent);
   }
 
   return orderChats(

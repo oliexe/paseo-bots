@@ -6,6 +6,7 @@ import { memo, useEffect, useLayoutEffect, useRef, useState, type ReactNode, typ
 import { Animated, Easing, Platform, Pressable, Text, View, type LayoutRectangle, type ScrollView as NativeScrollView } from "react-native";
 import type { Bot, BotGroup, BotListUi } from "../shared/bot";
 import { displayTitle } from "../shared/chat";
+import { botWorkspaceIdentity } from "../shared/listing";
 import type { TeamTab } from "../shared/groups";
 import { aggregateBuckets, chatBucket, orderChats, reorderKey, SIDEBAR_GROUP_LIMIT, type ChatBucket } from "../shared/sidebar";
 import { Avatar } from "./Avatar";
@@ -110,6 +111,7 @@ export function BotSidebar(props: BotSidebarProps) {
   const cached = useQueries({
     queries: terms.length ? available.map((bot) => ({
       queryKey: ["paseo-bots", "chats", bot.hostId || props.localHost.id, bot.id],
+      meta: { bot: botWorkspaceIdentity(bot) },
       enabled: false,
       select: (chats: PaseoAgent[]) => chats,
     })) : [],
