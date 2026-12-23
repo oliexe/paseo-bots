@@ -11,6 +11,7 @@ import { applyDefaults, DEFAULT_AUTO_RENAME, DEFAULT_BOT_DEFAULTS, DEFAULT_BOT_L
 import { revealBot, saveTeam, teamTabs, withoutBot } from "../shared/groups";
 import { addImportedBots } from "../shared/library";
 import { autoRenameModelLabel, chatSettingsDrift, displayTitle, formatProviderModel, startBotChat, syncBotWorkspaceTitle } from "../shared/chat";
+import { expandProviderSnapshotEntries } from "../shared/provider-snapshot";
 import { applyStoredOrdering, moveKey, reorderBotKeys } from "../shared/sidebar";
 import { chatTranscript } from "../shared/transcript";
 import { chatCapabilitiesRpc, chatConfigureRpc, chatRenameRpc, chatSuggestTitleRpc, chatSwitchProviderRpc, ensureBotHomeRpc, MAX_CHAT_TITLE_CHARS, mountRpc, exportBotRpc, importBotRpc, importTeamRpc, systemPromptRpc } from "../shared/rpc";
@@ -1634,7 +1635,7 @@ function SelectedChat({ visible, active, streamMounted, colors, theme, bot, libr
           host.api!.providers.snapshot(),
           typeof host.api!.config?.get === "function" ? host.api!.config.get().catch(() => null) : Promise.resolve(null),
         ]);
-        const nextProviders = snapshot.entries.filter((entry) => entry.enabled);
+        const nextProviders = expandProviderSnapshotEntries(snapshot).filter((entry) => entry.enabled);
         queryClient.setQueryData(["paseo-bots", "providers", host.key], nextProviders);
         if (config?.config.agentProfiles) {
           queryClient.setQueryData(["paseo-bots", "profiles", host.key], config.config.agentProfiles);
