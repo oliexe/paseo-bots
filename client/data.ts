@@ -5,6 +5,7 @@ import { useEffect, useMemo } from "react";
 import { BOT_LABEL } from "../shared/bot";
 import { HELPER_LABEL, isBotWorkspace, isNotBotChat, PARENT_AGENT_LABEL, type BotWorkspaceIdentity } from "../shared/chat";
 import { paseoToolsState, type PaseoToolsConfig } from "../shared/paseo-tools";
+import { expandProviderSnapshotEntries } from "../shared/provider-snapshot";
 import { chatBucket, orderChats } from "../shared/sidebar";
 import { listBotChats, listChatSubagents, sortSubagents, type BotChat } from "./chat-directory";
 import { isChatArchiving } from "./chat-archive";
@@ -69,7 +70,7 @@ export function useProviders(host: BotHost) {
     staleTime: 60_000,
     queryFn: async () => {
       const snapshot = await host.api!.providers.snapshot();
-      return snapshot.entries.filter((entry) => entry.enabled);
+      return expandProviderSnapshotEntries(snapshot).filter((entry) => entry.enabled);
     },
   });
 }
