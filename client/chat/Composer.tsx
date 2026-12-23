@@ -49,10 +49,10 @@ import {
   useBotActionHandler,
   useBotActionScope,
 } from "./composer/shortcuts";
-import { queueMessage, requeueFront, takeQueuedMessage, useDraftAttachmentPending, useDraftCreationPending, useDraftStore, useQueue, useQueuePaused } from "./composer/drafts";
+import { queueMessage, requeueFront, takeQueuedMessage, useDraftAttachmentPending, useDraftCreationPending, useDraftStore, useQueue, useQueueFailedPaused, useQueuePaused } from "./composer/drafts";
 import { listenForDraftMutation, mutateDraft } from "./composer/draft-mutations";
 import { beginDraftAttachments, draftCreationGuard, isDraftAttachmentPending, isDraftCreationPending } from "./composer/draft-creation";
-import { setQueuePaused } from "./composer/queue-pause";
+import { isQueuePaused, setQueueFailedPaused, setQueuePaused } from "./composer/queue-pause";
 import { useInputHeight } from "./composer/height";
 import {
   activeTurnBehaviorFor,
@@ -106,6 +106,8 @@ interface ComposerProps {
   host: BotHost;
   agentId: string | null;
   running: boolean;
+  /** False while the surface is dormant or hidden; pauses automatic queue draining. */
+  active?: boolean;
   layout: ChatPaneProps["layout"];
   keyboardOpen: boolean;
   /** The chat's live agent snapshot: pending permissions (stop), last usage (context meter). */
@@ -183,6 +185,7 @@ function ChatComposer({
   host,
   agentId,
   running,
+  active = true,
   layout,
   keyboardOpen,
   agent,
@@ -236,7 +239,8 @@ function ChatComposer({
   const [pasting, setPasting] = useState(false);
   const pasteGuard = useRef<(() => boolean) | null>(null);
   const queuePaused = useQueuePaused(draftKey);
-  const [drain, setDrain] = useState<QueueDrainState>(() => queuePaused ? "stopped" : "idle");
+  const queueFailedPaused = useQueueFailedPaused(draftKey);
+  const [drain, setDrain] = useState<QueueDrainState>(() => queuePaused ? "stopped" : queueFailedPaused ? "paused" : "idle");
   const [commandState, setCommandState] = useState<{ agentId: string; commands: SlashCommand[]; error: string | null } | null>(null);
   const [activeCommand, setActiveCommand] = useState(0);
   const [commandsDismissed, setCommandsDismissed] = useState(false);
@@ -510,6 +514,7 @@ function ChatComposer({
     setSendError(null);
     setProcessing(true);
     setQueuePaused(draftKey, false);
+    setQueueFailedPaused(draftKey, false);
     if (drain === "paused" || drain === "stopped") setDrain("idle");
     try {
       await deliver(message);
@@ -541,6 +546,7 @@ function ChatComposer({
     setCommandsDismissed(true);
     setSendError(null);
     setQueuePaused(draftKey, true);
+    setQueueFailedPaused(draftKey, false);
     setDrain("stopped");
     let pending = false;
     try {
@@ -573,11 +579,23 @@ function ChatComposer({
 
   // Queued messages go out one at a time whenever the agent is idle (Paseo drains on "stopped running").
   useEffect(() => {
-    setDrain((current) => queuePaused ? "stopped" : current === "stopped" ? "idle" : current);
-  }, [queuePaused]);
+    setDrain((current) =>
+      queuePaused
+        ? "stopped"
+        : queueFailedPaused
+          ? "paused"
+          : current === "stopped" || current === "paused"
+            ? "idle"
+            : current,
+    );
+  }, [queuePaused, queueFailedPaused]);
   useEffect(() => {
-    setDrain((current) => queueDrainAfterRunning(current, running));
-  }, [running, drain]);
+    const next = queueDrainAfterRunning(drain, running);
+    if (next !== drain) {
+      if (drain === "paused" && next === "idle") setQueueFailedPaused(draftKey, false);
+      setDrain(next);
+    }
+  }, [running, drain, draftKey]);
   useEffect(() => {
     if (drain !== "awaiting") return;
     const timer = setTimeout(() => setDrain((current) => (current === "awaiting" ? "idle" : current)), 4000);
@@ -585,7 +603,7 @@ function ChatComposer({
   }, [drain]);
   const draining = useRef(false);
   useEffect(() => {
-    const inFlight = draining.current || drain !== "idle" || processing || queuePaused;
+    const inFlight = !active || draining.current || drain !== "idle" || processing || queuePaused || queueFailedPaused;
     if (!shouldDrainQueue({ running, queued: queue.length, inFlight, hasAgent: agentId !== null && !!host.api })) return;
     const next = takeQueuedMessage(draftKey, queue[0]!.id);
     if (!next) return;
@@ -594,6 +612,7 @@ function ChatComposer({
     deliver(next)
       .then(() => mounted.current && setDrain((current) => current === "stopped" ? current : "awaiting"))
       .catch((error: unknown) => {
+        if (!isQueuePaused(draftKey)) setQueueFailedPaused(draftKey, true);
         requeueFront(draftKey, next);
         if (!mounted.current) return;
         setSendError(errorMessage(error));
@@ -602,17 +621,19 @@ function ChatComposer({
       .finally(() => {
         draining.current = false;
       });
-  }, [running, queue, drain, processing, agentId, host.api, queuePaused]);
+  }, [active, running, queue, drain, processing, agentId, host.api, queuePaused, queueFailedPaused]);
 
   const sendQueuedNow = async (item: QueuedMessage) => {
     if (!host.api || !takeQueuedMessage(draftKey, item.id)) return;
     setSendError(null);
     setQueuePaused(draftKey, false);
+    setQueueFailedPaused(draftKey, false);
     setDrain("sending");
     try {
       await deliver(item);
       if (mounted.current) setDrain((current) => current === "stopped" ? current : "awaiting");
     } catch (error) {
+      if (!isQueuePaused(draftKey)) setQueueFailedPaused(draftKey, true);
       requeueFront(draftKey, item);
       if (mounted.current) { setSendError(errorMessage(error)); setDrain((current) => current === "stopped" ? current : "paused"); }
     }
@@ -633,6 +654,7 @@ function ChatComposer({
     stopLock.current = true;
     setStopping(true);
     setQueuePaused(draftKey, true);
+    setQueueFailedPaused(draftKey, false);
     setDrain("stopped");
     try {
       await stopAgent(host.api, agentId);
