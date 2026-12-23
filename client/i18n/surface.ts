@@ -52,7 +52,7 @@ export const surfaceStrings = defineStrings({
         backTo: "Back to {{label}}",
         offline: "{{host}} is offline.",
         startError: "Couldn't start: {{error}}",
-        cannotOpenFile: "Can't open this file here",
+        cannotOpenFile: "Can't open this here. Try \"Use Paseo chat on this device\" from the Bots menu.",
       },
       menus: {
         botActions: "Bot actions",
@@ -319,7 +319,7 @@ export const surfaceStrings = defineStrings({
         backTo: "返回{{label}}",
         offline: "{{host}} 已离线。",
         startError: "无法开始：{{error}}",
-        cannotOpenFile: "无法在此处打开此文件",
+        cannotOpenFile: "无法在此处打开。可在 Bots 菜单中选择“在此设备上使用 Paseo 聊天”。",
       },
       menus: {
         botActions: "机器人操作",
@@ -585,7 +585,7 @@ export const surfaceStrings = defineStrings({
         backTo: "{{label}}(으)로 돌아가기",
         offline: "{{host}} 호스트가 오프라인이에요.",
         startError: "시작할 수 없어요. {{error}}",
-        cannotOpenFile: "여기서 이 파일을 열 수 없어요",
+        cannotOpenFile: "여기서 열 수 없어요. Bots 메뉴에서 '이 기기에서 Paseo 채팅 사용'을 선택해 보세요.",
       },
       menus: {
         botActions: "봇 작업 메뉴",
