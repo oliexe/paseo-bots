@@ -268,6 +268,7 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, ac
         layout={layout}
         keyboardOpen={keyboardOpen}
         onStart={onStart}
+        historyEntries={chatId ? chat.entries : undefined}
         onOptimisticSend={chat.addPendingMessage}
         onOptimisticRollback={chat.removePendingMessage}
         onSent={chat.syncNow}
