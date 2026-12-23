@@ -22,7 +22,7 @@ import { BotRail } from "./BotRail";
 import { BotSidebar, type ChatMenuContext, type MenuSource, type Selection } from "./BotSidebar";
 import { ChatPane, type ChatDriftNotice, type OutgoingMessage } from "./ChatPane";
 import { getPluginClient, playAudioDataUrl } from "./plugin-client";
-import { useAgentProfiles, useBotHost, useChatInvalidation, useHostResolver, useProviders, type BotHost, type LocalHost } from "./data";
+import { useAgentProfiles, useBotHost, useChatInvalidation, useHostResolver, useProviderControls, useProviders, type BotHost, type LocalHost } from "./data";
 import { archiveBotChat } from "./chat-archive";
 import { takeIntent } from "./intent";
 import { LibraryView } from "./library/LibraryView";
@@ -1405,25 +1405,7 @@ function SelectedChat({ visible, active, streamMounted, colors, theme, bot, libr
           ? bot.model
           : null) ?? defaultModel((providerEntry?.models ?? []).filter((model) => model.isSelectable !== false))?.model.id ?? null;
   const providerControlsCwd = agent?.cwd || bot.cwd || "/";
-  const providerControls = useQuery({
-    queryKey: ["paseo-bots", "provider-controls", host.key, activeProviderId, draftModelForControls, providerControlsCwd],
-    enabled: active && Boolean(host.api && activeProviderId && (!selection.chatId || activeStagedSwitch)),
-    staleTime: 60_000,
-    retry: false,
-    queryFn: async () => {
-      if (typeof host.api?.providers?.listControls !== "function") return null;
-      const spec = draftModelForControls ? `${activeProviderId}/${draftModelForControls}` : activeProviderId;
-      try {
-        const res = await host.api.providers.listControls({ provider: spec, cwd: providerControlsCwd });
-        return {
-          controls: (res.controls ?? []) as ProviderOptionControl[],
-          options: res.options ?? {},
-        };
-      } catch {
-        return null;
-      }
-    },
-  });
+  const providerControls = useProviderControls(host, activeProviderId, draftModelForControls, providerControlsCwd, active && (!selection.chatId || !!activeStagedSwitch));
   // Settings only a new chat picks up (provider, soul, skills, tools) changed since this one started (#54).
   const drift = useMemo<ChatDriftNotice | null>(() => {
     const found = selection.chatId ? chatSettingsDrift(bot, chat.agent) : null;

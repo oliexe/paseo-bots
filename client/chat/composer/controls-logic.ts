@@ -138,7 +138,7 @@ function defaultThinkingId(model: ProviderModelOption | undefined): string | nul
  * drafts combine the bot's configured defaults with any unsent per-draft overrides.
  */
 export function resolveChatControls(input: {
-  bot: Pick<Bot, "provider" | "model" | "thinkingOptionId" | "modeId">;
+  bot: Pick<Bot, "provider" | "model" | "thinkingOptionId" | "modeId"> & { options?: Record<string, unknown> };
   agent?: LiveAgentControlState | null;
   providerEntry?: ProviderCatalogEntry | null;
   draftOverride?: ChatControlOverride | null;
@@ -238,7 +238,7 @@ export function resolveChatControls(input: {
   const optionValues: Record<string, unknown> = activeStaged
     ? { ...(draftControls?.options ?? {}), ...(activeStaged.options ?? {}) }
     : !agent
-      ? { ...(draftControls?.options ?? {}), ...(draftOverride?.options ?? {}) }
+      ? { ...(draftControls?.options ?? {}), ...(sameProvider ? (bot.options ?? {}) : {}), ...(draftOverride?.options ?? {}) }
       : { ...(agent.options ?? {}) };
 
   return {
@@ -565,5 +565,7 @@ export function applyDraftOverrideToBot(bot: Bot, override: ChatControlOverride 
     ...(override.model !== undefined ? { model: override.model } : {}),
     ...(override.thinkingOptionId !== undefined ? { thinkingOptionId: override.thinkingOptionId } : {}),
     ...(override.modeId !== undefined ? { modeId: override.modeId } : {}),
+    // The bot's saved options belong to its own provider.
+    ...(override.provider !== undefined && override.provider !== bot.provider ? { options: {} } : {}),
   };
 }

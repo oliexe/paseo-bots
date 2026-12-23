@@ -6,10 +6,11 @@ import { APPS_MCP_NAME } from "../../shared/apps";
 import { botMcpServers, defaultModel, toolGrants } from "../../shared/bot";
 import { TOOLS_MCP_NAME } from "../../shared/bot-tools";
 import { commandListRpc, commandRemoveRpc } from "../../shared/rpc";
-import { useAgentProfiles, useBotHost, useHostWorkspaces, usePaseoTools, useProviders } from "../data";
+import { useAgentProfiles, useBotHost, useHostWorkspaces, usePaseoTools, useProviderControls, useProviders } from "../data";
 import { errorText } from "../native";
 import type { PanelProps } from "./BotPanel";
-import { AdvancedToggle, CardNote, DrillRow, InputField, SectionMeta, StatusBadge, TextAreaField } from "./controls";
+import { AdvancedToggle, CardNote, DrillRow, InputField, SectionMeta, StatusBadge, Switch, TextAreaField } from "./controls";
+import type { ProviderOptionControl } from "../chat/composer/controls-logic";
 import { SelectRow } from "../ui/Select";
 import { AppsPicker } from "./AppsPicker";
 import { LibraryPicker } from "./LibraryPicker";
@@ -189,6 +190,8 @@ export function ModelSection({ colors, bot, localHost, onPatch }: PanelProps) {
   const fallback = defaultModel(models);
   const thinking = (model ?? fallback?.model)?.thinkingOptions ?? [];
   const profile = (profiles.data ?? []).find((entry) => entry.provider === bot.provider && (entry.model ?? null) === bot.model);
+  // Fast mode, service tier and the like: whatever the provider offers for this model.
+  const controls = useProviderControls(host, bot.provider, bot.model ?? fallback?.model.id ?? null, bot.cwd || "/", !!provider);
   const t = useStrings(panelStrings);
   const providerPlaceholder = providers.isLoading ? t("model.loading") : t("model.chooseProvider");
   // Another host counts as in use, so it shows.
@@ -206,7 +209,7 @@ export function ModelSection({ colors, bot, localHost, onPatch }: PanelProps) {
             options={(providers.data ?? []).map((entry) => ({ label: (entry.label ?? entry.provider) + (entry.status === "ready" ? "" : ` (${entry.status})`), value: entry.provider }))}
             onValueChange={(value) => {
               const entry = providers.data?.find((candidate) => candidate.provider === value);
-              onPatch({ provider: value, model: null, modeId: entry?.defaultModeId ?? null, thinkingOptionId: null });
+              onPatch({ provider: value, model: null, modeId: entry?.defaultModeId ?? null, thinkingOptionId: null, options: {} });
             }}
           />
           <SelectRow
@@ -216,7 +219,8 @@ export function ModelSection({ colors, bot, localHost, onPatch }: PanelProps) {
             value={provider ? (bot.model ?? "") : t("common.chooseProviderFirst")}
             disabled={!provider}
             options={provider ? [{ label: fallback ? t("common.defaultModel", { model: fallback.model.label }) : t("common.default"), value: "" }, ...models.map((entry) => ({ label: entry.label, value: entry.id }))] : []}
-            onValueChange={(value) => onPatch({ model: value || null, thinkingOptionId: null })}
+            // Options depend on the model (not every model has Fast mode), like thinking does.
+            onValueChange={(value) => onPatch({ model: value || null, thinkingOptionId: null, options: {} })}
           />
           {thinking.length > 0 ? (
             <SelectRow
@@ -227,6 +231,9 @@ export function ModelSection({ colors, bot, localHost, onPatch }: PanelProps) {
               onValueChange={(value) => onPatch({ thinkingOptionId: value || null })}
             />
           ) : null}
+          {(controls.data?.controls ?? []).map((control) => (
+            <OptionControlRow key={control.key} colors={colors} control={control} options={bot.options ?? {}} defaults={controls.data?.options ?? {}} onPatch={onPatch} />
+          ))}
         </SettingsCard>
       </SettingsSection>
   
@@ -246,7 +253,7 @@ export function ModelSection({ colors, bot, localHost, onPatch }: PanelProps) {
                   .filter((entry) => entry.serverId !== localHost.id)
                   .map((entry) => ({ label: `${entry.label}${entry.status === "online" ? "" : ` (${entry.status})`}`, value: entry.serverId })),
               ]}
-              onValueChange={(value) => onPatch({ hostId: value || null, provider: "", model: null, modeId: null, thinkingOptionId: null, cwd: value ? bot.cwd : null })}
+              onValueChange={(value) => onPatch({ hostId: value || null, provider: "", model: null, modeId: null, thinkingOptionId: null, options: {}, cwd: value ? bot.cwd : null })}
             />
             {(profiles.data ?? []).length > 0 ? (
               <SelectRow
@@ -257,7 +264,7 @@ export function ModelSection({ colors, bot, localHost, onPatch }: PanelProps) {
                 options={profiles.data!.map((entry) => ({ label: entry.name, value: entry.id }))}
                 onValueChange={(id) => {
                   const chosen = profiles.data?.find((entry) => entry.id === id);
-                  if (chosen) onPatch({ provider: chosen.provider, model: chosen.model ?? null, modeId: chosen.modeId ?? null, thinkingOptionId: chosen.thinkingOptionId ?? null });
+                  if (chosen) onPatch({ provider: chosen.provider, model: chosen.model ?? null, modeId: chosen.modeId ?? null, thinkingOptionId: chosen.thinkingOptionId ?? null, options: chosen.options ?? {} });
                 }}
               />
             ) : null}
@@ -265,6 +272,35 @@ export function ModelSection({ colors, bot, localHost, onPatch }: PanelProps) {
         </SettingsSection>
       ) : null}
     </>
+  );
+}
+
+/** One provider option; picking the provider's own default drops the key so it follows the provider. */
+function OptionControlRow({ colors, control, options, defaults, onPatch }: Pick<PanelProps, "colors" | "onPatch"> & { control: ProviderOptionControl; options: Record<string, unknown>; defaults: Record<string, unknown> }) {
+  const t = useStrings(panelStrings);
+  const set = (value: unknown) => {
+    const { [control.key]: _dropped, ...rest } = options;
+    onPatch({ options: value === undefined ? rest : { ...rest, [control.key]: value } });
+  };
+  if (control.type === "toggle") {
+    const fallback = typeof defaults[control.key] === "boolean" ? (defaults[control.key] as boolean) : (control.defaultValue ?? false);
+    const value = typeof options[control.key] === "boolean" ? (options[control.key] as boolean) : fallback;
+    return (
+      <SettingsRow label={control.label} hint={control.description}>
+        <Switch colors={colors} label={control.label} value={value} onValueChange={(on) => set(on === fallback ? undefined : on)} />
+      </SettingsRow>
+    );
+  }
+  const value = typeof options[control.key] === "string" ? (options[control.key] as string) : "";
+  return (
+    <SelectRow
+      colors={colors}
+      label={control.label}
+      hint={control.description}
+      value={value}
+      options={[{ label: t("common.default"), value: "" }, ...control.choices.map((choice) => ({ label: choice.label, value: choice.value }))]}
+      onValueChange={(next) => set(next || undefined)}
+    />
   );
 }
 

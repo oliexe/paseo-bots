@@ -15,6 +15,7 @@ export function makeBot(patch: Partial<Bot> = {}): Bot {
     model: null,
     modeId: null,
     thinkingOptionId: null,
+    options: {},
     soul: "",
     memory: true,
     chatWorkspace: "background",

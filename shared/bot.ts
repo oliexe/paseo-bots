@@ -165,6 +165,12 @@ export const BotSchema = z.object({
   /** Paseo mode: the provider's approval level. */
   modeId: z.string().nullable().default(null),
   thinkingOptionId: z.string().nullable().default(null),
+  /**
+   * Provider options every new chat starts with (Claude's Fast mode, Codex's service tier),
+   * keyed as Paseo's provider controls name them. Only meaningful for `provider`, so a
+   * provider change clears them. A choice made on a draft overrides them for that chat.
+   */
+  options: z.record(z.string(), z.unknown()).default({}),
   /** Standing instructions, placed right after the persona in the system prompt. */
   soul: z.string().default(""),
   /** Whether chats get MEMORY.md and recent work in the system prompt. Off for bots that keep their memory elsewhere. */
@@ -640,12 +646,15 @@ export function buildAgentConfig(
   // Paseo rejects the whole request when a grant names a server it doesn't carry
   // (a server switched off for the bot, or Paseo's own, which is added later),
   // and when the provider can't take exact grants at all.
+  // The bot's saved options apply to every chat it starts (routines and other bots' requests too);
+  // what was picked on the draft wins key by key.
+  const chatOptions = { ...(bot.options ?? {}), ...(options ?? {}) };
   const preapproved = supportsToolGrants(bot.provider) ? toolGrants([...quiet, ...bot.alwaysAllow]).filter((grant) => grant.server in mcpServers) : [];
   return {
     provider: `${bot.provider}/${model}`,
     ...(bot.modeId ? { modeId: bot.modeId } : {}),
     ...(bot.thinkingOptionId ? { thinkingOptionId: bot.thinkingOptionId } : {}),
-    ...(options && Object.keys(options).length > 0 ? { options } : {}),
+    ...(Object.keys(chatOptions).length > 0 ? { options: chatOptions } : {}),
     systemPrompt,
     ...(Object.keys(mcpServers).length > 0 ? { mcpServers } : {}),
     ...(preapproved.length > 0 ? { toolPolicy: { preapproved } } : {}),

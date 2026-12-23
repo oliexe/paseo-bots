@@ -336,6 +336,7 @@ function withAgent(bot: Bot, fields: BotFieldValues, context: ApplyContext): Bot
     model: fields.model !== undefined ? fields.model : switched ? null : bot.model,
     modeId: fields.mode !== undefined ? fields.mode : switched ? defaultMode : bot.modeId,
     thinkingOptionId: fields.thinking !== undefined ? fields.thinking : switched ? null : bot.thinkingOptionId,
+    options: switched ? {} : bot.options,
   };
   if (fields.provider !== undefined || fields.model !== undefined || fields.mode !== undefined || fields.thinking !== undefined) checkAgent(context, next);
   return next;

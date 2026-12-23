@@ -7,6 +7,7 @@ import { HELPER_LABEL, isBotWorkspace, isNotBotChat, PARENT_AGENT_LABEL, type Bo
 import { botWorkspaceIdentity, listAllWorkspaces } from "../shared/listing";
 import { paseoToolsState, type PaseoToolsConfig } from "../shared/paseo-tools";
 import { expandProviderSnapshotEntries } from "../shared/provider-snapshot";
+import type { ProviderOptionControl } from "./chat/composer/controls-logic";
 import { chatBucket, orderChats } from "../shared/sidebar";
 import { listBotChats, listChatSubagents, sortSubagents, type BotChat } from "./chat-directory";
 import { isChatArchiving } from "./chat-archive";
@@ -72,6 +73,28 @@ export function useProviders(host: BotHost) {
     queryFn: async () => {
       const snapshot = await host.api!.providers.snapshot();
       return expandProviderSnapshotEntries(snapshot).filter((entry) => entry.enabled);
+    },
+  });
+}
+
+/**
+ * The provider's own option controls (Claude's Fast mode, Codex's service tier) for a
+ * model, as the composer reads them. Null when the host can't list them.
+ */
+export function useProviderControls(host: BotHost, provider: string, model: string | null, cwd: string, enabled = true) {
+  return useQuery({
+    queryKey: ["paseo-bots", "provider-controls", host.key, provider, model, cwd],
+    enabled: enabled && Boolean(host.api && provider),
+    staleTime: 60_000,
+    retry: false,
+    queryFn: async (): Promise<{ controls: ProviderOptionControl[]; options: Record<string, unknown> } | null> => {
+      if (typeof host.api?.providers?.listControls !== "function") return null;
+      try {
+        const res = await host.api.providers.listControls({ provider: model ? `${provider}/${model}` : provider, cwd });
+        return { controls: (res.controls ?? []) as ProviderOptionControl[], options: res.options ?? {} };
+      } catch {
+        return null;
+      }
     },
   });
 }
