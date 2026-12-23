@@ -1,4 +1,4 @@
-import { isFileProtocolHref, parseWorkspaceLink, type ParsedWorkspaceLink } from "../shared/file-link";
+import { isFileProtocolHref, parseChatFileLink, type ParsedChatFileLink } from "../shared/file-link";
 
 export const CUSTOM_CHAT_TEST_ID = "bots-custom-chat";
 export const NATIVE_CHAT_TEST_ID = "bots-paseo-chat";
@@ -41,7 +41,7 @@ export type FileLinkActions = {
 
 type CustomChatLinkMatch = {
   href: string;
-  parsed: ParsedWorkspaceLink | null;
+  parsed: ParsedChatFileLink | null;
 };
 
 function findCustomChatLink(
@@ -56,9 +56,9 @@ function findCustomChatLink(
   if (!anchor.closest?.(`[data-testid="${CUSTOM_CHAT_TEST_ID}"]`)) return null;
   const href = anchor.getAttribute("href") ?? "";
   if (isFileProtocolHref(href)) {
-    return { href, parsed: ctx ? parseWorkspaceLink(href, ctx.cwd) : null };
+    return { href, parsed: ctx ? parseChatFileLink(href, ctx.cwd) : null };
   }
-  const parsed = ctx ? parseWorkspaceLink(href, ctx.cwd) : null;
+  const parsed = ctx ? parseChatFileLink(href, ctx.cwd) : null;
   return parsed ? { href, parsed } : null;
 }
 
@@ -92,13 +92,14 @@ export function createCustomChatLinkHandlers(deps: {
     }
     const ctx = deps.getContext();
     const { getLayout, openWorkspace, toast, cannotOpen, formatError } = deps.getActions();
-    const layout = ctx && match.parsed ? getLayout(ctx.workspaceId) : null;
-    if (!ctx || !match.parsed || !layout) {
+    const layout = ctx && match.parsed && match.parsed.kind !== "unavailable" ? getLayout(ctx.workspaceId) : null;
+    if (!ctx || !match.parsed || match.parsed.kind === "unavailable" || !layout) {
       toast.error(cannotOpen);
       return;
     }
     try {
-      if (match.parsed.kind === "file") {
+      // A file outside the workspace opens by its absolute path, like a link in Paseo's own chat.
+      if (match.parsed.kind === "file" || match.parsed.kind === "outside-file") {
         const { path, lineStart, lineEnd } = match.parsed;
         layout.open({
           panelId: "paseo/file",

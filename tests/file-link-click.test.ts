@@ -205,9 +205,26 @@ describe("createCustomChatLinkHandlers", () => {
     expect(toastError).not.toHaveBeenCalled();
   });
 
-  it("cancels and toasts for outside-workspace file://, remote-host file://, or missing workspaceLayout", () => {
+  it("opens files outside the workspace by absolute path (#111)", () => {
+    const { handlers, open, openWorkspace, toastError, addInContainer } = setup();
+    const cases = [
+      { href: "file:///etc/hosts", params: { path: "/etc/hosts" } },
+      { href: "/Users/alice/other/out/clip.mp4", params: { path: "/Users/alice/other/out/clip.mp4" } },
+      { href: "/Users/alice/other/src/main.ts:12", params: { path: "/Users/alice/other/src/main.ts", lineStart: 12 } },
+    ];
+    for (const testCase of cases) {
+      const click = makeEvent(addInContainer(CUSTOM_CHAT_TEST_ID, testCase.href).anchor);
+      handlers.onClick(click.event);
+      expect(click.preventDefault, testCase.href).toHaveBeenCalledTimes(1);
+      expect(open).toHaveBeenLastCalledWith({ panelId: "paseo/file", params: testCase.params });
+      expect(openWorkspace).toHaveBeenLastCalledWith({ workspaceId: "ws-1", serverId: "srv-1" });
+    }
+    expect(toastError).not.toHaveBeenCalled();
+  });
+
+  it("cancels and toasts for outside-workspace folders, remote-host file://, or missing workspaceLayout", () => {
     const outside = setup();
-    const outsideClick = makeEvent(outside.addInContainer(CUSTOM_CHAT_TEST_ID, "file:///etc/hosts").anchor);
+    const outsideClick = makeEvent(outside.addInContainer(CUSTOM_CHAT_TEST_ID, "file:///etc/").anchor);
     outside.handlers.onClick(outsideClick.event);
     expect(outsideClick.preventDefault).toHaveBeenCalledTimes(1);
     expect(outside.open).not.toHaveBeenCalled();

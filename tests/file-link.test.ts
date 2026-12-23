@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { parseWorkspaceFileLink, parseWorkspaceLink } from "../shared/file-link";
+import { parseChatFileLink, parseWorkspaceFileLink, parseWorkspaceLink } from "../shared/file-link";
 
 describe("parseWorkspaceFileLink", () => {
   it("does not reinterpret foreign absolute paths as relative links", () => {
@@ -253,5 +253,44 @@ describe("parseWorkspaceLink", () => {
     }
     expect(parseWorkspaceLink("src/a.ts", "/")).toBeNull();
     expect(parseWorkspaceLink("src/a.ts", "C:\\")).toBeNull();
+  });
+});
+
+describe("parseChatFileLink", () => {
+  const posixRoot = "/Users/alice/project";
+  const winRoot = "C:\\Work\\App";
+
+  it("keeps workspace links as they are", () => {
+    expect(parseChatFileLink("src/a.ts:3", posixRoot)).toEqual({ kind: "file", path: "src/a.ts", lineStart: 3 });
+    expect(parseChatFileLink("docs/", posixRoot)).toEqual({ kind: "directory", reveal: "docs" });
+  });
+
+  it("returns absolute paths for local files outside the workspace", () => {
+    expect(parseChatFileLink("file:///etc/hosts", posixRoot)).toEqual({ kind: "outside-file", path: "/etc/hosts" });
+    expect(parseChatFileLink("file:///Users/alice/other/a.ts#L4-L9", posixRoot)).toEqual({ kind: "outside-file", path: "/Users/alice/other/a.ts", lineStart: 4, lineEnd: 9 });
+    expect(parseChatFileLink("/Users/alice/other/out/clip.mp4", posixRoot)).toEqual({ kind: "outside-file", path: "/Users/alice/other/out/clip.mp4" });
+    expect(parseChatFileLink("/Users/alice/project-other/Makefile:7", posixRoot)).toEqual({ kind: "outside-file", path: "/Users/alice/project-other/Makefile", lineStart: 7 });
+    expect(parseChatFileLink("D:\\project\\out\\clip.mp4", winRoot)).toEqual({ kind: "outside-file", path: "D:/project/out/clip.mp4" });
+    expect(parseChatFileLink("file:///D:/project/out/clip.mp4", winRoot)).toEqual({ kind: "outside-file", path: "D:/project/out/clip.mp4" });
+    expect(parseChatFileLink("D:\\project\\README", winRoot)).toEqual({ kind: "outside-file", path: "D:/project/README" });
+  });
+
+  it("marks local folders outside the workspace as unavailable", () => {
+    expect(parseChatFileLink("file:///etc/", posixRoot)).toEqual({ kind: "unavailable" });
+    expect(parseChatFileLink("D:\\project\\out\\", winRoot)).toEqual({ kind: "unavailable" });
+  });
+
+  it("leaves Paseo web routes, bare names, home paths and remote links alone", () => {
+    for (const href of ["/settings", "/h/local/agent/123", "/etc/hosts", "/Users/alice/other/", "~/notes.md", "https://example.com/a.ts", "file://evil.example/share/a.txt", "//example.com/a.ts", "/Users/alice/.bashrc"]) {
+      expect(parseChatFileLink(href, posixRoot), href).toBeNull();
+    }
+    expect(parseChatFileLink("C:/file.txt", posixRoot)).toBeNull();
+    expect(parseChatFileLink("/settings", winRoot)).toBeNull();
+  });
+
+  it("still rejects escapes and unsafe input", () => {
+    expect(parseChatFileLink("file:///%5C%5Cevil.example%5Cshare%5Ca.txt", posixRoot)).toBeNull();
+    expect(parseChatFileLink("/Users/alice/a%00.txt", posixRoot)).toBeNull();
+    expect(parseChatFileLink("/../../etc/passwd.txt", posixRoot)).toBeNull();
   });
 });
