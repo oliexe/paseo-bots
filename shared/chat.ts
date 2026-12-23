@@ -40,28 +40,41 @@ export function isNotBotChat(labels: Record<string, string> | null | undefined):
 
 export type BotWorkspaceIdentity = Pick<Bot, "id" | "name" | "cwd" | "chatWorkspace">;
 
+/** Workspace metadata key holding the owning bot's id, so a renamed workspace stays the bot's. */
+export const BOT_WORKSPACE_METADATA = "paseo-bots.bot";
+
 export interface BotWorkspaceCandidate {
   id?: string;
   background?: boolean;
   projectRootPath?: string | null;
   workspaceDirectory?: string | null;
   title?: string | null;
+  metadata?: Record<string, unknown> | null;
+}
+
+function workspaceBotId(workspace: Pick<BotWorkspaceCandidate, "metadata">): string | null {
+  const value = workspace.metadata?.[BOT_WORKSPACE_METADATA];
+  return typeof value === "string" && value ? value : null;
 }
 
 /**
  * Whether a Paseo workspace belongs exclusively to this bot:
  * - Managed-folder bot (no custom `cwd`): its workspace directory sits at `<projectRoot>/<bot.id>`
  *   (matches both background and visible workspaces, plus legacy `Bots`/`home` folders).
- * - Custom-folder bot (`bot.cwd` set): matches `bot.cwd`, the bot's title, and either a background
- *   workspace (owned by Bots) or a visible workspace when `chatWorkspace === "visible"`.
+ * - Custom-folder bot (`bot.cwd` set): matches `bot.cwd`, either a background workspace (owned by
+ *   Bots) or a visible workspace when `chatWorkspace === "visible"`, and either the bot's metadata
+ *   marker or (for workspaces created before the marker) the bot's title.
  */
 export function isBotWorkspace(workspace: BotWorkspaceCandidate, bot: BotWorkspaceIdentity): boolean {
   const dir = normalize(workspace.workspaceDirectory ?? workspace.projectRootPath);
   if (!dir) return false;
   if (bot.cwd) {
     const modeMatches = workspace.background === true || bot.chatWorkspace === "visible";
-    return modeMatches && dir === normalize(bot.cwd) && workspace.title === bot.name;
+    const owner = workspaceBotId(workspace);
+    return modeMatches && dir === normalize(bot.cwd) && (owner === bot.id || (owner === null && workspace.title === bot.name));
   }
+  const owner = workspaceBotId(workspace);
+  if (owner && owner !== bot.id) return false;
   const root = normalize(workspace.projectRootPath);
   if (root && root !== dir) {
     return dir === `${root}/${bot.id}` || dir === `${root}\\${bot.id}`;
@@ -88,6 +101,8 @@ interface ChatWorkspace {
   projectRootPath: string;
   workspaceDirectory?: string;
   title?: string | null;
+  metadata?: Record<string, unknown> | null;
+  archivingAt?: string | null;
 }
 
 type ChatMetadataValue = string | number | boolean | null | ChatMetadataValue[] | { [key: string]: ChatMetadataValue };
@@ -97,6 +112,7 @@ interface WorkspaceHandle {
   current(): ChatWorkspace | null;
   refresh(): Promise<ChatWorkspace | null>;
   setTitle(title: string): Promise<unknown>;
+  setMetadata?(patch: Record<string, string | null>): Promise<unknown>;
   archive(): Promise<unknown>;
   readonly agents: {
     create(options: {
@@ -145,40 +161,76 @@ async function botsProjectId(api: ChatApi, root: string): Promise<string> {
   return snapshot.projectId;
 }
 
+/** Marks a workspace as this bot's without touching a title the user may have chosen. */
+async function tagBotWorkspace(handle: WorkspaceHandle, botId: string): Promise<void> {
+  if (typeof handle.setMetadata !== "function") return;
+  try {
+    await handle.setMetadata({ [BOT_WORKSPACE_METADATA]: botId });
+  } catch {
+    // Older hosts lack workspace metadata; the directory/title fallback still finds the workspace.
+  }
+}
+
+async function workspaceById(api: ChatApi, workspaceId: string): Promise<WorkspaceHandle | null> {
+  try {
+    const handle = api.workspaces.ref(workspaceId);
+    const snapshot = handle.current() ?? (await handle.refresh());
+    if (!snapshot || snapshot.archivingAt) return null;
+    return handle;
+  } catch {
+    return null;
+  }
+}
+
 /**
- * Finds the bot's workspace (by its folder) or creates it, and keeps its title in step with the
- * bot's name. A bot keeps one background workspace (only Bots lists it) and, when its chats are
- * set to be visible, one normal workspace that Paseo's sidebar and other dashboards list too.
+ * Finds the bot's workspace (by its folder) or creates it. A bot keeps one background workspace
+ * (only Bots lists it) and, when its chats are set to be visible, one normal workspace that
+ * Paseo's sidebar and other dashboards list too. Existing workspaces keep any title the user gave
+ * them; the bot id lives in workspace metadata so a rename never makes Bots create a new workspace.
  */
 async function ensureBotWorkspace(api: ChatApi, bot: Bot, placement: BotPlacement) {
   const background = bot.chatWorkspace !== "visible";
   const { entries } = await api.workspaces.list({ filter: { includeBackground: true } });
-  const mine = entries.find(
+  const candidates = entries.filter(
     (workspace) =>
       (workspace.background === true) === background &&
-      normalize(workspace.workspaceDirectory ?? workspace.projectRootPath) === normalize(placement.path) &&
-      // A custom folder can have other workspaces; only the one named after the bot is the bot's.
-      (placement.projectRoot !== null || workspace.title === bot.name),
+      normalize(workspace.workspaceDirectory ?? workspace.projectRootPath) === normalize(placement.path),
   );
+  const tagged = candidates.find((workspace) => workspaceBotId(workspace) === bot.id);
+  const untagged = candidates.filter((workspace) => workspaceBotId(workspace) === null);
+  const mine = placement.projectRoot !== null
+    ? tagged ?? untagged[0]
+    // A custom folder can hold other workspaces. Prefer our marker, then a legacy title match,
+    // then a single unclaimed workspace at this folder (the renamed legacy case).
+    : tagged ?? untagged.find((workspace) => workspace.title === bot.name) ?? (untagged.length === 1 ? untagged[0] : undefined);
   if (mine) {
     const handle = api.workspaces.ref(mine);
-    if (mine.title !== bot.name) await handle.setTitle(bot.name);
+    if (workspaceBotId(mine) !== bot.id) await tagBotWorkspace(handle, bot.id);
     return handle;
   }
   const projectId = placement.projectRoot ? await botsProjectId(api, placement.projectRoot) : undefined;
-  return api.workspaces.create({
+  const created = await api.workspaces.create({
     title: bot.name,
     background,
     source: { kind: "directory", path: placement.path, ...(projectId ? { projectId } : {}) },
   });
+  await tagBotWorkspace(created, bot.id);
+  return created;
 }
 
-/** Renames the bot's workspace after the bot is renamed; does nothing if it doesn't exist yet. */
-export async function syncBotWorkspaceTitle(api: ChatApi, bot: Bot, placement: BotPlacement): Promise<void> {
+/**
+ * Renames the bot's workspace after the bot itself is renamed. Only workspaces still carrying the
+ * previous bot name move; a workspace the user renamed keeps its own title.
+ */
+export async function syncBotWorkspaceTitle(api: ChatApi, bot: Bot, placement: BotPlacement, previousName?: string): Promise<void> {
   if (placement.projectRoot === null) return;
   const { entries } = await api.workspaces.list({ filter: { includeBackground: true } });
   // Both of the bot's workspaces (background and visible) carry its name.
-  const mine = entries.filter((workspace) => normalize(workspace.workspaceDirectory ?? workspace.projectRootPath) === normalize(placement.path));
+  const mine = entries.filter(
+    (workspace) =>
+      normalize(workspace.workspaceDirectory ?? workspace.projectRootPath) === normalize(placement.path) &&
+      (previousName === undefined || workspace.title === previousName),
+  );
   for (const workspace of mine) if (workspace.title !== bot.name) await api.workspaces.ref(workspace).setTitle(bot.name);
 }
 
@@ -191,6 +243,8 @@ export interface StartChatInput {
   /** The plugin's servers for this chat (tools, connected apps), from the relay on the bot's host. */
   plugin?: PluginServers;
   placement: BotPlacement;
+  /** Keep the chat in this existing workspace (for /clear), falling back to the bot workspace if it is gone. */
+  workspaceId?: string;
   /** Omit to create an idle chat without starting a turn. */
   prompt?: string;
   systemPrompt: string;
@@ -249,7 +303,9 @@ export function chatSettingsDrift(
 export async function startBotChat(api: ChatApi, input: StartChatInput): Promise<string> {
   const { bot } = input;
   const model = bot.model ?? (await resolveDefaultModel(api, bot.provider));
-  const workspace = await ensureBotWorkspace(api, bot, input.placement);
+  const pinned = input.workspaceId ? await workspaceById(api, input.workspaceId) : null;
+  const workspace = pinned ?? (await ensureBotWorkspace(api, bot, input.placement));
+  if (pinned) await tagBotWorkspace(pinned, bot.id);
   const agent = await workspace.agents.create({
     ...(input.agentId ? { agentId: input.agentId } : {}),
     config: buildAgentConfig(bot, input.library, model, input.systemPrompt, input.plugin, input.options),
