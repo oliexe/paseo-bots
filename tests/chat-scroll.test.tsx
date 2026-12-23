@@ -55,7 +55,7 @@ vi.mock("../client/web", () => ({
 (globalThis as typeof globalThis & { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
 let root: ReactTestRenderer | undefined;
 beforeEach(() => { vi.clearAllMocks(); mocked.resize = null; mocked.deferSettle = false; mocked.pendingSettle = null; mocked.settleCalls = 0; });
-afterEach(async () => { if (root) await act(async () => root!.unmount()); root = undefined; });
+afterEach(async () => { if (root) await act(async () => root!.unmount()); root = undefined; vi.useRealTimers(); });
 
 const entries = [
   { seqStart: 1, seqEnd: 1, timestamp: new Date(0).toISOString(), provider: "claude", item: { type: "user_message", text: "old prompt" } },
@@ -269,7 +269,7 @@ describe("opening chat scroll position", () => {
     expect(mocked.settleCalls).toBe(0);
   });
 
-  it("leaves empty web chats and native inverted lists visible without waiting to settle", async () => {
+  it("keeps empty chats visible everywhere and holds a populated native list until its opening pin settles", async () => {
     mocked.deferSettle = true;
     const emptyChat = { entries: [], agent: null, loading: false, error: null, hasOlder: false, loadingOlder: false, retrying: false, loadOlder: vi.fn(), retry: vi.fn() };
     const emptyWeb = await mount({ chat: emptyChat });
@@ -278,8 +278,97 @@ describe("opening chat scroll position", () => {
     await act(async () => { root!.unmount(); });
     root = undefined;
 
-    const nativeView = await mount({ platform: "ios" });
-    expect(nativeView.list().style.opacity).toBe(1);
+    const emptyNative = await mount({ platform: "ios", chat: emptyChat });
+    expect(emptyNative.list().style.opacity).toBe(1);
     expect(mocked.settleCalls).toBe(0);
+    await act(async () => { root!.unmount(); });
+    root = undefined;
+
+    const nativeView = await mount({ platform: "ios" });
+    expect(nativeView.list().style.opacity).toBe(0);
+    expect(nativeView.list().maintainVisibleContentPosition).toBeUndefined();
+    expect(mocked.settleCalls).toBe(0);
+  });
+
+  it("pins an opening iOS chat to the bottom through layout changes and releases it on a reader drag", async () => {
+    vi.useFakeTimers();
+    const view = await mount({ platform: "ios" });
+    expect(view.list().inverted).toBe(true);
+    expect(view.list().style.opacity).toBe(0);
+    expect(view.list().maintainVisibleContentPosition).toBeUndefined();
+
+    // Initial layout and native content-position keeping can land away from 0.
+    await act(async () => {
+      view.list().onLayout({ nativeEvent: { layout: { height: 600 } } });
+      view.list().onContentSizeChange(800, 2400);
+      view.list().onScroll(scrolled(900, 2400, 600));
+    });
+    expect(mocked.list.scrollToOffset).toHaveBeenLastCalledWith({ offset: 0, animated: false });
+    expect(view.list().style.opacity).toBe(0);
+
+    await act(async () => { vi.advanceTimersByTime(200); });
+    expect(view.list().style.opacity).toBe(1);
+    expect(view.list().maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+    expect(root!.root.findAllByProps({ accessibilityLabel: "Scroll to bottom" })).toHaveLength(0);
+
+    mocked.list.scrollToOffset.mockClear();
+    await act(async () => { view.list().onContentSizeChange(800, 2800); });
+    expect(mocked.list.scrollToOffset).toHaveBeenCalledWith({ offset: 0, animated: false });
+
+    // The reader drags into history: following stops and later content growth leaves the view alone.
+    mocked.list.scrollToOffset.mockClear();
+    await act(async () => {
+      view.list().onScrollBeginDrag();
+      view.list().onScroll(scrolled(700, 2800, 600));
+      view.list().onContentSizeChange(800, 3000);
+    });
+    expect(mocked.list.scrollToOffset).not.toHaveBeenCalled();
+    expect(root!.root.findAllByProps({ accessibilityLabel: "Scroll to bottom" }).length).toBeGreaterThan(0);
+  });
+
+  it("pins an opening Android chat across virtualization batches and ignores estimated mid-list scroll reports", async () => {
+    vi.useFakeTimers();
+    const view = await mount({ platform: "android" });
+    expect(view.list().inverted).toBe(false);
+    expect(view.list().style.opacity).toBe(0);
+
+    await act(async () => {
+      view.list().onLayout({ nativeEvent: { layout: { height: 600 } } });
+      view.list().onContentSizeChange(800, 3000);
+    });
+    expect(mocked.list.scrollToEnd).toHaveBeenCalledWith({ animated: false });
+    expect(view.list().style.opacity).toBe(0);
+
+    mocked.list.scrollToEnd.mockClear();
+    await act(async () => {
+      vi.advanceTimersByTime(50);
+      view.list().onContentSizeChange(800, 4200);
+    });
+    expect(mocked.list.scrollToEnd).toHaveBeenCalledWith({ animated: false });
+    expect(view.list().style.opacity).toBe(0);
+
+    await act(async () => { vi.advanceTimersByTime(200); });
+    expect(view.list().style.opacity).toBe(1);
+
+    // The list reported an estimated offset while the batch was still being measured: stay attached.
+    mocked.list.scrollToEnd.mockClear();
+    await act(async () => {
+      view.list().onScroll(scrolled(1000, 4200, 600));
+      view.list().onContentSizeChange(800, 4600);
+    });
+    expect(mocked.list.scrollToEnd).toHaveBeenCalledWith({ animated: false });
+    expect(root!.root.findAllByProps({ accessibilityLabel: "Scroll to bottom" })).toHaveLength(0);
+
+    // Layout changes while attached keep the end pinned; after a drag they do not.
+    mocked.list.scrollToEnd.mockClear();
+    await act(async () => { view.list().onLayout({ nativeEvent: { layout: { height: 320 } } }); });
+    expect(mocked.list.scrollToEnd).toHaveBeenCalledWith({ animated: false });
+    mocked.list.scrollToEnd.mockClear();
+    await act(async () => {
+      view.list().onScrollBeginDrag();
+      view.list().onScroll(scrolled(500, 4600, 320));
+      view.list().onLayout({ nativeEvent: { layout: { height: 600 } } });
+    });
+    expect(mocked.list.scrollToEnd).not.toHaveBeenCalled();
   });
 });
