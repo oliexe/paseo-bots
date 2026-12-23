@@ -2,6 +2,26 @@
 
 Release Please writes this file from conventional commit messages (`feat:`, `fix:`, `perf:`, `docs:`).
 
+## [0.11.0](https://github.com/oliexe/paseo-bots/compare/v0.10.0...v0.11.0) (2026-12-23)
+
+
+### Features
+
+* add Up/Down prompt history recall to the composer ([#105](https://github.com/oliexe/paseo-bots/issues/105)) ([ebb5ab0](https://github.com/oliexe/paseo-bots/commit/ebb5ab0b8ec4f23a1fb960f56afc2bde6682228c))
+* save provider options like Fast mode on each bot ([0631de5](https://github.com/oliexe/paseo-bots/commit/0631de5d6d33c7e7ee42dc6f1221634135517c2b)), closes [#112](https://github.com/oliexe/paseo-bots/issues/112)
+
+
+### Bug fixes
+
+* **chat:** open file links outside the bot's workspace ([b45b79b](https://github.com/oliexe/paseo-bots/commit/b45b79bcdfe53abfb5da365529247159ef75a182)), closes [#111](https://github.com/oliexe/paseo-bots/issues/111)
+* **chat:** open long chats at their recent window after switching back ([9ffa53f](https://github.com/oliexe/paseo-bots/commit/9ffa53f2f5e7a388bcf3653fee9bf23d3fb1aed1)), closes [#110](https://github.com/oliexe/paseo-bots/issues/110)
+* expand compactProviderSnapshot payloads from Paseo 0.22+ ([#109](https://github.com/oliexe/paseo-bots/issues/109)) ([1c885e1](https://github.com/oliexe/paseo-bots/commit/1c885e1e3a849a518714898484db029db11b3cb6))
+
+
+### Performance
+
+* **chats:** parallelize workspace chat queries and scope unlabeled invalidation ([#108](https://github.com/oliexe/paseo-bots/issues/108)) ([96c6161](https://github.com/oliexe/paseo-bots/commit/96c616126880db6ce1748752e340bb464e5e4e78))
+
 ## [0.10.0](https://github.com/oliexe/paseo-bots/compare/v0.9.0...v0.10.0) (2026-12-21)
 
 
