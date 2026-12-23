@@ -26,6 +26,7 @@ const BotFields = BotSchema.pick({
   model: true,
   modeId: true,
   thinkingOptionId: true,
+  options: true,
   routines: true,
   playbooks: true,
 });
@@ -119,6 +120,7 @@ export async function exportBot({ bot, includeMemory }: { bot: Bot; includeMemor
       model: bot.model,
       modeId: bot.modeId,
       thinkingOptionId: bot.thinkingOptionId,
+      options: bot.options,
       // Routines arrive paused, as in OpenMausBot's team files.
       // Results chats only exist on this host.
       routines: bot.routines.map((routine) => ({ ...routine, enabled: false, resultsChatId: null, archiveRunChat: false })),

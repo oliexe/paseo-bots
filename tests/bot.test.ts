@@ -16,6 +16,7 @@ function bot(patch: Partial<Bot> = {}): Bot {
     model: null,
     modeId: null,
     thinkingOptionId: null,
+    options: {},
     soul: "Be brief.",
     memory: true,
     chatWorkspace: "background",

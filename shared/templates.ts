@@ -72,6 +72,7 @@ export function newBot(provider: string, template?: BotTemplate): Bot {
     model: null,
     modeId: null,
     thinkingOptionId: null,
+    options: {},
     soul: template?.soul ?? "",
     memory: true,
     mcpServerIds: [],

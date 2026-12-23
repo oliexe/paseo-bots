@@ -35,6 +35,7 @@ vi.mock("../client/data", () => ({
   useBotHost: () => host,
   useHostResolver: () => () => host,
   useProviders: () => ({}),
+  useProviderControls: () => ({}),
   useAgentProfiles: () => ({}),
   useChatSubagents: () => ({}),
   useChatInvalidation: vi.fn(),
