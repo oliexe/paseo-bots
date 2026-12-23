@@ -149,7 +149,7 @@ export async function fullTimeline(api: PaseoApi, agentId: string): Promise<Chat
 }
 
 /** What a chat showed when it was last open, so switching back paints at once. */
-interface CachedChat {
+export interface CachedChat {
   entries: ChatEntry[];
   agent: PaseoAgent | null;
   hasOlder: boolean;
@@ -179,6 +179,36 @@ export function cachedChat(api: PaseoApi, agentId: string): CachedChat | null {
   return chatCache.get(api)?.get(agentId) ?? null;
 }
 
+/**
+ * How much history a chat keeps once it's switched away from. Well under Stream's
+ * WEB_INITIAL_RENDER_CAP, so switching back renders every row at once and paints at
+ * the bottom instead of visibly scrolling there as later batches render (#110).
+ */
+export const CACHED_CHAT_WINDOW = TIMELINE_PAGE_SIZE * 2;
+
+/**
+ * Drops loaded history older than the recent window, starting at a prompt where one
+ * falls inside it (the tail sync restores whole turns). Older history still loads on demand.
+ */
+export function trimCachedChat(chat: CachedChat): CachedChat {
+  if (chat.entries.length <= CACHED_CHAT_WINDOW || !chat.startCursor) return chat;
+  const boundary = chat.entries.length - CACHED_CHAT_WINDOW;
+  const prompt = chat.entries.findIndex((entry, index) => index >= boundary && entry.item.type === "user_message");
+  const start = prompt >= 0 ? prompt : boundary;
+  const entries = chat.entries.slice(start);
+  return { ...chat, entries, hasOlder: true, startCursor: { ...chat.startCursor, seq: entries[0]!.seqStart } };
+}
+
+/** The cached chat as it should open when switching to it: trimmed to the recent window, in place. */
+function openCachedChat(api: PaseoApi, agentId: string): CachedChat | null {
+  const cache = chatCache.get(api);
+  const chat = cache?.get(agentId);
+  if (!cache || !chat) return null;
+  const trimmed = trimCachedChat(chat);
+  if (trimmed !== chat) cache.set(agentId, trimmed);
+  return trimmed;
+}
+
 const noop = () => {};
 const EMPTY: ChatState = { entries: [], agent: null, loading: false, error: null, hasOlder: false, loadingOlder: false, retrying: false, loadOlder: noop, retry: noop };
 
@@ -198,7 +228,7 @@ interface ScopedChatState {
 
 function initialChatState(api: PaseoApi | null, agentId: string | null): ChatState {
   if (!api || !agentId) return EMPTY;
-  const cached = cachedChat(api, agentId);
+  const cached = openCachedChat(api, agentId);
   return cached ? { ...EMPTY, entries: cached.entries, agent: cached.agent, hasOlder: cached.hasOlder } : { ...EMPTY, loading: true };
 }
 
@@ -263,8 +293,9 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
       actions.current = { api, agentId, loadOlder: noop, retry: noop, syncNow: noop };
       return;
     }
-    // A chat seen before shows what it showed then while the tail sync refreshes it.
-    const cached = cachedChat(api, agentId);
+    // A chat seen before shows its recent window while the tail sync refreshes it. The
+    // same chat coming back to the foreground keeps everything it had loaded.
+    const cached = sameScope ? cachedChat(api, agentId) : openCachedChat(api, agentId);
     if (!sameScope) setScoped({ api, agentId, state: initialChatState(api, agentId) });
     const handle = api.agents.ref(agentId);
     let disposed = false;
