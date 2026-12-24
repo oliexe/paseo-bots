@@ -155,6 +155,8 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   const initialSelection = (): Selection | null => params.botId ? { botId: params.botId, chatId: params.chatId || startedChat(host.id, params.draftId), forkId: params.forkId, ...(params.prompt ? { prompt: params.prompt, title: params.chatTitle } : {}) } : null;
   const initialPanel = () => ({ open: screen === "bot-settings" || screen === "bot-section" || (!layout.compact && params.panel === "open"), section: botSectionTitle(params.section) ? params.section as SectionId : null });
   const [selection, setSelection] = useState<Selection | null>(initialSelection);
+  /** The workspace a /clear came from, kept for the draft that replaces the archived chat. */
+  const reusedWorkspace = useRef<{ botId: string; workspaceId: string } | null>(null);
   const selectionKey = chatSelectionKey(host.id, selection, selection?.forkId ?? params.draftId);
   const selectionRef = useRef(selectionKey);
   selectionRef.current = selectionKey;
@@ -447,6 +449,8 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   /** Opens a chat, showing its bot in the list: expanded, and its team's tab open. */
   const select = (next: Selection, nextPanel = panel) => {
     const bot = allBots.find((entry) => entry.id === next.botId);
+    const pinned = reusedWorkspace.current;
+    if (pinned && (next.botId !== pinned.botId || next.chatId !== null)) reusedWorkspace.current = null;
     showInList(next.botId);
     if (routed) {
       // Paseo may retain the previous screen in its back stack.
@@ -677,6 +681,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
     chatId: string,
     mode: ClientSlashCommandKind,
     originSelectionKey: string | null,
+    workspaceId?: string | null,
   ) => {
     if (!botHost.api) {
       if (originSelectionKey !== null) throw new Error(t("surface.offline", { host: botHost.label }));
@@ -718,6 +723,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       onTransition: () => {
         if (!shouldTransition) return;
         if (mode === "replace-agent-with-draft") {
+          reusedWorkspace.current = workspaceId ? { botId: bot.id, workspaceId } : null;
           const next: Selection = { botId: bot.id, chatId: null };
           setSelection(next);
           setTeamMap(false);
@@ -797,7 +803,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
         } : undefined,
         move: context.pinned || listUi.chatSort !== "manual" ? null : { up: move(-1), down: move(1) },
         onOpenInPaseo: openAgent && botHost.online ? () => openAgent({ agentId: chat.id, serverId: botHost.key }) : undefined,
-        onArchive: () => archiveChat(bot, botHost, chat.id, "replace-agent-with-draft", null),
+        onArchive: () => archiveChat(bot, botHost, chat.id, "replace-agent-with-draft", null, chat.workspaceId ?? null),
       }),
     });
   };
@@ -956,13 +962,14 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       onStarted={onStarted}
       openNativeChat={canEmbed ? openNativeChat : undefined}
       onExitTemporaryNative={useNative && !nativeChat ? () => { pendingNativeChat = null; setTemporaryNativeChat(null); } : undefined}
-      onArchiveChat={(botHost, chatId, kind) => archiveChat(selectedBot, botHost, chatId, kind, selectionKey)}
+      onArchiveChat={(botHost, chatId, kind, workspaceId) => archiveChat(selectedBot, botHost, chatId, kind, selectionKey, workspaceId)}
       onOpenChat={(chatId) => select({ botId: selectedBot.id, chatId })}
       onOpenBotChat={(botId, chatId) => select({ botId, chatId })}
       useNative={useNative}
       onNewChat={(forkId) => select({ botId: selectedBot.id, chatId: null, forkId })}
       openAgent={navigation?.openAgent}
       fileContextRef={activeChatFileRef}
+      reusedWorkspace={reusedWorkspace}
     />
   ) : null;
 
@@ -1312,7 +1319,7 @@ interface SelectedChatProps {
   onBotMenu(anchor: LayoutRectangle | null): void;
   onTogglePanel(): void;
   onStarted(chatId: string): void;
-  onArchiveChat(host: BotHost, chatId: string, kind: ClientSlashCommandKind): void;
+  onArchiveChat(host: BotHost, chatId: string, kind: ClientSlashCommandKind, workspaceId?: string | null): void;
   onOpenChat(chatId: string): void;
   onOpenBotChat?(botId: string, chatId: string): void;
   useNative: boolean;
@@ -1323,9 +1330,10 @@ interface SelectedChatProps {
   /** Paseo's navigation to an agent's own chat view; unset where the app can't navigate. */
   openAgent?: PluginHostNavigationActions["openAgent"];
   fileContextRef: MutableRefObject<ActiveChatFileContext | null>;
+  reusedWorkspace: MutableRefObject<{ botId: string; workspaceId: string } | null>;
 }
 
-function SelectedChat({ visible, active, streamMounted, colors, theme, bot, library, selection, selectionIdentity, host, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onArchiveChat, onOpenChat, onOpenBotChat, onNewChat, useNative, openNativeChat, onExitTemporaryNative, openAgent, fileContextRef }: SelectedChatProps) {
+function SelectedChat({ visible, active, streamMounted, colors, theme, bot, library, selection, selectionIdentity, host, panelOpen, hostHeader, layout, keyboardOpen, typeVersion, onBack, onBotMenu, onTogglePanel, onStarted, onArchiveChat, onOpenChat, onOpenBotChat, onNewChat, useNative, openNativeChat, onExitTemporaryNative, openAgent, fileContextRef, reusedWorkspace }: SelectedChatProps) {
   const chat = useChat(host.api, selection.chatId, host.isLocal, active);
   const chatId = selection.chatId;
   const openAgentInPaseo = useMemo(
@@ -1427,12 +1435,14 @@ function SelectedChat({ visible, active, streamMounted, colors, theme, bot, libr
     // The plugin's tools and connected apps go through this host's relay, so only bots here get them.
     const agentId = newUuid();
     const plugin = host.isLocal ? await mountServers({ botId: effectiveBot.id, agentId }) : {};
+    const pinnedWorkspaceId = reusedWorkspace.current?.botId === bot.id ? reusedWorkspace.current.workspaceId : undefined;
     const id = await startBotChat(host.api, {
       bot: effectiveBot,
       library,
       ...(host.isLocal ? { agentId } : {}),
       plugin,
       placement,
+      ...(pinnedWorkspaceId ? { workspaceId: pinnedWorkspaceId } : {}),
       title,
       systemPrompt,
       ...(draftOverride.options ? { options: draftOverride.options } : {}),
@@ -1443,6 +1453,7 @@ function SelectedChat({ visible, active, streamMounted, colors, theme, bot, libr
         clientMessageId: firstTurn.messageId,
       } : {}),
     });
+    if (pinnedWorkspaceId && reusedWorkspace.current?.workspaceId === pinnedWorkspaceId) reusedWorkspace.current = null;
     void queryClient.invalidateQueries({ queryKey: ["paseo-bots", "all-workspaces", host.key] });
     await queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", host.key, bot.id] });
     return id;
@@ -1469,13 +1480,16 @@ function SelectedChat({ visible, active, streamMounted, colors, theme, bot, libr
   };
   const attachNative = openNativeChat && (chatId === null ? startForAttach : () => openNativeChat(chatId));
 
-  // Keep the bot's workspace named after the bot.
+  // Keep the bot's workspace named after the bot when the bot itself is renamed, never a custom title.
+  const previousBotName = useRef(bot.name);
   useEffect(() => {
-    if (!host.api || bot.cwd || !bot.name.trim()) return;
+    const previous = previousBotName.current;
+    previousBotName.current = bot.name;
+    if (!host.api || bot.cwd || !bot.name.trim() || previous === bot.name) return;
     const api = host.api;
     const timer = setTimeout(() => {
       void ensureHome({ botId: bot.id })
-        .then((home) => syncBotWorkspaceTitle(api, bot, { path: home.path, projectRoot: home.root }))
+        .then((home) => syncBotWorkspaceTitle(api, bot, { path: home.path, projectRoot: home.root }, previous))
         .catch(() => {});
     }, 1000);
     return () => clearTimeout(timer);
@@ -1497,7 +1511,7 @@ function SelectedChat({ visible, active, streamMounted, colors, theme, bot, libr
   const runClientCommand = (kind: ClientSlashCommandKind) => {
     const id = selection.chatId;
     if (!id) return;
-    onArchiveChat(host, id, kind);
+    onArchiveChat(host, id, kind, agent?.workspaceId ?? chat.agent?.workspaceId ?? null);
   };
 
   const appliedConfigRef = useRef<{ chatId: string; selection: ChatControlOverride } | null>(null);
