@@ -72,5 +72,28 @@ export const navStrings = defineStrings({
         onlyBotChats: "/learn은 봇 채팅에서 사용할 수 있어요.",
       },
     },
+    es: {
+      bots: "Bots",
+      backToBots: "Volver a Bots",
+      routines: "Rutinas",
+      screens: {
+        chat: "Conversación",
+        botSettings: "Configuración del bot",
+        library: "Habilidades y herramientas",
+        teams: "Mapa del equipo",
+      },
+      commands: {
+        openBots: "Abrir Bots",
+        newBot: "Bot nuevo",
+        toggleModelPicker: "Mostrar u ocultar el selector de modelo",
+        cycleEffort: "Cambiar el nivel de pensamiento",
+        cycleMode: "Cambiar el modo de aprobación",
+      },
+      learn: {
+        description: "Guardar lo que el bot acaba de hacer como una habilidad",
+        argumentHint: "[en qué enfocarse]",
+        onlyBotChats: "/learn funciona en las conversaciones con bots.",
+      },
+    },
   },
 });
