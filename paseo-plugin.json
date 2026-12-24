@@ -31,6 +31,10 @@
         "assets/promo/zh-CN/03-team.png",
         "assets/promo/zh-CN/04-chats.png"
       ]
+    },
+    "es": {
+      "name": "Bots",
+      "description": "Bots personales con sus propias instrucciones, agente, memoria, rutinas, habilidades, herramientas y aplicaciones conectadas."
     }
   }
 }

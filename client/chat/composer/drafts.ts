@@ -5,7 +5,7 @@ import type { DeviceStore } from "../../device-store";
 import { ComposerDraftStore } from "./draft-store";
 import { mutateDraft } from "./draft-mutations";
 import { isDraftAttachmentPending, isDraftCreationPending, subscribeDraftCreation } from "./draft-creation";
-import { isQueuePaused, subscribeQueuePause } from "./queue-pause";
+import { isQueueFailedPaused, isQueuePaused, subscribeQueuePause } from "./queue-pause";
 
 // ---------------------------------------------------------------- drafts
 
@@ -89,4 +89,8 @@ export function useQueue(key: string): QueuedMessage[] {
 
 export function useQueuePaused(key: string): boolean {
   return useSyncExternalStore(subscribeQueuePause, () => isQueuePaused(key), () => isQueuePaused(key));
+}
+
+export function useQueueFailedPaused(key: string): boolean {
+  return useSyncExternalStore(subscribeQueuePause, () => isQueueFailedPaused(key), () => isQueueFailedPaused(key));
 }
