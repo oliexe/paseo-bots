@@ -308,7 +308,7 @@ describe("opening chat scroll position", () => {
 
     await act(async () => { vi.advanceTimersByTime(200); });
     expect(view.list().style.opacity).toBe(1);
-    expect(view.list().maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0 });
+    expect(view.list().maintainVisibleContentPosition).toEqual({ minIndexForVisible: 0, autoscrollToTopThreshold: 0 });
     expect(root!.root.findAllByProps({ accessibilityLabel: "Scroll to bottom" })).toHaveLength(0);
 
     mocked.list.scrollToOffset.mockClear();

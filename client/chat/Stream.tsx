@@ -628,7 +628,7 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
         scrollEventThrottle={16}
         onContentSizeChange={onContentSizeChange}
         onLayout={onLayout}
-        maintainVisibleContentPosition={platform === "ios" && revealed ? { minIndexForVisible: 0 } : undefined}
+        maintainVisibleContentPosition={platform === "ios" && revealed ? { minIndexForVisible: 0, autoscrollToTopThreshold: 0 } : undefined}
         initialNumToRender={inverted ? BASE_INITIAL_NUM_TO_RENDER : webInitialNumToRender(data.length)}
         maxToRenderPerBatch={inverted ? undefined : 30}
         windowSize={10}
