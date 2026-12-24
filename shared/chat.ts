@@ -171,11 +171,20 @@ async function tagBotWorkspace(handle: WorkspaceHandle, botId: string): Promise<
   }
 }
 
-async function workspaceById(api: ChatApi, workspaceId: string): Promise<WorkspaceHandle | null> {
+/**
+ * The workspace a /clear came from, if it still fits this bot: active, at the bot's current folder
+ * and visibility, and not claimed by another bot. Otherwise the caller falls back to the bot lookup,
+ * so a folder or visibility change made before /clear still takes effect.
+ */
+async function pinnedBotWorkspace(api: ChatApi, workspaceId: string, bot: Bot, placement: BotPlacement): Promise<WorkspaceHandle | null> {
   try {
     const handle = api.workspaces.ref(workspaceId);
     const snapshot = handle.current() ?? (await handle.refresh());
     if (!snapshot || snapshot.archivingAt) return null;
+    if ((snapshot.background === true) !== (bot.chatWorkspace !== "visible")) return null;
+    if (normalize(snapshot.workspaceDirectory ?? snapshot.projectRootPath) !== normalize(placement.path)) return null;
+    const owner = workspaceBotId(snapshot);
+    if (owner && owner !== bot.id) return null;
     return handle;
   } catch {
     return null;
@@ -200,9 +209,10 @@ async function ensureBotWorkspace(api: ChatApi, bot: Bot, placement: BotPlacemen
   const untagged = candidates.filter((workspace) => workspaceBotId(workspace) === null);
   const mine = placement.projectRoot !== null
     ? tagged ?? untagged[0]
-    // A custom folder can hold other workspaces. Prefer our marker, then a legacy title match,
-    // then a single unclaimed workspace at this folder (the renamed legacy case).
-    : tagged ?? untagged.find((workspace) => workspace.title === bot.name) ?? (untagged.length === 1 ? untagged[0] : undefined);
+    // A custom folder can hold other workspaces (the user's own, other bots' legacy ones), so an
+    // untagged workspace is only ours by the legacy title match. A workspace renamed before it was
+    // tagged is picked up again through /clear, which pins the chat's own workspace.
+    : tagged ?? untagged.find((workspace) => workspace.title === bot.name);
   if (mine) {
     const handle = api.workspaces.ref(mine);
     if (workspaceBotId(mine) !== bot.id) await tagBotWorkspace(handle, bot.id);
@@ -303,7 +313,7 @@ export function chatSettingsDrift(
 export async function startBotChat(api: ChatApi, input: StartChatInput): Promise<string> {
   const { bot } = input;
   const model = bot.model ?? (await resolveDefaultModel(api, bot.provider));
-  const pinned = input.workspaceId ? await workspaceById(api, input.workspaceId) : null;
+  const pinned = input.workspaceId ? await pinnedBotWorkspace(api, input.workspaceId, bot, input.placement) : null;
   const workspace = pinned ?? (await ensureBotWorkspace(api, bot, input.placement));
   if (pinned) await tagBotWorkspace(pinned, bot.id);
   const agent = await workspace.agents.create({

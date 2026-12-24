@@ -130,19 +130,53 @@ describe("renamed bot workspaces", () => {
     });
   }
 
-  it("reuses a custom-folder workspace after the user renames it and tags it without reverting the title", async () => {
-    const renamed = { id: "wks-chief", projectId: "project", projectRootPath: "/work", workspaceDirectory: "/work", title: "총괄", background: true, metadata: null };
-    const { api, handles } = customFolderFixture([renamed]);
+  it("tags a custom-folder workspace found by the legacy title, then keeps it after the user renames it", async () => {
+    const legacy = { id: "wks-chief", projectId: "project", projectRootPath: "/work", workspaceDirectory: "/work", title: "Chief", background: true, metadata: null as Record<string, unknown> | null };
+    const { api, handles } = customFolderFixture([legacy]);
     const handle = handles.get("wks-chief")!;
 
     expect(await customStart(api)).toBe("chat");
+    expect(handle.setMetadata).toHaveBeenCalledWith({ [BOT_WORKSPACE_METADATA]: "bot-chief" });
+    expect(legacy.metadata).toEqual({ [BOT_WORKSPACE_METADATA]: "bot-chief" });
 
-    expect(api.workspaces.ref).toHaveBeenCalledWith(renamed);
+    legacy.title = "총괄";
+    expect(await customStart(api)).toBe("chat");
+
+    expect(api.workspaces.ref).toHaveBeenLastCalledWith(legacy);
     expect(api.workspaces.create).not.toHaveBeenCalled();
     expect(handle.setTitle).not.toHaveBeenCalled();
-    expect(renamed.title).toBe("총괄");
-    expect(handle.setMetadata).toHaveBeenCalledWith({ [BOT_WORKSPACE_METADATA]: "bot-chief" });
-    expect(renamed.metadata).toEqual({ [BOT_WORKSPACE_METADATA]: "bot-chief" });
+    expect(legacy.title).toBe("총괄");
+  });
+
+  it("never claims an untagged workspace in a shared custom folder that isn't named after the bot", async () => {
+    // Another bot's legacy workspace, or the user's own workspace for the folder.
+    const someoneElse = { id: "wks-other", projectId: "project", projectRootPath: "/work", workspaceDirectory: "/work", title: "Other", background: true, metadata: null };
+    const { api, handles } = customFolderFixture([someoneElse]);
+    const created = { id: "wks-new", projectId: "project", projectRootPath: "/work", workspaceDirectory: "/work", title: "Chief", background: true, metadata: null };
+    const createdHandle = { current: () => created, refresh: async () => created, setTitle: vi.fn(async (_title: string) => {}), setMetadata: vi.fn(async (_patch: Record<string, unknown>) => {}), archive: vi.fn(async () => {}), agents: { create: vi.fn(async (_options: object) => ({ id: "chat" })) } };
+    api.workspaces.create.mockResolvedValue(createdHandle as never);
+
+    expect(await customStart(api)).toBe("chat");
+
+    expect(api.workspaces.ref).not.toHaveBeenCalledWith(someoneElse);
+    expect(handles.get("wks-other")!.setMetadata).not.toHaveBeenCalled();
+    expect(api.workspaces.create).toHaveBeenCalledOnce();
+    expect(createdHandle.setMetadata).toHaveBeenCalledWith({ [BOT_WORKSPACE_METADATA]: "bot-chief" });
+  });
+
+  it("ignores a /clear pin that no longer fits the bot's folder or belongs to another bot", async () => {
+    const elsewhere = { id: "wks-elsewhere", projectId: "project", projectRootPath: "/old", workspaceDirectory: "/old", title: "Chief", background: true, metadata: null };
+    const foreign = { id: "wks-foreign", projectId: "project", projectRootPath: "/work", workspaceDirectory: "/work", title: "Other", background: true, metadata: { [BOT_WORKSPACE_METADATA]: "bot-other" } };
+    const mine = { id: "wks-chief", projectId: "project", projectRootPath: "/work", workspaceDirectory: "/work", title: "Chief", background: true, metadata: { [BOT_WORKSPACE_METADATA]: "bot-chief" } };
+    const { api, handles } = customFolderFixture([elsewhere, foreign, mine]);
+
+    expect(await customStart(api, "wks-elsewhere")).toBe("chat");
+    expect(await customStart(api, "wks-foreign")).toBe("chat");
+
+    expect(handles.get("wks-elsewhere")!.agents.create).not.toHaveBeenCalled();
+    expect(handles.get("wks-foreign")!.agents.create).not.toHaveBeenCalled();
+    expect(handles.get("wks-foreign")!.setMetadata).not.toHaveBeenCalled();
+    expect(handles.get("wks-chief")!.agents.create).toHaveBeenCalledTimes(2);
   });
 
   it("prefers a workspace tagged for the bot over other workspaces in a shared custom folder", async () => {
@@ -189,7 +223,7 @@ describe("renamed bot workspaces", () => {
   });
 
   it("falls back to the bot workspace when the pinned workspace is gone", async () => {
-    const fallback = { id: "wks-new", projectId: "project", projectRootPath: "/work", workspaceDirectory: "/work", title: "총괄", background: true, metadata: null };
+    const fallback = { id: "wks-new", projectId: "project", projectRootPath: "/work", workspaceDirectory: "/work", title: "Chief", background: true, metadata: null };
     const missing = { current: () => null, refresh: async () => null, setTitle: vi.fn(async (_title: string) => {}), setMetadata: vi.fn(async (_patch: Record<string, unknown>) => {}), archive: vi.fn(async () => {}), agents: { create: vi.fn(async (_options: object) => ({ id: "chat" })) } };
     const fallbackHandle = { current: () => fallback, refresh: async () => fallback, setTitle: vi.fn(async (_title: string) => {}), setMetadata: vi.fn(async (_patch: Record<string, unknown>) => {}), archive: vi.fn(async () => {}), agents: { create: vi.fn(async (_options: object) => ({ id: "chat" })) } };
     const api = {
