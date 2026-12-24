@@ -574,6 +574,12 @@ export class RoutineScheduler {
         }
         const permission = snapshot?.agent.pendingPermissions?.[0];
         if (!permission) continue;
+        // In a shared chat the permission may belong to the user's own turn, with this run still
+        // queued behind it: only a permission asked by the run's own (latest) turn counts.
+        if (run.messageId) {
+          const mine = await this.messageTurn(run.agentId, run.messageId);
+          if (!mine?.turnId || mine.laterStarted) continue;
+        }
         const since = this.waitingSince.get(run.id) ?? now;
         this.waitingSince.set(run.id, since);
         waiting.add(run.id);

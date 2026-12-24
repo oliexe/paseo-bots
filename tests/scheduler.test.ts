@@ -277,6 +277,36 @@ describe("the routine scheduler", () => {
     } finally { await f.close(); }
   });
 
+  it("only fails a same-chat run for a permission its own turn asked for", async () => {
+    const f = await sameChatFixture("rt-same-wait");
+    try {
+      const first = (await f.scheduler.runNow("bot-r", "rt-same-wait")).run;
+      await f.scheduler.finished("rt-same-wait", first.agentId!, { kind: "completed" }, "First answer", "turn-1");
+      const chat = f.make(first.agentId!);
+      chat.agent.status = "running"; // the user's own turn
+      const second = (await f.scheduler.runNow("bot-r", "rt-same-wait")).run;
+      const path = join(home, "plugin-data", "paseo-bots", "routines.json");
+      const records = JSON.parse(await readFile(path, "utf8"));
+      records["rt-same-wait"].runs.find((entry: { id: string }) => entry.id === second.id).trigger = "schedule";
+      await writeFile(path, JSON.stringify(records));
+      const { PERMISSION_WAIT_MS } = await import("../server/scheduler");
+      const check = async (now: number) => f.scheduler.failUnattended((await f.host.values())!.bots, (await f.scheduler.status()).routines, now);
+      const status = async () => (await f.scheduler.status()).routines["rt-same-wait"]!.runs.find((entry) => entry.id === second.id)!.status;
+      // The user's turn asks for approval while the run is still queued behind it: not the run's to fail.
+      chat.agent.pendingPermissions = [{ id: "user-permission" }];
+      const start = Date.now();
+      await check(start);
+      await check(start + PERMISSION_WAIT_MS * 2);
+      expect(await status()).toBe("running");
+      // The run's own turn asks: that one counts.
+      chat.entries.find((entry) => entry.item.messageId === second.messageId)!.turnId = "turn-2";
+      chat.agent.pendingPermissions = [{ id: "run-permission" }];
+      await check(start + PERMISSION_WAIT_MS * 2);
+      await check(start + PERMISSION_WAIT_MS * 3);
+      expect(await status()).toBe("failed");
+    } finally { await f.close(); }
+  });
+
   it("cancelling a queued same-chat run withdraws only that run", async () => {
     const f = await sameChatFixture("rt-same-cancel");
     try {
