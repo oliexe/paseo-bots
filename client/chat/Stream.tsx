@@ -47,6 +47,10 @@ const HISTORY_START_THRESHOLD = 96;
 const EMPTY_ATTACHMENTS: ComposerAttachment[] = [];
 const EMPTY_PERMISSIONS: NonNullable<ChatState["agent"]>["pendingPermissions"] = [];
 const BASE_INITIAL_NUM_TO_RENDER = 12;
+/** Let native list measurements and virtualization batches settle before revealing an opening chat. */
+const NATIVE_INITIAL_SETTLE_STEP_MS = 50;
+const NATIVE_INITIAL_SETTLE_MAX_MS = 300;
+const NATIVE_INITIAL_SETTLE_PASSES = 2;
 /** Cap forward initial rendering so long paginated histories still virtualize. */
 export const WEB_INITIAL_RENDER_CAP = 200;
 
@@ -190,12 +194,13 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
 
   const [nearBottom, setNearBottom] = useState(true);
   const nearBottomRef = useRef(true);
-  // A forward FlatList first measures a partial render window. Its initial
-  // scrollToEnd can therefore emit a scroll away from the eventual bottom.
-  // Keep following those measurements until the reader deliberately scrolls.
-  const initialFollow = useRef(!inverted);
-  // Hide the initial jump from the first row to the latest message.
-  const [revealed, setRevealed] = useState(() => inverted || !!revealBookmark);
+  // Both native lists start at the bottom: Android's forward list first measures
+  // a partial render window, and iOS's inverted list can be moved by native
+  // content-position keeping during its first layout. Keep pinning to the end
+  // through those changes until the reader deliberately scrolls.
+  const initialFollow = useRef(true);
+  // Hide the opening position until the list has settled at the bottom.
+  const [revealed, setRevealed] = useState(() => !!revealBookmark);
   const hadLoadingSpinner = useRef(chat.loading);
   if (chat.loading) hadLoadingSpinner.current = true;
   const hasData = data.length > 0;
@@ -223,14 +228,21 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
     else if (platform === "android") list.current?.scrollToEnd({ animated });
   }, [platform]);
 
-  const scrollToBottom = useCallback(
+  const pinEnd = useCallback(
     (animated: boolean) => {
-      initialFollow.current = !inverted;
-      updateNearBottom(true);
       if (inverted) list.current?.scrollToOffset({ offset: 0, animated });
       else scrollForwardToEnd(animated);
     },
     [inverted, scrollForwardToEnd],
+  );
+
+  const scrollToBottom = useCallback(
+    (animated: boolean) => {
+      initialFollow.current = true;
+      updateNearBottom(true);
+      pinEnd(animated);
+    },
+    [pinEnd],
   );
 
   const maybeLoadOlder = () => {
@@ -257,7 +269,17 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
     metrics.current.content = height;
     // A short page that doesn't fill the viewport never scrolls, so check the history start here too.
     if (inverted || height <= metrics.current.viewport + HISTORY_START_THRESHOLD) maybeLoadOlder();
-    if (inverted) return;
+    if (inverted) {
+      // Pinning an inverted iOS list means returning to its zero offset.
+      if (initialFollow.current && height !== previous) pinEnd(false);
+      return;
+    }
+    if (initialFollow.current) {
+      // Opening measurements and later virtualization batches can each move
+      // the estimated end; keep chasing it until the reader drags.
+      if (height > 0 && height !== previous) pinEnd(false);
+      return;
+    }
     if (olderAnchor.current && !nearBottomRef.current) {
       // Older history (and its spinner) went in above: keep the reader where they were.
       const delta = height - previous;
@@ -268,11 +290,7 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
       }
       return;
     }
-    const opening = platform === "android" && !revealed && !chat.loading && hasData && height > 0;
-    if (nearBottomRef.current && !focusedInput.current && (opening || height !== previous)) {
-      scrollForwardToEnd(false);
-      if (opening) setRevealed(true);
-    }
+    if (nearBottomRef.current && !focusedInput.current && height !== previous) pinEnd(false);
   };
 
   // Only focus events from inside the list bubble here, never the composer.
@@ -303,7 +321,11 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
     metrics.current.viewport = height;
     if (focusedInput.current) {
       if (keyboardOpen && shrank) revealInput(focusedInput.current);
-    } else if (!inverted && nearBottomRef.current) scrollForwardToEnd(false);
+    } else if (initialFollow.current || nearBottomRef.current) {
+      // Composer, keyboard and header resizes while attached to the end must
+      // keep the latest message visible on both list orientations.
+      pinEnd(false);
+    }
   };
 
   useLayoutEffect(() => {
@@ -314,27 +336,57 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
   }, [platform, chat.loading]);
 
   useLayoutEffect(() => {
-    if (inverted || revealed || chat.loading) return;
+    if (revealed || chat.loading) return;
     const finish = () => setRevealed(true);
     if (!initialFollow.current || !hasData) {
       finish();
       return;
     }
-    if (platform === "android") {
-      // A retained list can already be measured and skip onContentSizeChange.
-      const timer = setTimeout(() => {
-        if (initialFollow.current) scrollForwardToEnd(false);
+    if (platform === "web") {
+      if (typeof settleWebListAtEnd !== "function") {
+        scrollWebListToEnd(list.current);
         finish();
-      }, 200);
-      return () => clearTimeout(timer);
+        return;
+      }
+      return settleWebListAtEnd(list.current, finish);
     }
-    if (typeof settleWebListAtEnd !== "function") {
-      scrollWebListToEnd(list.current);
-      finish();
-      return;
-    }
-    return settleWebListAtEnd(list.current, finish);
-  }, [platform, inverted, revealed, chat.loading, hasData, scrollForwardToEnd]);
+    // Native lists can report their content height in several batches (FlatList
+    // virtualization, markdown/images, native content-position keeping). Pin
+    // each pass and reveal only after the content height has held still, with a
+    // short ceiling so a streaming reply never keeps the chat hidden.
+    let disposed = false;
+    let settled = false;
+    let timer: ReturnType<typeof setTimeout> | null = null;
+    let lastHeight = -1;
+    let stablePasses = 0;
+    const startedAt = Date.now();
+    const settle = () => {
+      if (disposed || settled) return;
+      if (!initialFollow.current) {
+        settled = true;
+        finish();
+        return;
+      }
+      pinEnd(false);
+      const { content, viewport } = metrics.current;
+      if (content > 0 && viewport > 0 && content === lastHeight) stablePasses += 1;
+      else {
+        lastHeight = content;
+        stablePasses = 0;
+      }
+      if (stablePasses >= NATIVE_INITIAL_SETTLE_PASSES || Date.now() - startedAt >= NATIVE_INITIAL_SETTLE_MAX_MS) {
+        settled = true;
+        finish();
+        return;
+      }
+      timer = setTimeout(settle, NATIVE_INITIAL_SETTLE_STEP_MS);
+    };
+    settle();
+    return () => {
+      disposed = true;
+      if (timer) clearTimeout(timer);
+    };
+  }, [platform, revealed, chat.loading, hasData, pinEnd]);
 
   useEffect(() => {
     if (!chat.loadingOlder) {
@@ -572,11 +624,11 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
           justifyContent: platform === "android" ? "flex-end" : "flex-start",
         }}
         onScroll={onScroll}
-        onScrollBeginDrag={platform === "android" ? stopInitialFollow : undefined}
+        onScrollBeginDrag={platform === "web" ? undefined : stopInitialFollow}
         scrollEventThrottle={16}
         onContentSizeChange={onContentSizeChange}
         onLayout={onLayout}
-        maintainVisibleContentPosition={platform === "ios" ? { minIndexForVisible: 0, autoscrollToTopThreshold: 0 } : undefined}
+        maintainVisibleContentPosition={platform === "ios" && revealed ? { minIndexForVisible: 0, autoscrollToTopThreshold: 0 } : undefined}
         initialNumToRender={inverted ? BASE_INITIAL_NUM_TO_RENDER : webInitialNumToRender(data.length)}
         maxToRenderPerBatch={inverted ? undefined : 30}
         windowSize={10}
