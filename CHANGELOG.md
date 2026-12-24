@@ -2,6 +2,22 @@
 
 Release Please writes this file from conventional commit messages (`feat:`, `fix:`, `perf:`, `docs:`).
 
+## [0.12.0](https://github.com/oliexe/paseo-bots/compare/v0.11.0...v0.12.0) (2026-12-24)
+
+
+### Features
+
+* add Spanish (es) UI localization ([#121](https://github.com/oliexe/paseo-bots/issues/121)) ([4557030](https://github.com/oliexe/paseo-bots/commit/4557030c132c19c32ef79ef2487a16bfd061d0ee))
+* let a routine keep its runs in the same chat ([#122](https://github.com/oliexe/paseo-bots/issues/122)) ([8175ad2](https://github.com/oliexe/paseo-bots/commit/8175ad26802eb7f93a4ab4d0583bee545febeb8d))
+
+
+### Bug fixes
+
+* **chat:** keep a bot's workspace across /clear and renames ([#119](https://github.com/oliexe/paseo-bots/issues/119)) ([85fd48d](https://github.com/oliexe/paseo-bots/commit/85fd48d3749a7cd2cae7605992a93428507598d6))
+* **chat:** open mobile bot chats at the bottom ([#116](https://github.com/oliexe/paseo-bots/issues/116)) ([b23b581](https://github.com/oliexe/paseo-bots/commit/b23b581dc0870ff523c47889daa5f806f2558117))
+* **composer:** keep queue failure pause across remounts to prevent duplicate sends ([#117](https://github.com/oliexe/paseo-bots/issues/117)) ([1c827db](https://github.com/oliexe/paseo-bots/commit/1c827dbe749e11c01d626e423e6c23c39d328ac7))
+* fail a routine run that waits too long for an approval ([#118](https://github.com/oliexe/paseo-bots/issues/118)) ([2a0aae6](https://github.com/oliexe/paseo-bots/commit/2a0aae6fef8fd1338b711b05ef25d215f9f75cf4))
+
 ## [0.11.0](https://github.com/oliexe/paseo-bots/compare/v0.10.0...v0.11.0) (2026-12-23)
 
 
