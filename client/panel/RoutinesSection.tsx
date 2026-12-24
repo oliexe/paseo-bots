@@ -364,7 +364,7 @@ function RoutineForm({ colors, bot, host, hostTimeZone, routine, onCancel, onSub
       : hook ? { kind: "webhook" }
       : { kind: "cron", expression: trimmedCron, timeZone };
     // A webhook routine never shares a chat: it isn't offered there, and it isn't saved either.
-    onSubmit({ ...base, name: name.trim().slice(0, 80) || firstLine, prompt: prompt.trim(), schedule: savedSchedule, sameChat: sameChat && savedSchedule.kind !== "webhook", resultsChatId, archiveRunChat: !!resultsChatId && archiveRunChat });
+    onSubmit({ ...base, name: name.trim().slice(0, 80) || firstLine, prompt: prompt.trim(), schedule: savedSchedule, sameChat: sameChat && savedSchedule.kind !== "webhook", resultsChatId, archiveRunChat: !!resultsChatId && !(sameChat && savedSchedule.kind !== "webhook") && archiveRunChat });
   };
 
   return (
@@ -448,7 +448,7 @@ function RoutineForm({ colors, bot, host, hostTimeZone, routine, onCancel, onSub
         <SettingsSection title={t("routines.form.resultsTitle")} info={t("routines.form.resultsInfo")}>
           <SettingsCard>
             <SelectRow colors={colors} inModal label={t("routines.form.postTo")} value={resultsChatId ?? OWN_CHAT} options={resultOptions} onValueChange={(value) => setResultsChatId(value === OWN_CHAT ? null : value)} />
-            {resultsChatId ? (
+            {resultsChatId && !(sameChat && !hook) ? (
               <SettingsSwitch label={t("routines.form.archiveRun")} hint={t("routines.form.archiveHint")} value={archiveRunChat} onValueChange={setArchiveRunChat} />
             ) : null}
           </SettingsCard>

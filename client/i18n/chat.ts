@@ -1504,6 +1504,8 @@ export const chatStrings = defineStrings({
           dismissed: "Rutina descartada: {{name}}",
           eachRunBot: "Cada ejecución empieza una conversación nueva con {{bot}} y publica su resultado aquí.",
           eachRun: "Cada ejecución empieza una conversación nueva y publica su resultado aquí.",
+          sameBot: "Cada ejecución va a la misma conversación con {{bot}}, se pone en cola detrás de lo que esté haciendo y publica su resultado aquí.",
+          same: "Cada ejecución va a la misma conversación, se pone en cola detrás de lo que esté haciendo y publica su resultado aquí.",
           create: "Crear rutina",
         },
         changes: {
