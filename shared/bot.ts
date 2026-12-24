@@ -118,6 +118,8 @@ const RoutineSchema = z.object({
   schedule: RoutineScheduleSchema,
   /** A chat of the bot that gets a card for each run (OpenMausBot's results thread); runs themselves always get their own chat. */
   resultsChatId: z.string().nullable().default(null),
+  /** Runs share one ongoing chat instead of a new chat each run. Absent (older routines) means a new chat each run; webhook routines always get a new chat. */
+  sameChat: z.boolean().optional(),
   archiveRunChat: z.boolean().optional(),
   createdAt: z.string(),
 });

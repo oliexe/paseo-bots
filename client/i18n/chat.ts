@@ -250,6 +250,8 @@ export const chatStrings = defineStrings({
           dismissed: "Dismissed routine: {{name}}",
           eachRunBot: "Each run starts a new chat with {{bot}} and posts its result here.",
           eachRun: "Each run starts a new chat and posts its result here.",
+          sameBot: "Each run goes to the same chat with {{bot}}, queued behind whatever it is doing, and posts its result here.",
+          same: "Each run goes to the same chat, queued behind whatever it is doing, and posts its result here.",
           create: "Create routine",
         },
         changes: {
@@ -666,6 +668,8 @@ export const chatStrings = defineStrings({
           dismissed: "已忽略的例行任务：{{name}}",
           eachRunBot: "每次运行都会与 {{bot}} 开始一个新聊天，并在这里发布结果。",
           eachRun: "每次运行都会开始一个新聊天，并在这里发布结果。",
+          sameBot: "每次运行都会进入与 {{bot}} 的同一个聊天，排在它当前工作之后，并在这里发布结果。",
+          same: "每次运行都会进入同一个聊天，排在它当前工作之后，并在这里发布结果。",
           create: "创建例行任务",
         },
         changes: {
@@ -1082,6 +1086,8 @@ export const chatStrings = defineStrings({
           dismissed: "거절된 루틴: {{name}}",
           eachRunBot: "실행할 때마다 {{bot}} 봇과 새 채팅을 시작하고 결과를 여기에 올려요.",
           eachRun: "실행할 때마다 새 채팅을 시작하고 결과를 여기에 올려요.",
+          sameBot: "실행할 때마다 {{bot}} 봇과의 같은 채팅에 들어가, 하고 있는 일 뒤에 줄을 서고 결과를 여기에 올려요.",
+          same: "실행할 때마다 같은 채팅에 들어가, 하고 있는 일 뒤에 줄을 서고 결과를 여기에 올려요.",
           create: "루틴 만들기",
         },
         changes: {
@@ -1498,6 +1504,8 @@ export const chatStrings = defineStrings({
           dismissed: "Rutina descartada: {{name}}",
           eachRunBot: "Cada ejecución empieza una conversación nueva con {{bot}} y publica su resultado aquí.",
           eachRun: "Cada ejecución empieza una conversación nueva y publica su resultado aquí.",
+          sameBot: "Cada ejecución va a la misma conversación con {{bot}}, se pone en cola detrás de lo que esté haciendo y publica su resultado aquí.",
+          same: "Cada ejecución va a la misma conversación, se pone en cola detrás de lo que esté haciendo y publica su resultado aquí.",
           create: "Crear rutina",
         },
         changes: {

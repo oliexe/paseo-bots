@@ -156,6 +156,8 @@ export const RoutineRunSchema = z.object({
   endedAt: z.string().nullable(),
   status: z.enum(["running", "succeeded", "failed", "canceled", "skipped-busy", "skipped-missed"]),
   agentId: z.string().nullable(),
+  /** A same-chat run's stable message id in its chat, so only its own turn can finish it. Absent on runs recorded before same-chat runs existed. */
+  messageId: z.string().nullable().optional(),
   /** The start of the bot's reply once the run finished. */
   output: z.string().nullable(),
   error: z.string().nullable(),
@@ -172,6 +174,8 @@ export const RoutineRecordSchema = z.object({
   lastRunAt: z.string().nullable(),
   /** The latest runs, oldest first. */
   runs: z.array(RoutineRunSchema),
+  /** The routine's ongoing chat when its runs share one chat, and the bot it was opened for (a routine that changes bot starts a new one). */
+  ongoingChat: z.object({ botId: z.string(), chatId: z.string() }).nullable().optional(),
   /** Hashes of manual tool requests survive history trimming, so an old retry never reruns work. */
   manualRequests: z.record(z.string(), z.string()).optional(),
 });

@@ -49,6 +49,23 @@ describe("nextRun and describeSchedule", () => {
   });
 });
 
+describe("same-chat routines", () => {
+  it("loads routines and records saved before the option existed", async () => {
+    const { BotSchema } = await import("../shared/bot");
+    const { RoutineRecordSchema, RoutineRunSchema } = await import("../shared/rpc");
+    const saved = {
+      id: "b", name: "B", avatar: { seed: "s" }, provider: "claude", createdAt: "2026-09-01T00:00:00", updatedAt: "2026-09-01T00:00:00",
+      routines: [{ id: "rt", name: "r", prompt: "p", schedule: { kind: "interval", minutes: 60 }, createdAt: "2026-09-01T00:00:00" }],
+    };
+    const bot = BotSchema.parse(saved);
+    expect(bot.routines[0]).toMatchObject({ resultsChatId: null });
+    expect(bot.routines[0]!.sameChat).toBeUndefined();
+    expect(RoutineRecordSchema.parse({ lastRunAt: null, runs: [] }).ongoingChat).toBeUndefined();
+    const run = RoutineRunSchema.parse({ id: "run-1", trigger: "manual", scheduledFor: "2026-09-01T00:00:00", startedAt: "2026-09-01T00:00:00", endedAt: null, status: "running", agentId: "chat-1", output: null, error: null });
+    expect(run.messageId).toBeUndefined();
+  });
+});
+
 describe("migration, history and grants", () => {
   it("moves v1 fields into v2", () => {
     const migrated = migrateV1({ bots: [{ id: "b", name: "B", instructions: "be nice", avatarSeed: "s" }] }) as { bots: Record<string, unknown>[] };

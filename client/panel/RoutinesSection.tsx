@@ -322,6 +322,7 @@ function RoutineForm({ colors, bot, host, hostTimeZone, routine, onCancel, onSub
   const [prompt, setPrompt] = useState(routine?.prompt ?? "");
   const [schedule, setSchedule] = useState<RoutineSchedule>(original);
   const [archiveRunChat, setArchiveRunChat] = useState(routine?.archiveRunChat ?? false);
+  const [sameChat, setSameChat] = useState(routine?.sameChat ?? false);
   const [resultsChatId, setResultsChatId] = useState<string | null>(routine?.resultsChatId ?? null);
   const [timeZone, setTimeZone] = useState((original.kind === "daily" || original.kind === "cron" ? original.timeZone : undefined) ?? hostTimeZone);
   const [intervalText, setIntervalText] = useState(String(original.kind === "interval" ? original.minutes : 60));
@@ -362,7 +363,8 @@ function RoutineForm({ colors, bot, host, hostTimeZone, routine, onCancel, onSub
       : interval ? { kind: "interval", minutes }
       : hook ? { kind: "webhook" }
       : { kind: "cron", expression: trimmedCron, timeZone };
-    onSubmit({ ...base, name: name.trim().slice(0, 80) || firstLine, prompt: prompt.trim(), schedule: savedSchedule, resultsChatId, archiveRunChat: !!resultsChatId && archiveRunChat });
+    // A webhook routine never shares a chat: it isn't offered there, and it isn't saved either.
+    onSubmit({ ...base, name: name.trim().slice(0, 80) || firstLine, prompt: prompt.trim(), schedule: savedSchedule, sameChat: sameChat && savedSchedule.kind !== "webhook", resultsChatId, archiveRunChat: !!resultsChatId && !(sameChat && savedSchedule.kind !== "webhook") && archiveRunChat });
   };
 
   return (
@@ -438,10 +440,15 @@ function RoutineForm({ colors, bot, host, hostTimeZone, routine, onCancel, onSub
             )}
           </SettingsCard>
         </SettingsSection>
+        <SettingsSection title={t("routines.form.chatTitle")} info={t("routines.form.chatInfo")}>
+          <SettingsCard>
+            <SelectRow colors={colors} inModal label={t("routines.form.chatForEachRun")} value={sameChat && !hook ? "same" : "new"} options={hook ? [{ label: t("routines.form.newChat"), value: "new" }] : [{ label: t("routines.form.newChat"), value: "new" }, { label: t("routines.form.sameChat"), value: "same" }]} onValueChange={(value) => setSameChat(value === "same")} />
+          </SettingsCard>
+        </SettingsSection>
         <SettingsSection title={t("routines.form.resultsTitle")} info={t("routines.form.resultsInfo")}>
           <SettingsCard>
             <SelectRow colors={colors} inModal label={t("routines.form.postTo")} value={resultsChatId ?? OWN_CHAT} options={resultOptions} onValueChange={(value) => setResultsChatId(value === OWN_CHAT ? null : value)} />
-            {resultsChatId ? (
+            {resultsChatId && !(sameChat && !hook) ? (
               <SettingsSwitch label={t("routines.form.archiveRun")} hint={t("routines.form.archiveHint")} value={archiveRunChat} onValueChange={setArchiveRunChat} />
             ) : null}
           </SettingsCard>
