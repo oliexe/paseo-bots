@@ -30,8 +30,8 @@ describe("plugin strings without Paseo's runtime", () => {
     ["library", libraryStrings],
     ["chat", chatStrings],
     ["panel", panelStrings],
-  ] as const)("ships English, Simplified Chinese and Korean in %s", (_, messages) => {
+  ] as const)("ships English, Simplified Chinese, Korean and Spanish in %s", (_, messages) => {
     // defineTranslations validates translation keys and placeholders when each module loads.
-    expect(Object.keys(messages.resources)).toEqual(["en", "zh-CN", "ko"]);
+    expect(Object.keys(messages.resources)).toEqual(["en", "zh-CN", "ko", "es"]);
   });
 });

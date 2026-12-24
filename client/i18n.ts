@@ -16,7 +16,7 @@ type Messages = PluginTranslations<Resource>;
 type Translate = (key: string, options?: Record<string, unknown>) => string;
 
 /** Languages the plugin ships besides English; Paseo falls back to English for the rest. */
-export const PLUGIN_LOCALES = ["zh-CN", "ko"] as const;
+export const PLUGIN_LOCALES = ["zh-CN", "ko", "es"] as const;
 
 let runtime: PluginI18n | null = null;
 
