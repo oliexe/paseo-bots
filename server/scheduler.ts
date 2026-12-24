@@ -336,7 +336,8 @@ export class RoutineScheduler {
     try {
       const ref = this.paseo?.agents.ref(agentId);
       if (!ref?.timeline?.refetch) return null;
-      const page = await ref.timeline.refetch({ direction: "tail", projection: "projected", limit: 80 });
+      // wholeTurns: a long run (many tool calls) can push its own message out of an 80-entry tail.
+      const page = await ref.timeline.refetch({ direction: "tail", projection: "projected", limit: 80, wholeTurns: true });
       const entries = (page?.entries ?? []) as { turnId?: string | null; item: { type: string; messageId?: unknown; clientMessageId?: unknown } }[];
       const at = entries.findIndex((entry) => entry.item.type === "user_message" && (entry.item.messageId === messageId || entry.item.clientMessageId === messageId));
       if (at < 0) return { found: false, turnId: null, laterStarted: false };
