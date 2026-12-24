@@ -143,7 +143,7 @@ function skillView(proposal: Extract<Proposal, { kind: "skill" }>, bot: Bot | un
 }
 
 function routineView(proposal: Extract<Proposal, { kind: "routine" }>, bot: Bot | undefined): ProposalView {
-  const { name, prompt, schedule } = proposal.data;
+  const { name, prompt, schedule, sameChat } = proposal.data;
   const now = new Date();
   const next = upcomingRuns(schedule, now, now, 3);
   const timing =
@@ -160,7 +160,7 @@ function routineView(proposal: Extract<Proposal, { kind: "routine" }>, bot: Bot 
     description: describeSchedule(schedule),
     text: prompt,
     warnings: [],
-    notes: [timing, bot ? chatText("proposal.routine.eachRunBot", { bot: bot.name }) : chatText("proposal.routine.eachRun")],
+    notes: [timing, sameChat ? (bot ? chatText("proposal.routine.sameBot", { bot: bot.name }) : chatText("proposal.routine.same")) : bot ? chatText("proposal.routine.eachRunBot", { bot: bot.name }) : chatText("proposal.routine.eachRun")],
     action: chatText("proposal.routine.create"),
   };
 }

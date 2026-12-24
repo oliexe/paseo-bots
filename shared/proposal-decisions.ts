@@ -1,5 +1,6 @@
 import { EMPTY_LIBRARY, newRoutineId, type BotSettingsValues } from "./bot";
 import { applyChanges } from "./changes";
+import { checkSameChat } from "./routines";
 import { setBotUses, updateSkill, upsertSkills } from "./library";
 import type { Proposal, ProposalDecision, ProposalSkill } from "./proposals";
 
@@ -32,6 +33,7 @@ export function applyProposalDecision(current: BotSettingsValues, prepared: Prep
       const bot = current.bots.find((entry) => entry.id === proposal.botId);
       if (!bot) throw new Error("The bot that proposed this no longer exists.");
       if (proposal.kind === "routine") {
+        checkSameChat(proposal.data.schedule, proposal.data.sameChat);
         const routine = { id: newRoutineId(), ...proposal.data, enabled: true, createdAt: now };
         values = { ...current, bots: current.bots.map((entry) => entry.id === bot.id ? { ...entry, routines: [...entry.routines, routine] } : entry) };
       } else {

@@ -104,6 +104,14 @@ export function runPrompt(routine: Routine, event?: WebhookEvent): string {
   ].join("\n");
 }
 
+/** A same-chat run's stable message id in the routine's chat, derived from the run id so a restart finds the same message again. */
+export function routineMessageId(runId: string): string {
+  return `bots-routine-${runId}`;
+}
+
+/** Whether this routine's runs share its ongoing chat; webhook runs (outside text) always get a new chat. */
+const sharesChat = (routine: Routine): boolean => !!routine.sameChat && routine.schedule.kind !== "webhook";
+
 /**
  * Runs bot routines on this host: on their schedule, from Run now and from
  * their webhook. Every run is recorded, and finishes when its chat's turn ends.
@@ -219,6 +227,8 @@ export class RoutineScheduler {
     run = await read();
     if (run.status !== "running") return { run, sessionReopened: false };
     if (this.stopped) throw new Error("The routine scheduler has stopped.");
+    // A same-chat run shares its chat, so it gets its own stop path and never the reload below unless its own turn is the one running.
+    if (run.messageId) return this.stopSameRun(botId, routine, run);
     if (!run.agentId) throw new Error("The run has no chat to stop. Check its status and try again.");
     const agent = this.host.requirePaseo().agents.ref(run.agentId);
     const snapshot = await agent.refresh();
@@ -249,6 +259,59 @@ export class RoutineScheduler {
     return { run: latest, sessionReopened };
   }
 
+  /**
+   * Stop a same-chat run without touching anything else the chat is doing: a run
+   * still in line is withdrawn from the queue, a permission its own turn asked
+   * for is denied, and only its own running turn is interrupted by a reload.
+   */
+  private async stopSameRun(botId: string, routine: Routine, run: RoutineRun): Promise<{ run: RoutineRun; sessionReopened: boolean }> {
+    if (!run.messageId) throw new Error("The run has no chat to stop. Check its status and try again.");
+    if (!run.agentId) {
+      const latest = await this.update((records) => {
+        const found = records[routine.id]?.runs.find((entry) => entry.id === run.id);
+        if (!found) throw new Error("The run's saved history is missing.");
+        if (found.status === "running") Object.assign(found, { status: "failed", endedAt: new Date().toISOString(), error: "The run's chat was never recorded." });
+        return { ...found };
+      });
+      await this.postCard(routine, latest);
+      return { run: latest, sessionReopened: false };
+    }
+    const paseo = this.host.requirePaseo();
+    const agent = paseo.agents.ref(run.agentId);
+    const snapshot = await agent.refresh();
+    if (!snapshot || snapshot.agent.labels?.[BOT_LABEL] !== botId || snapshot.agent.labels?.[ROUTINE_LABEL] !== routine.id) throw new Error("This run's original chat is no longer available.");
+    if (snapshot.agent.archivedAt) throw new Error("This run's chat is archived. Restore it before changing its state.");
+    const cancel = async (): Promise<RoutineRun> => {
+      const latest = await this.update((records) => {
+        const found = records[routine.id]?.runs.find((entry) => entry.id === run.id);
+        if (!found) throw new Error("The run's saved history is missing.");
+        if (found.status === "running") Object.assign(found, { status: "canceled", endedAt: new Date().toISOString(), error: "Stopped at the user's request." });
+        return { ...found };
+      });
+      await this.postCard(routine, latest);
+      return latest;
+    };
+    const mine = await this.messageTurn(run.agentId, run.messageId);
+    // No turn of its own yet means it's still in line: take it out of the line without touching the chat.
+    if (!mine?.turnId) {
+      let taken: { withdrawn?: boolean } | null = null;
+      try {
+        taken = agent.queue?.withdraw ? await agent.queue.withdraw(run.messageId) : null;
+      } catch { taken = null; }
+      if (!taken?.withdrawn) throw new Error("This run is waiting in the routine's chat and couldn't be taken out of the line. Check the chat and try again.");
+      return { run: await cancel(), sessionReopened: false };
+    }
+    const permission = snapshot.agent.pendingPermissions?.[0];
+    if (permission && !mine.laterStarted) {
+      await agent.respondToPermission({ requestId: permission.id, response: { behavior: "deny", interrupt: true, message: "The user requested cancellation of this routine run." } });
+      return { run: await cancel(), sessionReopened: false };
+    }
+    const active = (snapshot.agent.status === "running" || snapshot.agent.status === "initializing") && !mine.laterStarted;
+    if (!active) throw new Error("This run's chat is no longer working. Refresh its run history before trying again.");
+    await agent.reload();
+    return { run: await cancel(), sessionReopened: true };
+  }
+
   /** The routine's webhook URL, making (or replacing) its secret. */
   async webhookUrl(routineId: string, rotate = false): Promise<{ url: string }> {
     if (this.stopped) throw new Error("The routine scheduler has stopped.");
@@ -268,13 +331,46 @@ export class RoutineScheduler {
     return { url: `http://127.0.0.1:${port}/hooks/${routineId}/${secret}` };
   }
 
+  /** Where a run's message sits in its chat: its turn once it starts, and whether a later turn has started after it. Null when the chat can't be read. */
+  private async messageTurn(agentId: string, messageId: string): Promise<{ found: boolean; turnId: string | null; laterStarted: boolean } | null> {
+    try {
+      const ref = this.paseo?.agents.ref(agentId);
+      if (!ref?.timeline?.refetch) return null;
+      const page = await ref.timeline.refetch({ direction: "tail", projection: "projected", limit: 80 });
+      const entries = (page?.entries ?? []) as { turnId?: string | null; item: { type: string; messageId?: unknown; clientMessageId?: unknown } }[];
+      const at = entries.findIndex((entry) => entry.item.type === "user_message" && (entry.item.messageId === messageId || entry.item.clientMessageId === messageId));
+      if (at < 0) return { found: false, turnId: null, laterStarted: false };
+      const turnId = entries[at]!.turnId ?? null;
+      const laterStarted = !!turnId && entries.slice(at + 1).some((entry) => entry.item.type === "user_message" && !!entry.turnId && entry.turnId !== turnId);
+      return { found: true, turnId, laterStarted };
+    } catch {
+      return null;
+    }
+  }
+
   /** A routine chat's turn ended: record how its run went and update the run's card. */
-  async finished(routineId: string, agentId: string, outcome: PluginTurnOutcome, reply: string): Promise<void> {
-    const waiting = (record: RoutineRecord | undefined) => [...(record?.runs ?? [])].reverse().find((entry) => entry.agentId === agentId && entry.status === "running");
+  async finished(routineId: string, agentId: string, outcome: PluginTurnOutcome, reply: string, turnId?: string | null): Promise<void> {
+    const waiting = (record: RoutineRecord | undefined) => (record?.runs ?? []).filter((entry) => entry.agentId === agentId && entry.status === "running");
+    const runs = waiting((await this.status()).routines[routineId]);
     // Later turns in a run's chat are just chatting; only the run's own turn counts.
-    if (!waiting((await this.status()).routines[routineId])) return;
+    if (!runs.length) return;
+    let target = [...runs].reverse().find((entry) => !entry.messageId);
+    if (runs.some((entry) => entry.messageId)) {
+      // A same-chat run is finished only by its own message's turn, never by an
+      // earlier turn (the user's, or a run still ahead of it in the queue).
+      target = undefined;
+      for (const entry of runs) {
+        if (!entry.messageId) continue;
+        const mine = await this.messageTurn(agentId, entry.messageId);
+        if (!mine?.found || !mine.turnId) continue;
+        if (turnId ? mine.turnId === turnId : !target) target = entry;
+        if (turnId && target) break;
+      }
+      if (!target) return;
+    }
+    const targetId = target!.id;
     const run = await this.update((records) => {
-      const found = waiting(records[routineId]);
+      const found = waiting(records[routineId]).find((entry) => entry.id === targetId);
       if (!found) return null;
       Object.assign(found, {
         endedAt: new Date().toISOString(),
@@ -287,9 +383,10 @@ export class RoutineScheduler {
     const routine = (await this.host.bots()).flatMap((bot) => bot.routines).find((entry) => entry.id === routineId);
     if (!run || !routine) return;
     // Only the turn that finalized the run can archive it. Launch and cancel
-    // can also project the same final card when they race completion.
+    // can also project the same final card when they race completion. A
+    // same-chat run's chat is the routine's ongoing chat: never archive it.
     const posted = await this.postCard(routine, run);
-    if (posted && routine.archiveRunChat && run.status === "succeeded" && agentId !== routine.resultsChatId) {
+    if (posted && !run.messageId && routine.archiveRunChat && run.status === "succeeded" && agentId !== routine.resultsChatId) {
       try {
         await this.paseo?.agents.ref(agentId).archive();
       } catch (error) {
@@ -317,8 +414,24 @@ export class RoutineScheduler {
     }
   }
 
-  private newChat(bot: Bot, routine: Routine, prompt: string, agentId: string): Promise<string> {
-    return startChat(this.host, this.relay, bot, { agentId, prompt, title: routine.name, labels: { [ROUTINE_LABEL]: routine.id } });
+  private newChat(bot: Bot, routine: Routine, prompt: string, agentId: string, clientMessageId?: string): Promise<string> {
+    return startChat(this.host, this.relay, bot, { agentId, prompt, title: routine.name, labels: { [ROUTINE_LABEL]: routine.id }, ...(clientMessageId ? { clientMessageId } : {}) });
+  }
+
+  /** Whether the routine's ongoing chat can still take runs: false when it was archived, deleted or is no longer this routine's chat. */
+  private async openSameChat(bot: Bot, routine: Routine, chatId: string): Promise<boolean> {
+    try {
+      const agent = (await this.paseo?.agents.ref(chatId).refresh())?.agent;
+      return !!agent && !agent.archivedAt && agent.labels?.[BOT_LABEL] === bot.id && agent.labels?.[ROUTINE_LABEL] === routine.id;
+    } catch {
+      return false;
+    }
+  }
+
+  /** Queue a run in the routine's ongoing chat, behind whatever it is doing; it never interrupts the chat. */
+  private async sendToSameChat(run: RoutineRun, prompt: string): Promise<string> {
+    await this.paseo!.agents.ref(run.agentId!).send(prompt, { messageId: run.messageId!, activeTurnBehavior: "queue" });
+    return run.agentId!;
   }
 
   /** Starts a run in a new chat, or records why it didn't; the results chat gets a card either way. */
@@ -333,6 +446,8 @@ export class RoutineScheduler {
   private async startRun(bot: Bot, routine: Routine, trigger: Trigger, due: Date, event?: WebhookEvent, receipt?: string): Promise<RoutineRun> {
     let launch = false;
     let reserved: string | null = null;
+    let reuseChatId: string | null = null;
+    const same = sharesChat(routine);
     const run = await this.update(async (records) => {
       if (this.stopped) throw new Error("The routine scheduler has stopped.");
       const record = records[routine.id] ?? { ...EMPTY_RECORD, runs: [] };
@@ -349,7 +464,13 @@ export class RoutineScheduler {
         return record.runs.at(-1)!;
       }
       const now = new Date().toISOString();
-      const run: RoutineRun = { id: `run-${randomBytes(12).toString("hex")}`, trigger, scheduledFor: due.toISOString(), startedAt: now, endedAt: null, status: "running", agentId: newUuid(), output: null, error: null };
+      const runId = `run-${randomBytes(12).toString("hex")}`;
+      // A routine that changed bot starts a new ongoing chat; the old bot's chat is left alone.
+      // An archived or deleted chat is replaced here, so the new chat's id is on disk before it starts.
+      const ongoing = same && record.ongoingChat?.botId === bot.id ? record.ongoingChat.chatId : null;
+      reuseChatId = ongoing && await this.openSameChat(bot, routine, ongoing) ? ongoing : null;
+      const run: RoutineRun = { id: runId, trigger, scheduledFor: due.toISOString(), startedAt: now, endedAt: null, status: "running", agentId: reuseChatId ?? newUuid(), messageId: same ? routineMessageId(runId) : null, output: null, error: null };
+      if (same && !reuseChatId) record.ongoingChat = { botId: bot.id, chatId: run.agentId! };
       if (receipt) (record.manualRequests ??= {})[receipt] = run.id;
       if (trigger === "schedule") record.lastRunAt = due.toISOString();
       try {
@@ -365,10 +486,10 @@ export class RoutineScheduler {
             Object.assign(entry, { status: "failed", endedAt: now, error: "Paseo stopped before this run reported its result." });
           }
         }
-        if (busy >= limit) Object.assign(run, { status: "skipped-busy", endedAt: now, agentId: null });
+        if (busy >= limit) Object.assign(run, { status: "skipped-busy", endedAt: now, agentId: null, messageId: null });
         else { this.launching.add(run.id); reserved = run.id; launch = true; }
       } catch (error) {
-        Object.assign(run, { status: "failed", endedAt: now, agentId: null, error: error instanceof Error ? error.message : String(error) });
+        Object.assign(run, { status: "failed", endedAt: now, agentId: null, messageId: null, error: error instanceof Error ? error.message : String(error) });
       }
       // Never discard an active run just because many newer triggers were skipped.
       record.runs = retainRuns([...record.runs, run]);
@@ -380,7 +501,10 @@ export class RoutineScheduler {
     if (!launch) { await this.postCard(routine, run); return run; }
     try {
       if (this.stopped) throw new Error("Paseo stopped before this run could start.");
-      const agentId = await this.newChat(bot, routine, runPrompt(routine, event), run.agentId!);
+      const prompt = runPrompt(routine, event);
+      const agentId = reuseChatId
+        ? await this.sendToSameChat(run, prompt)
+        : await this.newChat(bot, routine, prompt, run.agentId!, run.messageId ?? undefined);
       // Reserve the agent ID on disk before starting it: an immediate turn-ended
       // hook can now find this run, even before create() returns.
       return await this.update((records) => {

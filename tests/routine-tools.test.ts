@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from "vitest";
-import { cancelRoutineRun, listRoutines, runRoutine } from "../server/tools/routines";
+import { cancelRoutineRun, listRoutines, proposeRoutine, runRoutine } from "../server/tools/routines";
 import type { RoutineService } from "../server/routine-service";
 import type { Routine } from "../shared/bot";
 import { QUIET_TOOLS } from "../shared/bot-tools";
@@ -75,6 +75,12 @@ describe("routine tools", () => {
     expect(result.instruction).toContain("No new prompt was sent");
     f.detach();
     await expect(listRoutines.run({ history_limit: 1 }, f.caller)).rejects.toThrow("scheduler is not available");
+  });
+
+  it("offers same_chat and rejects it for webhook routines", async () => {
+    const f = fixture();
+    expect(proposeRoutine.input.parse({ name: "Briefing", instructions: "Brief the user.", schedule: { type: "daily", time: "09:00" }, same_chat: true })).toMatchObject({ same_chat: true });
+    await expect(proposeRoutine.run({ name: "Hook", instructions: "Handle it.", schedule: { type: "webhook" }, same_chat: true }, f.caller)).rejects.toThrow("webhook routine can't run in the same chat");
   });
 
   it("detaching an old scheduler does not remove its replacement", () => {

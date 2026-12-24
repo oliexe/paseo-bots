@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { proposalReply } from "../../shared/proposals";
-import { describeSchedule, nextRun, ScheduleInput, scheduleFrom, upcomingRuns } from "../../shared/routines";
+import { checkSameChat, describeSchedule, nextRun, ScheduleInput, scheduleFrom, upcomingRuns } from "../../shared/routines";
 import { createProposal } from "../proposals";
 import { defineTool, type ToolCaller } from "./mcp";
 
@@ -10,16 +10,18 @@ import { defineTool, type ToolCaller } from "./mcp";
 export const proposeRoutine = defineTool({
   name: "propose_routine",
   description:
-    "Propose a routine: instructions you'll carry out on a schedule (or when a webhook is called), each run in its own new chat. The user confirms it on a card in this chat, and each run's result is posted back here. Set schedule.timeZone for a specific IANA time zone; otherwise times use this computer's zone.",
+    "Propose a routine: instructions you'll carry out on a schedule (or when a webhook is called), in a new chat each run unless same_chat is set. The user confirms it on a card in this chat, and each run's result is posted back here. Set schedule.timeZone for a specific IANA time zone; otherwise times use this computer's zone.",
   input: z.object({
     name: z.string().min(1).max(80).describe('A short name, like "Morning inbox check".'),
     instructions: z.string().min(1).max(20_000).describe("What to do on each run, written so it works without this chat."),
     schedule: ScheduleInput,
+    same_chat: z.boolean().optional().describe("Use the same chat for every run when the run speaks to the user and may get an answer (a briefing, greeting, reminder or review); leave out for quiet upkeep, which gets a new chat each run."),
   }),
-  async run({ name, instructions, schedule }, { bot, agentId }) {
+  async run({ name, instructions, schedule, same_chat: sameChat }, { bot, agentId }) {
     const now = new Date();
     const parsed = scheduleFrom(schedule, now);
-    const proposal = await createProposal({ botId: bot.id, agentId, kind: "routine", data: { name: name.trim(), prompt: instructions.trim(), schedule: parsed, resultsChatId: agentId } });
+    checkSameChat(parsed, sameChat);
+    const proposal = await createProposal({ botId: bot.id, agentId, kind: "routine", data: { name: name.trim(), prompt: instructions.trim(), schedule: parsed, resultsChatId: agentId, ...(sameChat ? { sameChat: true } : {}) } });
     const next = upcomingRuns(parsed, now, now, 1)[0];
     const when = parsed.kind === "webhook" ? "It runs when its webhook is called; the URL is in the routine's settings." : `${describeSchedule(parsed)}${next ? `, first on ${next.toLocaleString()}` : ""}.`;
     return `${proposalReply(proposal.id, `the routine "${name.trim()}"`)} ${when}`;
@@ -64,7 +66,7 @@ export const listRoutines = defineTool({
           id: routine.id, name: routine.name, enabled: routine.enabled, schedule: routine.schedule,
           description: describeSchedule(routine.schedule), nextRunAt: next?.toISOString() ?? null,
           timeZone: (routine.schedule.kind === "cron" || routine.schedule.kind === "daily") ? routine.schedule.timeZone ?? state.timeZone : null,
-          resultsChatId: routine.resultsChatId, archiveRunChat: routine.archiveRunChat ?? false, runs: [...(record?.runs ?? [])].reverse().slice(0, history_limit),
+          resultsChatId: routine.resultsChatId, archiveRunChat: routine.archiveRunChat ?? false, sameChat: routine.sameChat ?? false, runs: [...(record?.runs ?? [])].reverse().slice(0, history_limit),
         };
       }),
     });
@@ -73,7 +75,7 @@ export const listRoutines = defineTool({
 
 export const runRoutine = defineTool({
   name: "run_routine",
-  description: "Start one of this bot's existing routines now, when the user asks. Runs the saved instructions in a new chat, including any configured external actions. This does not change the schedule or resume a paused routine. Supply a unique key for this user request and reuse that key if retrying a lost tool response. Never use a new key just to bypass a previous dispatch or busy result.",
+  description: "Start one of this bot's existing routines now, when the user asks. Runs the saved instructions where the routine is set to run (a new chat, or its ongoing chat when it is set to the same chat), including any configured external actions. This does not change the schedule or resume a paused routine. Supply a unique key for this user request and reuse that key if retrying a lost tool response. Never use a new key just to bypass a previous dispatch or busy result.",
   input: z.object({
     routine: RoutineReference,
     key: z.string().trim().min(1).max(100).describe("A stable unique key for this requested run. Reuse exactly on retry; choose a new key only for a new user request."),

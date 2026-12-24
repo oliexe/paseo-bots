@@ -139,6 +139,60 @@ describe("the routine scheduler", () => {
     return { host, scheduler, relay, launch, close: async () => { await scheduler.stop(); relay.stop(); } };
   }
 
+  async function sameChatFixture(id: string) {
+    const f = await fixture(id);
+    (await f.host.bot("bot-r"))!.routines[0]!.sameChat = true;
+    type Entry = { turnId: string | null; item: { type: string; messageId?: string } };
+    type State = { agent: { status: string; archivedAt: string | null; labels: Record<string, string>; pendingPermissions: { id: string }[] }; entries: Entry[]; queue: { id: string }[] };
+    const agents = new Map<string, State>();
+    const sent: { agentId: string; text: string; options: { messageId: string; activeTurnBehavior: string } }[] = [];
+    const created: string[] = [];
+    const archived: string[] = [];
+    const withdrawn: string[] = [];
+    const reloaded: string[] = [];
+    const make = (agentId: string): State => {
+      if (!agents.has(agentId)) agents.set(agentId, { agent: { status: "idle", archivedAt: null, labels: { "paseo-bots.bot": "bot-r", "paseo-bots.routine": id }, pendingPermissions: [] }, entries: [], queue: [] });
+      return agents.get(agentId)!;
+    };
+    f.host.attach({
+      agents: {
+        ref: (agentId: string) => ({
+          refresh: async () => (agents.has(agentId) ? { agent: make(agentId).agent } : null),
+          send: async (text: string, options: { messageId: string; activeTurnBehavior: string }) => {
+            const state = make(agentId);
+            sent.push({ agentId, text, options });
+            state.entries.push({ turnId: null, item: { type: "user_message", messageId: options.messageId } });
+            state.queue.push({ id: options.messageId });
+          },
+          timeline: {
+            refetch: async () => ({ entries: agents.get(agentId)?.entries ?? [] }),
+            append: async () => {},
+          },
+          queue: {
+            list: async () => ({ items: agents.get(agentId)?.queue ?? [] }),
+            withdraw: async (messageId: string) => {
+              withdrawn.push(messageId);
+              const state = agents.get(agentId);
+              const at = state?.queue.findIndex((entry) => entry.id === messageId) ?? -1;
+              if (!state || at < 0) return { withdrawn: false };
+              state.queue.splice(at, 1);
+              return { withdrawn: true };
+            },
+          },
+          archive: async () => void archived.push(agentId),
+          reload: async () => void reloaded.push(agentId),
+          respondToPermission: async () => {},
+        }),
+      },
+    } as never);
+    f.launch.newChat = async (_bot, _routine, _prompt, agentId, ...rest) => {
+      created.push(agentId);
+      make(agentId).entries.push({ turnId: `turn-${created.length}`, item: { type: "user_message", messageId: (rest as unknown[])[0] as string } });
+      return agentId;
+    };
+    return { ...f, agents, make, sent, created, archived, withdrawn, reloaded };
+  }
+
   it("records a turn that finishes before agent creation returns", async () => {
     const f = await fixture("rt-fast");
     f.launch.newChat = async (_bot, _routine, _prompt, agentId) => {
@@ -148,6 +202,93 @@ describe("the routine scheduler", () => {
     try {
       expect((await f.scheduler.runNow("bot-r", "rt-fast")).run).toMatchObject({ status: "succeeded", output: "Already finished." });
       expect((await f.scheduler.status()).routines["rt-fast"]?.runs).toHaveLength(1);
+    } finally { await f.close(); }
+  });
+
+  it("opens one chat on the first same-chat run and queues later runs in it while it is busy", async () => {
+    const f = await sameChatFixture("rt-same");
+    try {
+      const first = (await f.scheduler.runNow("bot-r", "rt-same")).run;
+      expect(first).toMatchObject({ status: "running", messageId: `bots-routine-${first.id}` });
+      expect(f.created).toEqual([first.agentId]);
+      expect((await f.scheduler.status()).routines["rt-same"]?.ongoingChat).toEqual({ botId: "bot-r", chatId: first.agentId });
+
+      // While that run is unfinished the next one is skipped, as with any routine.
+      f.make(first.agentId!).agent.status = "running";
+      expect((await f.scheduler.runNow("bot-r", "rt-same")).run).toMatchObject({ status: "skipped-busy", agentId: null });
+      await f.scheduler.finished("rt-same", first.agentId!, { kind: "completed" }, "First answer", "turn-1");
+
+      // The chat is busy answering the user: the second run waits in line instead of being skipped or interrupting it.
+      const second = (await f.scheduler.runNow("bot-r", "rt-same")).run;
+      expect(second).toMatchObject({ status: "running", agentId: first.agentId });
+      expect(f.created).toHaveLength(1);
+      expect(f.sent).toEqual([{ agentId: first.agentId, text: "Check the inbox.", options: { messageId: second.messageId, activeTurnBehavior: "queue" } }]);
+
+      // The user's turn ending does not complete the queued run.
+      await f.scheduler.finished("rt-same", first.agentId!, { kind: "completed" }, "Someone else's answer", "turn-user");
+      expect((await f.scheduler.status()).routines["rt-same"]!.runs.map((run) => run.status)).toEqual(["succeeded", "skipped-busy", "running"]);
+
+      // Its own turn finishes it.
+      f.make(first.agentId!).entries.find((entry) => entry.item.messageId === second.messageId)!.turnId = "turn-2";
+      await f.scheduler.finished("rt-same", first.agentId!, { kind: "completed" }, "Second answer", "turn-2");
+      expect((await f.scheduler.status()).routines["rt-same"]!.runs.map((run) => [run.status, run.output])).toEqual([["succeeded", "First answer"], ["skipped-busy", null], ["succeeded", "Second answer"]]);
+    } finally { await f.close(); }
+  });
+
+  it("opens a new ongoing chat when the same chat was archived or deleted, and never archives the ongoing chat", async () => {
+    const f = await sameChatFixture("rt-same-gone");
+    const routine = (await f.host.bot("bot-r"))!.routines[0]!;
+    routine.resultsChatId = "results";
+    routine.archiveRunChat = true;
+    try {
+      const first = (await f.scheduler.runNow("bot-r", "rt-same-gone")).run;
+      await f.scheduler.finished("rt-same-gone", first.agentId!, { kind: "completed" }, "First answer", "turn-1");
+      // Auto-archiving must not archive the ongoing chat, even with a results chat set.
+      expect(f.archived).toEqual([]);
+
+      f.make(first.agentId!).agent.archivedAt = new Date().toISOString();
+      const second = (await f.scheduler.runNow("bot-r", "rt-same-gone")).run;
+      expect(second.agentId).not.toBe(first.agentId);
+      expect(f.created).toEqual([first.agentId, second.agentId]);
+      expect((await f.scheduler.status()).routines["rt-same-gone"]?.ongoingChat).toEqual({ botId: "bot-r", chatId: second.agentId });
+      await f.scheduler.finished("rt-same-gone", second.agentId!, { kind: "completed" }, "Second answer", "turn-2");
+
+      f.agents.delete(second.agentId!);
+      const third = (await f.scheduler.runNow("bot-r", "rt-same-gone")).run;
+      expect(third.agentId).not.toBe(second.agentId);
+      expect(f.created).toHaveLength(3);
+      expect((await f.scheduler.status()).routines["rt-same-gone"]?.ongoingChat).toEqual({ botId: "bot-r", chatId: third.agentId });
+    } finally { await f.close(); }
+  });
+
+  it("starts a new ongoing chat when the routine's bot changed", async () => {
+    const f = await sameChatFixture("rt-same-bot");
+    try {
+      const first = (await f.scheduler.runNow("bot-r", "rt-same-bot")).run;
+      await f.scheduler.finished("rt-same-bot", first.agentId!, { kind: "completed" }, "First answer", "turn-1");
+      // The same routine now belongs to another bot (its record still names the old one).
+      const values = (await f.host.values())!;
+      const moved = { ...values.bots[0]!.routines[0]! };
+      values.bots.push(makeBot({ id: "bot-other", routines: [moved] }));
+      values.bots[0]!.routines = [];
+      const second = (await f.scheduler.runNow("bot-other", "rt-same-bot")).run;
+      expect(second.agentId).not.toBe(first.agentId);
+      expect((await f.scheduler.status()).routines["rt-same-bot"]?.ongoingChat).toEqual({ botId: "bot-other", chatId: second.agentId });
+    } finally { await f.close(); }
+  });
+
+  it("cancelling a queued same-chat run withdraws only that run", async () => {
+    const f = await sameChatFixture("rt-same-cancel");
+    try {
+      const first = (await f.scheduler.runNow("bot-r", "rt-same-cancel")).run;
+      await f.scheduler.finished("rt-same-cancel", first.agentId!, { kind: "completed" }, "First answer", "turn-1");
+      f.make(first.agentId!).agent.status = "running"; // the user's own turn
+      const second = (await f.scheduler.runNow("bot-r", "rt-same-cancel")).run;
+      const result = await f.scheduler.cancelRun("bot-r", "rt-same-cancel", second.id);
+      expect(result.run.status).toBe("canceled");
+      expect(f.withdrawn).toEqual([second.messageId]);
+      expect(f.reloaded).toEqual([]);
+      expect((await f.scheduler.status()).routines["rt-same-cancel"]!.runs.map((run) => run.status)).toEqual(["succeeded", "canceled"]);
     } finally { await f.close(); }
   });
 

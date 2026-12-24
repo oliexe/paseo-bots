@@ -22,7 +22,7 @@ import {
 import { saveTeam, teamLogoOf, withoutBot } from "./groups";
 import { addMcpServers, forgetItem, mcpServerTested, setBotUses } from "./library";
 import { PALETTE_COUNT } from "./pixel";
-import { describeSchedule, ScheduleInput, scheduleFrom } from "./routines";
+import { checkSameChat, describeSchedule, ScheduleInput, scheduleFrom } from "./routines";
 import { BOT_TEMPLATES, newBot } from "./templates";
 
 // Changes a bot proposes to the setup (bots, teams, the library, defaults and
@@ -123,6 +123,7 @@ const AddRoutine = z.object({
   name: z.string().min(1).max(80),
   instructions: z.string().min(1).max(20_000).describe("What to do on each run, written so it works without this chat."),
   schedule: ScheduleInput,
+  same_chat: z.boolean().optional().describe("Use the same chat for every run when the run speaks to the user and may get an answer (a briefing, greeting, reminder or review); leave out for quiet upkeep, which gets a new chat each run."),
 });
 
 const UpdateRoutine = z.object({
@@ -132,6 +133,7 @@ const UpdateRoutine = z.object({
   name: z.string().min(1).max(80).optional(),
   instructions: z.string().min(1).max(20_000).optional(),
   schedule: ScheduleInput.optional(),
+  same_chat: z.boolean().optional().describe("Use the same chat for every run when the run speaks to the user and may get an answer (a briefing, greeting, reminder or review); leave out for quiet upkeep, which gets a new chat each run."),
   enabled: z.boolean().optional().describe("false pauses it."),
 });
 
@@ -508,17 +510,22 @@ function applyChange(values: BotSettingsValues, change: Change, context: ApplyCo
     }
     case "add_routine": {
       const bot = findBot(values, change.bot);
-      const routine = { id: newRoutineId(), name: change.name.trim(), prompt: change.instructions.trim(), enabled: true, schedule: scheduleFrom(change.schedule, new Date(context.now)), resultsChatId: null, createdAt: context.now };
+      const schedule = scheduleFrom(change.schedule, new Date(context.now));
+      checkSameChat(schedule, change.same_chat);
+      const routine = { id: newRoutineId(), name: change.name.trim(), prompt: change.instructions.trim(), enabled: true, schedule, ...(change.same_chat ? { sameChat: true } : {}), resultsChatId: null, createdAt: context.now };
       return withBot(values, { ...bot, routines: [...bot.routines, routine] }, context);
     }
     case "update_routine": {
       const bot = findBot(values, change.bot);
       const routine = byRef(bot.routines, change.routine, (entry) => entry.id, (entry) => entry.name, "routine");
+      const schedule = change.schedule ? scheduleFrom(change.schedule, new Date(context.now)) : routine.schedule;
+      checkSameChat(schedule, change.same_chat ?? routine.sameChat);
       const updated = {
         ...routine,
         name: change.name?.trim() ?? routine.name,
         prompt: change.instructions?.trim() ?? routine.prompt,
-        schedule: change.schedule ? scheduleFrom(change.schedule, new Date(context.now)) : routine.schedule,
+        schedule,
+        ...(change.same_chat === undefined ? {} : { sameChat: change.same_chat }),
         enabled: change.enabled ?? routine.enabled,
       };
       return withBot(values, { ...bot, routines: bot.routines.map((entry) => (entry.id === routine.id ? updated : entry)) }, context);
@@ -701,12 +708,13 @@ export function describeChange(change: Change): string {
     case "delete_bot":
       return `**Delete bot ${change.bot}**; its chats stay in Paseo's history`;
     case "add_routine":
-      return `**${change.bot}**: new routine "${change.name}", ${scheduleText(change.schedule)}`;
+      return `**${change.bot}**: new routine "${change.name}", ${scheduleText(change.schedule)}${change.same_chat ? ", in the same chat each run" : ""}`;
     case "update_routine": {
       const parts = [
         ...(change.name !== undefined ? [`renamed to "${change.name}"`] : []),
         ...(change.instructions !== undefined ? ["new instructions"] : []),
         ...(change.schedule ? [scheduleText(change.schedule)] : []),
+        ...(change.same_chat !== undefined ? [change.same_chat ? "in the same chat each run" : "a new chat each run"] : []),
         ...(change.enabled !== undefined ? [change.enabled ? "resumed" : "paused"] : []),
       ];
       return `**${change.bot}**: routine "${change.routine}" ${parts.join("; ") || "unchanged"}`;
@@ -836,7 +844,7 @@ export function botDetails(values: BotSettingsValues, ref: string): string {
     block("Blurb", bot.description),
     block("Instructions (Soul)", bot.soul),
     block("Playbooks", bot.playbooks.map((playbook) => `- ${playbook.name} (triggers: ${list(playbook.triggers)}):\n${playbook.instructions}`).join("\n\n")),
-    block("Routines", bot.routines.map((routine) => `- ${routine.name} (id ${routine.id}, ${routine.enabled ? describeSchedule(routine.schedule) : "paused"}):\n${routine.prompt}`).join("\n\n")),
+    block("Routines", bot.routines.map((routine) => `- ${routine.name} (id ${routine.id}, ${routine.enabled ? describeSchedule(routine.schedule) : "paused"}, ${routine.sameChat ? "in the same chat each run" : "in a new chat each run"}):\n${routine.prompt}`).join("\n\n")),
     block("MCP servers", bot.mcpServerIds.map((id) => library.mcpServers.find((server) => server.id === id)?.name ?? id).join(", ")),
     block("Tools allowed without asking", bot.alwaysAllow.join(", ")),
     block("Connected apps", bot.apps.map((slug) => {

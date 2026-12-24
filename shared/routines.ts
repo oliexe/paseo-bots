@@ -368,6 +368,11 @@ export const ScheduleInput = z.object({
   every_minutes: z.number().int().min(5).max(1440).optional().describe('For "interval": minutes between runs, 5 to 1440.'),
 });
 
+/** Webhook text comes from outside, so those runs always get a new chat; throws a message the bot can act on. */
+export function checkSameChat(schedule: RoutineSchedule, sameChat: boolean | undefined): void {
+  if (sameChat && schedule.kind === "webhook") throw new Error("A webhook routine can't run in the same chat each time: each run gets a new chat.");
+}
+
 /** The routine schedule a tool call describes; throws a message the bot can act on. */
 export function scheduleFrom(input: z.infer<typeof ScheduleInput>, now: Date): RoutineSchedule {
   if (input.timeZone && !validTimeZone(input.timeZone)) throw new Error("Use a valid IANA time zone, for example Europe/Prague.");

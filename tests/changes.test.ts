@@ -91,6 +91,16 @@ describe("setup changes", () => {
     expect(apply([{ type: "delete_team", team: "t1" }]).groups).toEqual([]);
   });
 
+  it("saves same-chat routines and rejects it for webhooks", () => {
+    const next = apply([{ type: "add_routine", bot: "Solo", name: "Briefing", instructions: "Brief the user.", schedule: { type: "daily", time: "09:00" }, same_chat: true }]);
+    expect(next.bots[2]!.routines[0]).toMatchObject({ name: "Briefing", sameChat: true });
+    expect(describeChange(ChangesSchema.parse([{ type: "add_routine", bot: "Solo", name: "Briefing", instructions: "Brief the user.", schedule: { type: "daily", time: "09:00" }, same_chat: true }])[0]!)).toContain("in the same chat each run");
+    const updated = apply([{ type: "update_routine", bot: "Solo", routine: "Briefing", same_chat: false }], next);
+    expect(updated.bots[2]!.routines[0]!.sameChat).toBe(false);
+    expect(() => apply([{ type: "add_routine", bot: "Solo", name: "Hook", instructions: "Handle it.", schedule: { type: "webhook" }, same_chat: true }])).toThrow("webhook routine can't run in the same chat");
+    expect(() => apply([{ type: "update_routine", bot: "Solo", routine: "Briefing", schedule: { type: "webhook" } }], next)).toThrow("webhook routine can't run in the same chat");
+  });
+
   it("deletes a bot and recreates it under the same name as plain JSON (#28)", () => {
     const next = apply([{ type: "delete_bot", bot: "Chief" }, { type: "create_bot", name: "Chief", instructions: "Fresh start." }]);
     expect(next.bots.map((bot) => bot.name)).toEqual(["Scout", "Solo", "Chief"]);

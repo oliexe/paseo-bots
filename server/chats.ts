@@ -15,7 +15,7 @@ export async function startChat(
   host: BotsHost,
   relay: Relay,
   bot: Bot,
-  input: { prompt: string; title: string; labels: Record<string, string>; metadata?: ChatMetadata; agentId?: string },
+  input: { prompt: string; title: string; labels: Record<string, string>; metadata?: ChatMetadata; agentId?: string; clientMessageId?: string },
 ): Promise<string> {
   const paseo = host.requirePaseo();
   if (bot.hostId) throw new Error(`${bot.name} runs on another host, so its chats can't be started from here.`);
@@ -34,5 +34,6 @@ export async function startChat(
     title: input.title,
     labels: input.labels,
     ...(input.metadata ? { metadata: input.metadata } : {}),
+    ...(input.clientMessageId ? { clientMessageId: input.clientMessageId } : {}),
   });
 }

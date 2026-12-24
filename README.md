@@ -95,6 +95,8 @@ Each bot keeps a `MEMORY.md` that it updates as it learns ("Remember that I pref
 
 Under **Routines** in a bot's settings, press **New routine** and give it a prompt and a schedule: a preset, a cron expression, an interval, once, or a webhook. Each run gets its own chat; **Post results to** collects them in one place. Enable **Archive successful runs** to move each successful run chat into history once its result posts. This is off by default. Failed or canceled runs and runs whose result could not be posted stay open. **Bot list options → Manage routines** shows every routine with run history, pause and stop.
 
+Set **Chat for each run** to **Same chat** when a routine should keep one conversation, such as a briefing or reminder the person may answer: the first run opens the routine's chat, and later runs queue in it behind whatever it is doing, so the chat keeps its context. If that chat is archived or gone, the next run opens a new one and uses it from then on. Webhook routines always get a new chat for each run.
+
 Routines run on the Paseo host while the daemon is up, and need the `paseo` CLI on its `PATH`. Webhooks accept `POST` from that computer only.
 
 ### Teams
