@@ -13,7 +13,7 @@ Personal bots for Paseo. Each bot has its own standing instructions, provider an
 - Avatars: new bots get a colourful blob; you can switch to the built-in Sprout, Gem, Jelly, Visor, Patch, Pixel, Modern or Orbital generator and customize its seed and palette, use an image URL, or upload a picture on web clients. No image service or API key is needed.
 - Chats: rename chats by hand or with Auto-rename (a short excerpt of the chat goes to the light model or local CLI you pick), pin them, and get a Paseo notification when a reply finishes in a chat you aren't reading (per bot: chats, chats and routines, or off). Chats live in a background workspace by default, or in a visible one Paseo lists too.
 - Generative UI: UI cards from the genui plugin render in bot chats.
-- Languages: the UI follows Paseo's app language, with Simplified Chinese and Korean included.
+- Languages: the UI follows Paseo's app language, with Simplified Chinese, Korean and Spanish included.
 - Navigation: a Bots entry in Paseo's sidebar, and a row with avatar and status for each bot you pin there, with search and pinned bots inside the Bots list. Bot list options include Manage routines. New bot holds defaults and presets, Team map imports and exports team files, and Skills & Tools holds the shared library and apps.
 
 ## Setup

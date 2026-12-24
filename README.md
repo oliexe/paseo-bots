@@ -24,7 +24,7 @@ Personal bots for [Paseo](https://paseo.sh). Give each bot instructions, a model
 | **Quick access** | A Bots entry in Paseo's sidebar, plus a row with avatar and status for each bot you pin there. Search bots and cached chat titles, drag bots to reorder them, and manage routines from Bot list options. |
 | **Notifications** | A Paseo notification when a reply finishes in a chat you aren't reading, per bot: for chats, for chats and routines, or off. Opening a chat clears its dot. |
 | **Generative UI** | ```` ```ui ```` cards from the [genui](https://github.com/anh-chu/paseo-plugin-genui) plugin render in bot chats, and their buttons reply to the bot. |
-| **Languages** | The UI follows Paseo's app language; Simplified Chinese and Korean are included. |
+| **Languages** | The UI follows Paseo's app language; Simplified Chinese, Korean and Spanish are included. |
 
 ## Screenshots
 
