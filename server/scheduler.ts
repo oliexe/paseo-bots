@@ -19,6 +19,8 @@ const TICK_MS = 30_000;
 const KEEP_RUNS = 30;
 /** A run the app never saw finish (Paseo restarted mid-run) stops counting as running after this. */
 const STALE_RUN_MS = 12 * 3_600_000;
+/** How long a scheduled or webhook run waits for someone to approve something before it fails. */
+export const PERMISSION_WAIT_MS = 30 * 60_000;
 const WEBHOOK_BODY_MAX = 256 * 1024;
 const WEBHOOK_TEXT_MAX = 48_000;
 /** OpenMausBot's webhook limits: 10 calls a minute, and at most 3 runs still working. */
@@ -124,6 +126,8 @@ export class RoutineScheduler {
   private readonly hookCalls = new Map<string, number[]>();
   private readonly cancellations = new Map<string, Promise<{ run: RoutineRun; sessionReopened: boolean }>>();
   private readonly projections = new Map<string, Promise<void>>();
+  /** When each run was first seen waiting on a permission, by run id. A restart starts the count again. */
+  private readonly waitingSince = new Map<string, number>();
 
   constructor(
     private readonly host: BotsHost,
@@ -425,6 +429,49 @@ export class RoutineScheduler {
     return posted;
   }
 
+  /**
+   * A run nobody is watching that waits on a permission stays open, and every later run of its
+   * routine is skipped as busy. After PERMISSION_WAIT_MS it fails, saying what it asked for.
+   * Manual runs are left alone: someone started them.
+   */
+  async failUnattended(bots: readonly Bot[], records: Records, now = Date.now()): Promise<void> {
+    if (!this.paseo) return;
+    const waiting = new Set<string>();
+    for (const routine of bots.flatMap((bot) => bot.routines)) {
+      for (const run of records[routine.id]?.runs ?? []) {
+        if (run.status !== "running" || run.trigger === "manual" || !run.agentId) continue;
+        const agent = this.paseo.agents.ref(run.agentId);
+        const snapshot = await agent.refresh().catch(() => undefined);
+        // A chat that can't be read hasn't been answered: keep its count.
+        if (snapshot === undefined) {
+          if (this.waitingSince.has(run.id)) waiting.add(run.id);
+          continue;
+        }
+        const permission = snapshot?.agent.pendingPermissions?.[0];
+        if (!permission) continue;
+        const since = this.waitingSince.get(run.id) ?? now;
+        this.waitingSince.set(run.id, since);
+        waiting.add(run.id);
+        if (now - since < PERMISSION_WAIT_MS) continue;
+        // Recorded before denying, so the interrupted turn can't close it as merely canceled.
+        const failed = await this.update((state) => {
+          const found = state[routine.id]?.runs.find((entry) => entry.id === run.id);
+          if (found?.status !== "running") return null;
+          const asked = foldText(permission.title ?? permission.name ?? "a permission", 200);
+          Object.assign(found, { status: "failed", endedAt: new Date(now).toISOString(), error: `Nobody approved this within ${PERMISSION_WAIT_MS / 60_000} minutes: ${asked}` });
+          return { ...found };
+        });
+        waiting.delete(run.id);
+        if (!failed) continue;
+        await agent
+          .respondToPermission({ requestId: permission.id, response: { behavior: "deny", interrupt: true, message: "Nobody was there to approve it, so this routine run was stopped." } })
+          .catch((error: unknown) => console.error("paseo-bots: couldn't stop a run that waited for approval", error));
+        await this.postCard(routine, failed);
+      }
+    }
+    for (const id of this.waitingSince.keys()) if (!waiting.has(id)) this.waitingSince.delete(id);
+  }
+
   private async tick(): Promise<void> {
     if (this.stopped || this.ticking || !this.paseo) return;
     this.ticking = true;
@@ -432,6 +479,7 @@ export class RoutineScheduler {
       const values = await this.host.values();
       if (!values) return;
       const { routines } = await this.status();
+      await this.failUnattended(values.bots, routines).catch((error: unknown) => console.error("paseo-bots: couldn't check runs waiting for approval", error));
       const now = new Date();
       for (const bot of values.bots) {
         if (bot.archived || bot.hostId) continue;
