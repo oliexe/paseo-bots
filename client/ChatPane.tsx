@@ -265,6 +265,7 @@ export function ChatPane({ colors, theme, playAudio, bot, host, chat, chatId, ac
         stepsLevel={stepsLevel}
         onStepsLevelChange={setStepsLevel}
         running={running}
+        active={active}
         layout={layout}
         keyboardOpen={keyboardOpen}
         onStart={onStart}

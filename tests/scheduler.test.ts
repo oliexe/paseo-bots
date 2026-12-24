@@ -320,6 +320,56 @@ describe("the routine scheduler", () => {
     } finally { await f.close(); }
   });
 
+  /** A run waiting for approval, as if the given trigger had started it. */
+  async function waitingRun(id: string, trigger: "manual" | "schedule") {
+    const f = await cancelFixture(id, true);
+    const { run } = await f.scheduler.runNow("bot-r", id);
+    const path = join(home, "plugin-data", "paseo-bots", "routines.json");
+    const records = JSON.parse(await readFile(path, "utf8"));
+    records[id].runs.find((entry: { id: string }) => entry.id === run.id).trigger = trigger;
+    await writeFile(path, JSON.stringify(records));
+    const { PERMISSION_WAIT_MS } = await import("../server/scheduler");
+    const check = async (now: number) => f.scheduler.failUnattended((await f.host.values())!.bots, (await f.scheduler.status()).routines, now);
+    const latest = async () => (await f.scheduler.status()).routines[id]!.runs.find((entry) => entry.id === run.id)!;
+    return { ...f, check, latest, wait: PERMISSION_WAIT_MS };
+  }
+
+  it("fails an unattended run that nobody approves in time, so the routine can run again", async () => {
+    const f = await waitingRun("rt-unattended", "schedule");
+    try {
+      const start = Date.now();
+      await f.check(start);
+      await f.check(start + f.wait - 1);
+      expect((await f.latest()).status).toBe("running");
+      expect(f.respondToPermission).not.toHaveBeenCalled();
+      await f.check(start + f.wait);
+      expect(await f.latest()).toMatchObject({ status: "failed", error: expect.stringContaining("Nobody approved this within 30 minutes") });
+      expect(f.respondToPermission).toHaveBeenCalledExactlyOnceWith({ requestId: "permission-1", response: expect.objectContaining({ behavior: "deny", interrupt: true }) });
+      expect((await f.scheduler.runNow("bot-r", "rt-unattended")).run.status).toBe("running");
+    } finally { await f.close(); }
+  });
+
+  it("starts the wait again once a permission is answered, and leaves manual runs waiting", async () => {
+    const answered = await waitingRun("rt-answered", "schedule");
+    try {
+      const start = Date.now();
+      await answered.check(start);
+      answered.agent.pendingPermissions = [];
+      await answered.check(start + 1);
+      answered.agent.pendingPermissions = [{ id: "permission-2" }];
+      await answered.check(start + answered.wait);
+      expect((await answered.latest()).status).toBe("running");
+    } finally { await answered.close(); }
+    const manual = await waitingRun("rt-manual", "manual");
+    try {
+      const start = Date.now();
+      await manual.check(start);
+      await manual.check(start + manual.wait * 2);
+      expect((await manual.latest()).status).toBe("running");
+      expect(manual.respondToPermission).not.toHaveBeenCalled();
+    } finally { await manual.close(); }
+  });
+
   it("serializes webhook secrets, rotates them and retains every routine's URL", async () => {
     const f = await fixture("rt-secrets");
     try {
