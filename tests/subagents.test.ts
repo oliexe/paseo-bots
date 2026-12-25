@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { listChatSubagents, sortSubagents } from "../client/chat-directory";
-import { canStopSubagent, subagentModelLabel, summarizeSubagents } from "../client/chat/subagents-logic";
+import { canStopSubagent, isDetachedSubagent, subagentModelLabel, summarizeSubagents } from "../client/chat/subagents-logic";
 import type { PaseoAgent } from "../client/paseo";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
@@ -27,9 +27,18 @@ function makeAgent(
   } as unknown as PaseoAgent;
 }
 
+/** Answers parent-label queries from `parent` and report-to-chat queries from `reports`, page by page. */
+type ListFn = (options: unknown) => Promise<unknown>;
+function routedList(parent: ListFn, reports?: ListFn) {
+  return vi.fn((options: { filter: { labels: Record<string, string> } }) =>
+    options.filter.labels["paseo-bots.report-to-chat"]
+      ? (reports?.(options) ?? Promise.resolve({ entries: [], pageInfo: { hasMore: false, nextCursor: null } }))
+      : parent(options));
+}
+
 describe("listChatSubagents", () => {
   it("queries with parent label + includeBackground and filters non-subagent records", async () => {
-    const list = vi
+    const parent = vi
       .fn()
       .mockResolvedValueOnce({
         entries: [
@@ -48,19 +57,20 @@ describe("listChatSubagents", () => {
         ],
         pageInfo: { hasMore: false, nextCursor: null },
       });
+    const list = routedList(parent);
 
     const result = await listChatSubagents({ agents: { list } } as never, "parent-1");
     expect(result.map((agent) => agent.id)).toEqual(["working", "waiting", "done-new"]);
-    expect(list.mock.calls[0]?.[0]).toMatchObject({
+    expect(parent.mock.calls[0]?.[0]).toMatchObject({
       filter: { labels: { "paseo.parent-agent-id": "parent-1" }, includeBackground: true },
     });
-    expect(list.mock.calls[1]?.[0]).toMatchObject({
+    expect(parent.mock.calls[1]?.[0]).toMatchObject({
       page: { cursor: "page-2" },
     });
   });
 
   it("excludes subagents archived on a later page", async () => {
-    const list = vi
+    const parent = vi
       .fn()
       .mockResolvedValueOnce({
         entries: [{ agent: makeAgent("late-archive", { updatedAt: "2026-12-16T01:00:00Z" }) }],
@@ -71,7 +81,28 @@ describe("listChatSubagents", () => {
         pageInfo: { hasMore: false, nextCursor: null },
       });
 
-    expect(await listChatSubagents({ agents: { list } } as never, "parent-1")).toEqual([]);
+    expect(await listChatSubagents({ agents: { list: routedList(parent) } } as never, "parent-1")).toEqual([]);
+  });
+
+  it("includes delegated project agents after they were detached (#126)", async () => {
+    const reportsLabel = (extra: Record<string, string> = {}) => ({ labels: { "paseo-bots.report-to-chat": "parent-1", ...extra } });
+    const parent = vi.fn().mockResolvedValue({
+      entries: [{ agent: makeAgent("attached", { ...reportsLabel({ "paseo.parent-agent-id": "parent-1" }), updatedAt: "2026-12-16T01:00:00Z" }) }],
+      pageInfo: { hasMore: false, nextCursor: null },
+    });
+    const reports = vi.fn().mockResolvedValue({
+      entries: [
+        { agent: makeAgent("attached", { ...reportsLabel({ "paseo.parent-agent-id": "parent-1" }), updatedAt: "2026-12-16T01:00:00Z" }) },
+        { agent: makeAgent("detached", { ...reportsLabel(), status: "running" }) },
+        { agent: makeAgent("bot-chat", reportsLabel({ "paseo-bots.bot": "other" })) },
+        { agent: makeAgent("gone", { ...reportsLabel(), archivedAt: "2026-12-16T02:00:00Z" }) },
+      ],
+      pageInfo: { hasMore: false, nextCursor: null },
+    });
+    const result = await listChatSubagents({ agents: { list: routedList(parent, reports) } } as never, "parent-1");
+    expect(result.map((agent) => agent.id)).toEqual(["detached", "attached"]);
+    expect(reports.mock.calls[0]?.[0]).toMatchObject({ filter: { labels: { "paseo-bots.report-to-chat": "parent-1" }, includeBackground: true } });
+    expect(result.map(isDetachedSubagent)).toEqual([true, false]);
   });
 
   it("sorts subagents by urgency rank and then latest updatedAt", () => {

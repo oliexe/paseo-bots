@@ -4,6 +4,7 @@ import { useQuery, useQueryClient, type QueryClient } from "@tanstack/react-quer
 import { useEffect, useMemo } from "react";
 import { BOT_LABEL } from "../shared/bot";
 import { HELPER_LABEL, isBotWorkspace, isNotBotChat, PARENT_AGENT_LABEL, type BotWorkspaceCandidate, type BotWorkspaceIdentity } from "../shared/chat";
+import { REPORT_TO_CHAT_LABEL } from "../shared/handoff";
 import { botWorkspaceIdentity, listAllWorkspaces } from "../shared/listing";
 import { paseoToolsState, type PaseoToolsConfig } from "../shared/paseo-tools";
 import { expandProviderSnapshotEntries } from "../shared/provider-snapshot";
@@ -369,8 +370,10 @@ function createInvalidator(paseo: PaseoApi, queryClient: QueryClient, remove: ()
     const activityAt = observeChatActivity(serverId, agent);
     const botId = agent.labels?.[BOT_LABEL];
     const parentId = agent.labels?.[PARENT_AGENT_LABEL];
+    const reportsTo = botId ? undefined : agent.labels?.[REPORT_TO_CHAT_LABEL];
     if (botId) patchBotChat(serverId, botId, agent, activityAt);
     if (parentId) patchSubagent(serverId, parentId, agent);
+    if (reportsTo && reportsTo !== parentId) patchSubagent(serverId, reportsTo, agent);
     if (!botId && !parentId && !agent.internal) routeUnlabeledAgent(serverId, agent, activityAt);
   });
   // The daemon only sends agent updates to sessions that subscribed through a list request.

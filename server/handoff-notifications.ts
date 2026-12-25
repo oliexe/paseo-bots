@@ -10,6 +10,7 @@ import {
   HandoffRequestSchema,
   REPLY_MAX,
   REPORT_ON_FINISH_LABEL,
+  REPORT_TO_CHAT_LABEL,
   REPORT_TO_METADATA,
   ReportToSchema,
   handoffRequest,
@@ -87,6 +88,7 @@ export async function markDelegatedAgent(
   host: BotsHost,
   paseo: PaseoApi,
   agent: { id: string; parentAgentId: string | null; workspaceId: string | null },
+  label?: (agentId: string, labels: Record<string, string>) => Promise<void>,
 ): Promise<void> {
   if (!agent.parentAgentId || !agent.workspaceId) return;
   const parent = (await paseo.agents.ref(agent.parentAgentId).refresh())?.agent;
@@ -95,6 +97,11 @@ export async function markDelegatedAgent(
   if (await host.botIdForAgent({ workspaceId: agent.workspaceId }, paseo)) return;
   const marker = { [REPORT_TO_METADATA]: { chatId: agent.parentAgentId, markedAt: new Date().toISOString() } };
   await paseo.agents.ref(agent.id).setMetadata(marker);
+  // Keeps the agent in the chat's subagents bar after it is detached; reports don't depend on it.
+  if (label) {
+    await label(agent.id, { [REPORT_TO_CHAT_LABEL]: agent.parentAgentId }).catch((error: unknown) =>
+      console.error("paseo-bots: could not label a delegated agent for its chat", error));
+  }
   const workspace = await paseo.workspaces.ref(agent.workspaceId).refresh();
   if (workspace && isWorktreeWorkspace(workspace)) await paseo.workspaces.ref(agent.workspaceId).setMetadata(marker);
 }

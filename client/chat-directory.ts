@@ -4,6 +4,7 @@ import { botWorkspaceIdentity, listAllWorkspaces, mergeAgent } from "../shared/l
 import type { PaseoAgent, PaseoApi } from "./paseo";
 import { isChatArchiving } from "./chat-archive";
 import { observeChatActivity } from "./chat-activity";
+import { REPORT_TO_CHAT_LABEL } from "../shared/handoff";
 import { bucketRank, chatBucket, orderChats } from "../shared/sidebar";
 
 export type BotChat = PaseoAgent & { activityAt: string };
@@ -147,19 +148,18 @@ export function sortSubagents(agents: readonly PaseoAgent[]): PaseoAgent[] {
   });
 }
 
-/** Child subagents spawned by a bot chat, including background ones hidden from Paseo's lists. */
+/** Child subagents spawned by a bot chat, including background ones hidden from Paseo's lists and delegated project agents that were detached. */
 export async function listChatSubagents(
   api: PaseoApi,
   parentAgentId: string,
   signal?: AbortSignal,
 ): Promise<PaseoAgent[]> {
   const agents = new Map<string, PaseoAgent>();
-  await collectAgentPages(
-    api,
-    { labels: { [PARENT_AGENT_LABEL]: parentAgentId }, includeBackground: true },
-    signal,
-    agents,
-    (agent) => agent.id !== parentAgentId && !agent.internal && !agent.labels?.[HELPER_LABEL],
-  );
+  const accept = (agent: PaseoAgent) => agent.id !== parentAgentId && !agent.internal && !agent.labels?.[HELPER_LABEL];
+  // Project agents the chat delegated to keep a Bots label after `paseo agent detach` drops the parent label.
+  await Promise.all([
+    collectAgentPages(api, { labels: { [PARENT_AGENT_LABEL]: parentAgentId }, includeBackground: true }, signal, agents, accept),
+    collectAgentPages(api, { labels: { [REPORT_TO_CHAT_LABEL]: parentAgentId }, includeBackground: true }, signal, agents, (agent) => accept(agent) && !agent.labels?.[BOT_LABEL]),
+  ]);
   return sortSubagents([...agents.values()].filter((agent) => !agent.archivedAt));
 }

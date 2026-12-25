@@ -15,7 +15,7 @@ import type { PaseoAgent } from "../paseo";
 import { stopAgent } from "../stop-agent";
 import { ui } from "../typography";
 import { tooltip } from "../ui/Tooltip";
-import { canStopSubagent, subagentModelLabel, summarizeSubagents } from "./subagents-logic";
+import { canStopSubagent, isDetachedSubagent, subagentModelLabel, summarizeSubagents } from "./subagents-logic";
 
 type Colors = PluginTheme["colors"];
 
@@ -230,7 +230,7 @@ function SubagentRow({ colors, tokens, agent, compact, divided, canStop, reserve
   const title = displayTitle(agent.title);
   const modelLabel = subagentModelLabel(agent);
   const statusLabel = st(`sidebar.status.${bucket}`);
-  const subtitle = modelLabel ? `${statusLabel} · ${modelLabel}` : statusLabel;
+  const subtitle = [statusLabel, isDetachedSubagent(agent) ? t("subagents.detached") : null, modelLabel].filter(Boolean).join(" · ");
 
   return (
     <View

@@ -96,10 +96,10 @@ export default function contribute(server: PluginServerContext) {
   const durable = (server as { paseo?: PaseoApi }).paseo;
   if (durable) host.pin(durable);
   const stopInteractions = registerInteractions(server, host);
-  const stopHandoffs = registerHandoffs(server, host);
+  const daemon = new DaemonControl();
+  const stopHandoffs = registerHandoffs(server, host, daemon);
   const stopProposalNotifications = registerProposalNotifications(server, host);
   const disconnectSchedulerHost = durable ? async () => {} : connectSchedulerHost(host);
-  const daemon = new DaemonControl();
   // Paseo 0.18 added plugin notifications; older daemons just don't get them.
   const chats = new ChatControls(host, daemon, server.notifications ?? null);
   chats.register(server);
