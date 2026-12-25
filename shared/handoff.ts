@@ -23,6 +23,11 @@ export const REPLY_MAX = 8_000;
  * chat of an active bot.
  */
 export const REPORT_TO_METADATA = "paseo-bots.report-to";
+/**
+ * The same bot chat id as a label, so the chat can list its delegated agents after
+ * `paseo agent detach` drops `paseo.parent-agent-id` (Paseo lists agents by label, not metadata).
+ */
+export const REPORT_TO_CHAT_LABEL = "paseo-bots.report-to-chat";
 /** An agent labeled `paseo-bots.report-on-finish=false` never reports. */
 export const REPORT_ON_FINISH_LABEL = "paseo-bots.report-on-finish";
 export const ReportToSchema = z.object({ chatId: z.string().min(1).max(200), markedAt: z.string().datetime() });

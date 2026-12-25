@@ -5,7 +5,7 @@ import { afterAll, beforeAll, describe, expect, it, vi } from "vitest";
 import { HandoffNotifications, clearReportMarkers, markDelegatedAgent } from "../server/handoff-notifications";
 import { BOT_LABEL } from "../shared/bot";
 import { PARENT_AGENT_LABEL } from "../shared/chat";
-import { ASKED_BY_LABEL, ASKED_IN_LABEL, ASK_NOTIFY_LABEL, HANDOFF_REQUEST_METADATA, REPLY_MAX, REPORT_TO_METADATA } from "../shared/handoff";
+import { ASKED_BY_LABEL, ASKED_IN_LABEL, ASK_NOTIFY_LABEL, HANDOFF_REQUEST_METADATA, REPLY_MAX, REPORT_TO_CHAT_LABEL, REPORT_TO_METADATA } from "../shared/handoff";
 import { fakeHost, makeBot } from "./helpers";
 
 let temporary: string;
@@ -340,6 +340,19 @@ describe("delegated project agent reports", () => {
     const written = { [REPORT_TO_METADATA]: { chatId: "asking", markedAt: expect.any(String) } };
     expect(f.setMetadata.mock.calls).toEqual([["in-worktree", written], ["in-checkout", written]]);
     expect(f.setWorkspaceMetadata.mock.calls).toEqual([["wt", written]]);
+    await f.notifications.stop();
+  });
+
+  it("labels a delegated agent with its chat so the chat can list it after detach, and tolerates a label failure", async () => {
+    const f = fixture(join(temporary, "report-label"));
+    const label = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue(undefined);
+    const quiet = vi.spyOn(console, "error").mockImplementation(() => {});
+    await markDelegatedAgent(f.host, f.paseo, { id: "in-worktree", parentAgentId: "asking", workspaceId: "wt" }, label);
+    await markDelegatedAgent(f.host, f.paseo, { id: "in-checkout", parentAgentId: "asking", workspaceId: "app" }, label);
+    await markDelegatedAgent(f.host, f.paseo, { id: "nested", parentAgentId: "project", workspaceId: "wt" }, label);
+    quiet.mockRestore();
+    expect(label.mock.calls).toEqual([["in-worktree", { [REPORT_TO_CHAT_LABEL]: "asking" }], ["in-checkout", { [REPORT_TO_CHAT_LABEL]: "asking" }]]);
+    expect(f.setMetadata).toHaveBeenCalledTimes(2);
     await f.notifications.stop();
   });
 

@@ -1,5 +1,7 @@
 import { aggregateBuckets, BUCKET_PRIORITY, chatBucket, type ChatBucket, type ChatBucketInput } from "../../shared/sidebar";
 import type { PaseoAgent } from "../paseo";
+import { PARENT_AGENT_LABEL } from "../../shared/chat";
+import { REPORT_TO_CHAT_LABEL } from "../../shared/handoff";
 
 export type UrgentSubagentBucket = Exclude<ChatBucket, "done">;
 
@@ -40,6 +42,11 @@ export function subagentModelLabel(agent: Pick<PaseoAgent, "provider" | "model">
   if (model) return model;
   const provider = agent.provider?.trim();
   return provider || null;
+}
+
+/** A delegated project agent that was detached from the bot chat but still reports back to it. */
+export function isDetachedSubagent(agent: Pick<PaseoAgent, "labels">): boolean {
+  return !!agent.labels?.[REPORT_TO_CHAT_LABEL] && !agent.labels?.[PARENT_AGENT_LABEL];
 }
 
 /** Whether a delegated subagent currently accepts an interactive stop signal. */

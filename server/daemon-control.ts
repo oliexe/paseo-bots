@@ -72,6 +72,11 @@ export class DaemonControl {
     await (await this.daemon()).updateAgent(agentId, { name: title });
   }
 
+  /** Adds or replaces labels on an agent; the plugin SDK's agent handle can't set labels. */
+  async labelAgent(agentId: string, labels: Record<string, string>): Promise<void> {
+    await (await this.daemon()).updateAgent(agentId, { labels });
+  }
+
   /** Marks a chat as seen, clearing its "ready to review" dot everywhere. */
   async clearAttention(agentIds: string[]): Promise<void> {
     if (agentIds.length === 0) return;

@@ -406,6 +406,7 @@ export const chatStrings = defineStrings({
         openInPaseo: "Open {{title}} in Paseo",
         stop: "Stop subagent",
         stopping: "Stopping subagent",
+        detached: "detached",
         status: {
           needs_input: "needs input",
           failed: "failed",
@@ -824,6 +825,7 @@ export const chatStrings = defineStrings({
         openInPaseo: "在 Paseo 中打开 {{title}}",
         stop: "停止子智能体",
         stopping: "正在停止子智能体",
+        detached: "已分离",
         status: {
           needs_input: "需要输入",
           failed: "失败",
@@ -1242,6 +1244,7 @@ export const chatStrings = defineStrings({
         openInPaseo: "Paseo에서 {{title}} 열기",
         stop: "하위 에이전트 중지",
         stopping: "하위 에이전트 중지 중",
+        detached: "분리됨",
         status: {
           needs_input: "입력 필요",
           failed: "실패",
@@ -1660,6 +1663,7 @@ export const chatStrings = defineStrings({
         openInPaseo: "Abrir {{title}} en Paseo",
         stop: "Detener subagente",
         stopping: "Deteniendo el subagente",
+        detached: "separado",
         status: {
           needs_input: "necesita tu aporte",
           failed: "falló",
