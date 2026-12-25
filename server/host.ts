@@ -6,9 +6,12 @@ import type { HandoffNotifications } from "./handoff-notifications";
 import type { RoutineService } from "./routine-service";
 
 // What every server feature needs: the saved settings (read-only on the
-// server), and the plugin's Paseo API. The SDK only hands the API out inside
-// RPC handlers and lifecycle hooks. A server-owned SDK connection supplies the
-// initial API when no app is open; the plugin session takes over on first use.
+// server), and the plugin's Paseo API. Newer Paseo daemons hand the plugin a
+// durable `server.paseo`; Bots pins that and ignores the caller-scoped
+// `context.paseo` of RPCs, which stops working once its handler returns.
+// Older daemons only hand the API out inside RPC handlers and lifecycle hooks:
+// a server-owned SDK connection supplies the initial API when no app is open,
+// and the plugin session takes over on first use.
 
 type Listener = (paseo: PaseoApi) => void;
 
@@ -16,6 +19,7 @@ export class BotsHost {
   private api: PaseoApi | null = null;
   private readonly listeners = new Set<Listener>();
   private borrowed = false;
+  private pinned = false;
   bootstrapError: string | null = null;
   private routineService: RoutineService | null = null;
   private handoffNotifications: HandoffNotifications | null = null;
@@ -41,7 +45,14 @@ export class BotsHost {
     return this.routineService;
   }
 
+  /** Uses the plugin's durable API for good; later attach() calls are ignored. */
+  pin(paseo: PaseoApi): void {
+    this.attach(paseo);
+    this.pinned = true;
+  }
+
   attach(paseo: PaseoApi, fallback = false): void {
+    if (this.pinned) return;
     if (fallback && this.borrowed) return;
     this.borrowed ||= !fallback;
     this.bootstrapError = null;
