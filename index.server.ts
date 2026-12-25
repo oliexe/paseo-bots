@@ -16,6 +16,7 @@ import { registerMcpOAuthLifecycle } from "./server/mcp-oauth-lifecycle";
 import { mcpOAuthCancelRpc, mcpOAuthDisconnectRpc, mcpOAuthFinishRpc, mcpOAuthStartRpc, mcpOAuthStatusRpc } from "./shared/mcp-oauth";
 import { accounts, appTools, catalog, connect, disconnect, removeKey, renameAccount, startLogin, cancelLogin, status as appsStatus } from "./server/composio";
 import { BotsHost } from "./server/host";
+import type { PaseoApi } from "./server/paseo";
 import { registerInteractions } from "./server/interactions";
 import { registerHandoffs } from "./server/handoffs";
 import { connectSchedulerHost } from "./server/connection";
@@ -90,10 +91,14 @@ export default function contribute(server: PluginServerContext) {
     return state.status === "ready" ? (state.values.library ?? EMPTY_LIBRARY) : EMPTY_LIBRARY;
   };
   const host = new BotsHost(settings);
+  // Paseo 0.22.5+ gives the plugin a durable API and ends each RPC's context.paseo when its
+  // handler returns (#125). Background work (relay, routines, handoffs) must use the durable one.
+  const durable = (server as { paseo?: PaseoApi }).paseo;
+  if (durable) host.pin(durable);
   const stopInteractions = registerInteractions(server, host);
   const stopHandoffs = registerHandoffs(server, host);
   const stopProposalNotifications = registerProposalNotifications(server, host);
-  const disconnectSchedulerHost = connectSchedulerHost(host);
+  const disconnectSchedulerHost = durable ? async () => {} : connectSchedulerHost(host);
   const daemon = new DaemonControl();
   // Paseo 0.18 added plugin notifications; older daemons just don't get them.
   const chats = new ChatControls(host, daemon, server.notifications ?? null);
