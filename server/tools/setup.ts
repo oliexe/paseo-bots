@@ -53,6 +53,13 @@ export const proposeChanges = defineTool({
   async run({ summary, changes }, { bot, agentId, host }) {
     const values = await readValues(host);
     const context = await hostContext(host);
+    context.callerBotId = bot.id;
+    context.callerChatId = agentId;
+    if (changes.some((change) => change.type === "update_routine" && change.results_chat === "this_chat")) {
+      const chat = await host.chatOf(agentId);
+      if (!chat || chat.botId !== bot.id) throw new Error("Couldn't verify this bot's chat. Try again in a regular chat with this bot.");
+      context.callerIsRoutineChat = chat.routineId !== null;
+    }
     const resolved = resolveChanges(changes, context);
     // A dry run finds mistakes now, while they can still be fixed; the app applies the changes for real.
     applyChanges(values, resolved, context);

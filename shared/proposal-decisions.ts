@@ -28,7 +28,7 @@ export function applyProposalDecision(current: BotSettingsValues, prepared: Prep
   let values = current;
   if (status === "accepted") {
     if (proposal.kind === "changes") {
-      values = applyChanges(current, proposal.data.changes, { now, provider: proposal.data.provider });
+      values = applyChanges(current, proposal.data.changes, { now, provider: proposal.data.provider, callerBotId: proposal.botId, callerChatId: proposal.agentId });
     } else {
       const bot = current.bots.find((entry) => entry.id === proposal.botId);
       if (!bot) throw new Error("The bot that proposed this no longer exists.");

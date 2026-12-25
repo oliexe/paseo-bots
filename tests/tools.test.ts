@@ -5,10 +5,11 @@ import { afterAll, beforeAll, describe, expect, it } from "vitest";
 import { buildAgentConfig, EMPTY_LIBRARY } from "../shared/bot";
 import { botToolName, supportsToolGrants } from "../shared/bot-tools";
 import { withPluginCommands } from "../client/chat/composer/logic";
+import { applyProposalDecision } from "../shared/proposal-decisions";
 import { proposalIdOf } from "../shared/proposals";
 import { expandLearn, sanitizeSkillName } from "../shared/skills";
 import { newUuid } from "../shared/uuid";
-import { fakeHost, makeBot } from "./helpers";
+import { fakeHost, makeBot, NOW } from "./helpers";
 
 describe("tool names and grants", () => {
   it("recognises the plugin's tools whatever the provider calls them", () => {
@@ -106,6 +107,28 @@ describe("the bots MCP server", () => {
     } finally {
       relay.stop();
     }
+  });
+
+  it("verifies the results chat and redirects only on acceptance", async () => {
+    const { proposeChanges } = await import("../server/tools/setup");
+    const { prepareProposal } = await import("../server/proposals");
+    const bot = makeBot({ routines: [{ id: "rt", name: "Digest", prompt: "Summarize", enabled: true, createdAt: NOW, schedule: { kind: "daily", time: "09:00", weekdays: [1] }, resultsChatId: "old" }] });
+    const host = fakeHost([bot]);
+    const caller = { bot, agentId: newUuid(), host, relay: null as never };
+    const args = { summary: "Post here", changes: [{ type: "update_routine", bot: bot.id, routine: "rt", results_chat: "this_chat" }] };
+    await expect(proposeChanges.run(args, caller)).rejects.toThrow("Couldn't verify");
+    const labels: Record<string, string> = { "paseo-bots.bot": bot.id, "paseo-bots.routine": "rt" };
+    host.pin({ providers: { snapshot: async () => null }, agents: { ref: () => ({ refresh: async () => ({ agent: { labels } }) }) } } as never);
+    await expect(proposeChanges.run(args, caller)).rejects.toThrow("routine run chat");
+    delete labels["paseo-bots.routine"];
+    const reply = await proposeChanges.run(args, caller);
+    const id = proposalIdOf({ name: "bots.propose_changes", status: "completed", detail: { output: reply } })!;
+    const prepared = { ...await prepareProposal(id), epoch: 0 };
+    expect(prepared.proposal).toMatchObject({ status: "pending", agentId: caller.agentId });
+    const values = (await host.values())!;
+    expect(values.bots[0]!.routines[0]!.resultsChatId).toBe("old");
+    expect(applyProposalDecision(values, prepared, "dismissed").bots).toEqual(values.bots);
+    expect(applyProposalDecision(values, prepared, "accepted").bots[0]!.routines[0]!.resultsChatId).toBe(caller.agentId);
   });
 
   it("proposes a skill that the user saves or dismisses once", async () => {

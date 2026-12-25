@@ -91,6 +91,33 @@ describe("setup changes", () => {
     expect(apply([{ type: "delete_team", team: "t1" }]).groups).toEqual([]);
   });
 
+  it("routes results to the caller's chat and can reset delivery without replacing the routine", () => {
+    const values = apply([{ type: "add_routine", bot: "Solo", name: "Briefing", instructions: "Brief the user.", schedule: { type: "daily", time: "09:00" }, same_chat: true }]);
+    const routine = values.bots[2]!.routines[0]!;
+    const redirect = { type: "update_routine", bot: "Solo", routine: routine.id, results_chat: "this_chat" } as const;
+    const reset = { ...redirect, results_chat: "own_chat" } as const;
+    const caller = { ...context, callerBotId: "solo", callerChatId: "private-chat" };
+    const next = applyChanges(values, [redirect], caller);
+    expect(next.bots[2]!.routines).toEqual([{ ...routine, resultsChatId: caller.callerChatId }]);
+    expect(botDetails(next, "Solo")).toContain("also posts results to another chat");
+    expect(botDetails(next, "Solo")).not.toContain(caller.callerChatId);
+    expect(describeChange(redirect)).toContain("posts results to this chat");
+    expect(describeChange(reset)).toContain("posts results only in each run's chat");
+
+    next.bots[2]!.routines[0]!.archiveRunChat = true;
+    expect(apply([reset], next).bots[2]!.routines).toEqual([{ ...routine, resultsChatId: null, archiveRunChat: false }]);
+    expect(() => applyChanges(values, [redirect], { ...caller, callerBotId: "scout" })).toThrow("same bot");
+    expect(() => applyChanges(values, [redirect], { ...caller, callerIsRoutineChat: true })).toThrow("routine run chat");
+    expect(() => applyChanges(values, [redirect], { ...context, callerBotId: "solo" })).toThrow("bot's chat");
+    expect(() => applyChanges(values, [redirect], { ...context, callerChatId: "chat" })).toThrow("bot's chat");
+  });
+
+  it("rejects arbitrary results chat ids", () => {
+    const change = { type: "update_routine", bot: "Solo", routine: "Briefing" };
+    expect(() => ChangesSchema.parse([{ ...change, results_chat: "chat-id" }])).toThrow();
+    expect(() => ChangesSchema.parse([{ ...change, resultsChatId: "chat-id" }])).toThrow();
+  });
+
   it("saves same-chat routines and rejects it for webhooks", () => {
     const next = apply([{ type: "add_routine", bot: "Solo", name: "Briefing", instructions: "Brief the user.", schedule: { type: "daily", time: "09:00" }, same_chat: true }]);
     expect(next.bots[2]!.routines[0]).toMatchObject({ name: "Briefing", sameChat: true });

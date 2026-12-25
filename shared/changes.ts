@@ -126,7 +126,7 @@ const AddRoutine = z.object({
   same_chat: z.boolean().optional().describe("Use the same chat for every run when the run speaks to the user and may get an answer (a briefing, greeting, reminder or review); leave out for quiet upkeep, which gets a new chat each run."),
 });
 
-const UpdateRoutine = z.object({
+const UpdateRoutine = z.strictObject({
   type: z.literal("update_routine"),
   bot: Ref("The bot"),
   routine: Ref("The routine"),
@@ -134,6 +134,7 @@ const UpdateRoutine = z.object({
   instructions: z.string().min(1).max(20_000).optional(),
   schedule: ScheduleInput.optional(),
   same_chat: z.boolean().optional().describe("Use the same chat for every run when the run speaks to the user and may get an answer (a briefing, greeting, reminder or review); leave out for quiet upkeep, which gets a new chat each run."),
+  results_chat: z.enum(["this_chat", "own_chat"]).optional().describe("Post results to this bot's current non-routine chat, or only in each run's own chat."),
   enabled: z.boolean().optional().describe("false pauses it."),
 });
 
@@ -264,6 +265,9 @@ export function readyProvider(entries: readonly ProviderEntry[]): string {
 }
 
 export interface ApplyContext {
+  callerBotId?: string;
+  callerChatId?: string;
+  callerIsRoutineChat?: boolean;
   now: string;
   /** Provider for new bots when neither the change nor the defaults name one. */
   provider: string;
@@ -528,6 +532,15 @@ function applyChange(values: BotSettingsValues, change: Change, context: ApplyCo
         ...(change.same_chat === undefined ? {} : { sameChat: change.same_chat }),
         enabled: change.enabled ?? routine.enabled,
       };
+      if (change.results_chat === "this_chat") {
+        if (!context.callerChatId || !context.callerBotId) throw new Error("Ask in the bot's chat to post routine results there.");
+        if (bot.id !== context.callerBotId) throw new Error("Routine results can only go to a chat with the same bot.");
+        if (context.callerIsRoutineChat) throw new Error("Routine results can't go to a routine run chat. Ask in a regular chat with this bot.");
+        updated.resultsChatId = context.callerChatId;
+      } else if (change.results_chat === "own_chat") {
+        updated.resultsChatId = null;
+        updated.archiveRunChat = false;
+      }
       return withBot(values, { ...bot, routines: bot.routines.map((entry) => (entry.id === routine.id ? updated : entry)) }, context);
     }
     case "delete_routine": {
@@ -715,6 +728,8 @@ export function describeChange(change: Change): string {
         ...(change.instructions !== undefined ? ["new instructions"] : []),
         ...(change.schedule ? [scheduleText(change.schedule)] : []),
         ...(change.same_chat !== undefined ? [change.same_chat ? "in the same chat each run" : "a new chat each run"] : []),
+        ...(change.results_chat === "this_chat" ? ["posts results to this chat"] : []),
+        ...(change.results_chat === "own_chat" ? ["posts results only in each run's chat"] : []),
         ...(change.enabled !== undefined ? [change.enabled ? "resumed" : "paused"] : []),
       ];
       return `**${change.bot}**: routine "${change.routine}" ${parts.join("; ") || "unchanged"}`;
@@ -844,7 +859,7 @@ export function botDetails(values: BotSettingsValues, ref: string): string {
     block("Blurb", bot.description),
     block("Instructions (Soul)", bot.soul),
     block("Playbooks", bot.playbooks.map((playbook) => `- ${playbook.name} (triggers: ${list(playbook.triggers)}):\n${playbook.instructions}`).join("\n\n")),
-    block("Routines", bot.routines.map((routine) => `- ${routine.name} (id ${routine.id}, ${routine.enabled ? describeSchedule(routine.schedule) : "paused"}, ${routine.sameChat ? "in the same chat each run" : "in a new chat each run"}):\n${routine.prompt}`).join("\n\n")),
+    block("Routines", bot.routines.map((routine) => `- ${routine.name} (id ${routine.id}, ${routine.enabled ? describeSchedule(routine.schedule) : "paused"}, ${routine.sameChat ? "in the same chat each run" : "in a new chat each run"}${routine.resultsChatId ? ", also posts results to another chat" : ""}):\n${routine.prompt}`).join("\n\n")),
     block("MCP servers", bot.mcpServerIds.map((id) => library.mcpServers.find((server) => server.id === id)?.name ?? id).join(", ")),
     block("Tools allowed without asking", bot.alwaysAllow.join(", ")),
     block("Connected apps", bot.apps.map((slug) => {
