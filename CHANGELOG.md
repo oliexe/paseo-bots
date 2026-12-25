@@ -2,6 +2,18 @@
 
 Release Please writes this file from conventional commit messages (`feat:`, `fix:`, `perf:`, `docs:`).
 
+## [0.13.0](https://github.com/oliexe/paseo-bots/compare/v0.12.0...v0.13.0) (2026-12-25)
+
+
+### Features
+
+* keep detached delegated agents in the chat's subagents bar ([#129](https://github.com/oliexe/paseo-bots/issues/129)) ([c149aed](https://github.com/oliexe/paseo-bots/commit/c149aed5211a86d59e1a2954c7966eb5186abb41)), closes [#126](https://github.com/oliexe/paseo-bots/issues/126)
+
+
+### Bug fixes
+
+* use Paseo's durable plugin API for background work ([#127](https://github.com/oliexe/paseo-bots/issues/127)) ([1670fb5](https://github.com/oliexe/paseo-bots/commit/1670fb52dff5660123e6db4611c94244949a1354)), closes [#125](https://github.com/oliexe/paseo-bots/issues/125)
+
 ## [0.12.0](https://github.com/oliexe/paseo-bots/compare/v0.11.0...v0.12.0) (2026-12-24)
 
 
