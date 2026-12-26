@@ -118,6 +118,16 @@ describe("setup changes", () => {
     expect(() => ChangesSchema.parse([{ ...change, resultsChatId: "chat-id" }])).toThrow();
   });
 
+  it("gives new bots readable ids, from a slug when the name isn't in Latin letters", () => {
+    const next = apply([{ type: "create_bot", name: "Juno" }, { type: "create_bot", name: "디자이너", slug: "Designer" }, { type: "create_bot", name: "设计师" }]);
+    const ids = next.bots.slice(3).map((bot) => bot.id);
+    expect(ids[0]).toMatch(/^bot-juno-[a-z0-9]{4}$/);
+    expect(ids[1]).toMatch(/^bot-designer-[a-z0-9]{4}$/);
+    expect(ids[2]).toMatch(/^bot-[a-z0-9]{9,}$/);
+    expect(next.bots.map((bot) => bot.id).slice(0, 3)).toEqual(["chief", "scout", "solo"]);
+    expect(apply([{ type: "create_bot", name: "Juno", slug: "!!!" }]).bots[3]!.id).toMatch(/^bot-juno-/);
+  });
+
   it("saves same-chat routines and rejects it for webhooks", () => {
     const next = apply([{ type: "add_routine", bot: "Solo", name: "Briefing", instructions: "Brief the user.", schedule: { type: "daily", time: "09:00" }, same_chat: true }]);
     expect(next.bots[2]!.routines[0]).toMatchObject({ name: "Briefing", sameChat: true });

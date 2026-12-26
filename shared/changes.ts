@@ -1,9 +1,11 @@
 import { z } from "zod";
 import { randomSeed } from "./avatar";
 import {
+  botSlug,
   DEFAULT_BOT_DEFAULTS,
   EMPTY_LIBRARY,
   MCP_NAME,
+  newBotId,
   newGroupId,
   newPlaybookId,
   newRoutineId,
@@ -89,6 +91,7 @@ const ROLE_IDS = BOT_TEMPLATES.map((template) => template.id) as [string, ...str
 const CreateBot = z.object({
   type: z.literal("create_bot"),
   name: z.string().min(1).max(100),
+  slug: z.string().max(60).optional().describe('Short English id word(s) for its folder, like "designer"; only when the name is not in Latin letters. Leave out otherwise.'),
   role: z.enum(ROLE_IDS).optional().describe(`Start from a role (${BOT_TEMPLATES.map((template) => `${template.id}: ${template.title}`).join(", ")}); the other fields override it.`),
   ...BotFields,
   skills: Ids("Library skill ids to turn on.").optional(),
@@ -473,6 +476,7 @@ function applyChange(values: BotSettingsValues, change: Change, context: ApplyCo
       const base = newBot(defaults.provider || context.provider, template);
       let bot: Bot = {
         ...base,
+        id: newBotId(botSlug(change.slug) || change.name, values.bots.map((entry) => entry.id)),
         name: uniqueBotName(values, change.name),
         model: defaults.provider ? defaults.model : null,
         modeId: defaults.provider ? defaults.modeId : null,
