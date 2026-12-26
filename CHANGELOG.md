@@ -2,6 +2,14 @@
 
 Release Please writes this file from conventional commit messages (`feat:`, `fix:`, `perf:`, `docs:`).
 
+## [0.14.0](https://github.com/oliexe/paseo-bots/compare/v0.13.0...v0.14.0) (2026-12-26)
+
+
+### Features
+
+* give new bots readable ids ([#133](https://github.com/oliexe/paseo-bots/issues/133)) ([ff1398a](https://github.com/oliexe/paseo-bots/commit/ff1398a844e1a78ea28c55ed570f7e9cbb679769)), closes [#131](https://github.com/oliexe/paseo-bots/issues/131)
+* let bots propose sending routine results to the current chat ([#130](https://github.com/oliexe/paseo-bots/issues/130)) ([54a7e70](https://github.com/oliexe/paseo-bots/commit/54a7e70ad9225e113167eb50c63c11eb6179d51d))
+
 ## [0.13.0](https://github.com/oliexe/paseo-bots/compare/v0.12.0...v0.13.0) (2026-12-25)
 
 
