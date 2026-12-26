@@ -107,7 +107,7 @@ Open **Team map → New team**, choose its members and a **Lead** (its Chief of 
 
 Open **Skills & Tools** at the bottom of the bot list, then switch items on for each bot under its **Skills** and **Access** settings.
 
-- **Skills**: import from GitHub or write your own. Send `/learn` after a task and the bot writes what worked up as a skill.
+- **Skills**: import from GitHub or write your own. Send `/learn` after a task and the bot writes what worked up as a skill. In Paseo's standard agent chat, use `/bot-learn` for a bot; `/learn` remains available to the agent provider.
 - **MCP servers**: add one, or import from Claude Code, Claude Desktop or Cursor. Remote servers support OAuth.
 - **Connected apps**: sign in to [Composio](https://composio.dev) and connect Gmail, Slack, Notion and 2,000 more. Bots can have several named accounts per app, or be limited to read-only or chosen tools. Your credentials stay on the host.
 - **Paseo tools**: bots can start agents, open workspaces and terminals, set up schedules and use the browser.
