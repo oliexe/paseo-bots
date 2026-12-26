@@ -4,6 +4,7 @@ import type { ClientSlashCommandKind, SendBehavior } from "../client/chat/compos
 import type { BotHost } from "../client/data";
 import { Composer } from "../client/chat/Composer";
 import { makeBot } from "./helpers";
+import { learnPrompt } from "../shared/skills";
 
 const state = vi.hoisted(() => ({
   sendBehavior: "steer" as SendBehavior,
@@ -312,6 +313,17 @@ describe("Composer inline skill slash commands", () => {
     await typeText("/");
 
     expect(menuItems()).toEqual(expect.arrayContaining(["/clear", "/exit", "/learn", "/review", "/compact", "/cost"]));
+  });
+
+  it("keeps /learn working in the dedicated Bots composer even when the provider also offers it", async () => {
+    state.providerCommands.push({ name: "learn", description: "Provider learning", argumentHint: "[focus]", kind: "command" });
+    const { sendMock, typeText, pressKey } = await mountComposer();
+
+    await typeText("/learn focus on tests");
+    await pressKey("Escape");
+    await pressKey("Enter");
+
+    expect(sendMock).toHaveBeenCalledExactlyOnceWith(learnPrompt("focus on tests"), expect.any(Object));
   });
 
   it("completes a second skill after the first and replaces only the new /word", async () => {
