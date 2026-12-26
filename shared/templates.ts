@@ -62,7 +62,7 @@ export const BOT_TEMPLATES: readonly BotTemplate[] = [
 export function newBot(provider: string, template?: BotTemplate): Bot {
   const now = new Date().toISOString();
   return {
-    id: newBotId(),
+    id: newBotId(template?.name),
     name: template?.name ?? "New bot",
     title: template?.title ?? "",
     description: template?.description ?? "",

@@ -442,8 +442,40 @@ export function pushHistory(history: readonly HistoryEntry[], previous: Bot, now
   return next.filter((entry) => !drop.has(entry));
 }
 
-export function newBotId(): string {
-  return "bot-" + Date.now().toString(36) + Math.random().toString(36).slice(2, 6);
+const BOT_SLUG_MAX = 24;
+
+/**
+ * A readable id part from a bot's name or slug: lowercase ASCII letters, digits
+ * and dashes, accents dropped. Empty when nothing readable is left (a name in
+ * another script) or for the "New bot" placeholder, which says nothing.
+ */
+export function botSlug(text: string | null | undefined): string {
+  const slug = (text ?? "")
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, "-")
+    .replace(/^-+|-+$/g, "");
+  const head = slug.slice(0, BOT_SLUG_MAX);
+  // Cut at a word boundary when the name is long, unless one word fills it all.
+  const cut = slug.length <= BOT_SLUG_MAX || slug[BOT_SLUG_MAX] === "-" ? head : head.replace(/-[^-]*$/, "") || head;
+  const trimmed = cut.replace(/-+$/, "").replace(/^bot-/, "");
+  return trimmed === "new-bot" || trimmed === "bot" ? "" : trimmed;
+}
+
+/**
+ * A new bot id. With a readable name or slug it is `bot-<slug>-<4 chars>`,
+ * otherwise the time-based `bot-<time><4 chars>`. Ids already in `taken` are skipped.
+ * Existing bots keep their ids: the id names the bot's folder and its chats.
+ */
+export function newBotId(nameOrSlug?: string | null, taken: Iterable<string> = []): string {
+  const used = new Set(taken);
+  const slug = botSlug(nameOrSlug);
+  for (;;) {
+    const suffix = Math.random().toString(36).slice(2, 6).padEnd(4, "0");
+    const id = slug ? `bot-${slug}-${suffix}` : "bot-" + Date.now().toString(36) + suffix;
+    if (!used.has(id)) return id;
+  }
 }
 
 export function newGroupId(): string {

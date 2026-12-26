@@ -494,7 +494,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   const duplicate = async (bot: Bot) => {
     await flush();
     const { json } = await exportBot({ bot, includeMemory: false });
-    const { bot: copy } = await importBot({ botId: newBotId(), json });
+    const { bot: copy } = await importBot({ botId: newBotId(`${bot.name} copy`), json });
     // Same library items as the original; the copy's own file only carries redacted server settings.
     await addBot({
       ...copy,

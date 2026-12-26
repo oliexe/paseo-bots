@@ -176,8 +176,9 @@ async function exists(path: string): Promise<boolean> {
  * (a skill already in the library is kept as is). Returns the bot fields to
  * save and the skills and MCP servers to add to the library.
  */
-export async function importBot({ botId, json }: { botId: string; json: string }): Promise<{ bot: Bot; skills: ImportedSkill[]; mcpServers: BotMcpServer[] }> {
+export async function importBot({ botId: givenId, json }: { botId?: string; json: string }): Promise<{ bot: Bot; skills: ImportedSkill[]; mcpServers: BotMcpServer[] }> {
   const parsed = parseExport(json);
+  const botId = givenId ?? newBotId(parsed.bot.name);
   const skills = parsed.skills.map((skill) => ({ ...skill, id: sanitizeSkillName(skill.id) }));
   const fresh = new Set<string>();
   for (const skill of skills) if (!(await exists(librarySkillPath(skill.id)))) fresh.add(skill.id);
@@ -267,13 +268,13 @@ export async function exportTeam({ bots, groups, includeMemory }: { bots: Bot[];
 /** Imports every bot of a team file (or a single bot file) as new bots, with its teams. */
 export async function importTeam({ json }: { json: string }) {
   if (Buffer.byteLength(json, "utf8") > MAX_TEAM_BYTES) throw new Error("Team files must be at most 20 MB.");
-  if (!isTeamFile(json)) return { bots: [await importBot({ botId: newBotId(), json })], teams: [] };
+  if (!isTeamFile(json)) return { bots: [await importBot({ json })], teams: [] };
   const parsed = TeamSchema.safeParse(JSON.parse(json));
   if (!parsed.success) throw new Error("That team file is damaged or from a newer version.");
   // Validate every bot before the first one writes anything to disk.
   for (const entry of parsed.data.bots) parseExport(JSON.stringify(entry));
   const bots = [];
-  for (const entry of parsed.data.bots) bots.push(await importBot({ botId: newBotId(), json: JSON.stringify(entry) }));
+  for (const entry of parsed.data.bots) bots.push(await importBot({ json: JSON.stringify(entry) }));
   const inRange = (position: number) => position < bots.length;
   const teams = parsed.data.teams.map((team) => ({ ...team, lead: team.lead !== null && inRange(team.lead) ? team.lead : null, members: team.members.filter(inRange) }));
   return { bots, teams };
