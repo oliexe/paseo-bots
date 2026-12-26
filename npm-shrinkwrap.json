@@ -11,7 +11,7 @@
       "dependencies": {
         "@getpaseo/client": "0.21.2",
         "@modelcontextprotocol/sdk": "1.32.2",
-        "paseo-plugin-genui": "0.3.3"
+        "paseo-plugin-genui": "0.4.1"
       },
       "devDependencies": {
         "@getpaseo/plugin": "0.21.2",
@@ -4789,9 +4789,9 @@
       }
     },
     "node_modules/paseo-plugin-genui": {
-      "version": "0.3.3",
-      "resolved": "https://registry.npmjs.org/paseo-plugin-genui/-/paseo-plugin-genui-0.3.3.tgz",
-      "integrity": "sha512-PC6RjjVfViph+F/Cnn4oVpmRdOl3wG6p43Nt+6uLVTJYn1p0iIs1FgYj2g9WMerYnghTzfGuz/xslodvork8Jg==",
+      "version": "0.4.1",
+      "resolved": "https://registry.npmjs.org/paseo-plugin-genui/-/paseo-plugin-genui-0.4.1.tgz",
+      "integrity": "sha512-EEoTSxMv4BvFA+FB1Qtz7vKPZ4lwGe0YsetsLIXHO2Od4+0Hc0kKG+sT1xyg6kC7so/2RsBSOi8SvFaoY/CAGg==",
       "license": "Apache-2.0"
     },
     "node_modules/path-exists": {
