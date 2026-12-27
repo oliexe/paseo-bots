@@ -56,6 +56,6 @@
   "dependencies": {
     "@getpaseo/client": "0.21.2",
     "@modelcontextprotocol/sdk": "1.32.2",
-    "paseo-plugin-genui": "0.3.3"
+    "paseo-plugin-genui": "0.4.1"
   }
 }
