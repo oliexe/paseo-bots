@@ -4,7 +4,7 @@ import { View } from "react-native";
 import { z } from "zod";
 import { BotsAutoRenameSettingsScreen } from "./client/AutoRenameSettings";
 import { BotsSurface } from "./client/BotsSurface";
-import { BOT_SCREENS, hasNavigated, noteNavigation, resolveBotScreen } from "./client/screen-navigation";
+import { BOT_SCREENS, hasNavigated, noteNavigation, resolveBotScreen, runBotShortcut } from "./client/screen-navigation";
 import { NativeConnectCard } from "./client/chat/stream/ConnectCard";
 import { ProposalCard } from "./client/chat/stream/ProposalCard";
 import { RoutineRunCard } from "./client/chat/stream/RoutineRunCard";
@@ -30,6 +30,8 @@ import { registerBotLearnCommand } from "./client/learn-command";
 
 /** The plugin's screen, under the id of the sidebar item it replaced so saved links still open it. */
 const BOTS_SCREEN = "bots";
+/** Opens the first pinned bot's latest chat (#123). Keep the id: saved custom keys refer to it. */
+const OPEN_LATEST_BOT_CHAT = "open-latest-bot-chat";
 
 /** A page under Bots. Paseo's header carries the title and, on phones, Back; the page adds its own only where Paseo's can't lead up. */
 function BotsPage({ props, title, onBack, children }: { props: PluginScreenProps; title: string; onBack(): void; children: ReactNode }) {
@@ -106,6 +108,13 @@ export default function contribute(client: PluginClientContext) {
   });
   if (typeof client.addAction === "function") {
     client.addAction({
+      id: OPEN_LATEST_BOT_CHAT,
+      title: navStrings.message("commands.openLatestBotChat"),
+      icon: "Bot",
+      context: "global",
+      run({ openScreen }) { runBotShortcut(openScreen); },
+    });
+    client.addAction({
       id: COMPOSER_ACTIONS.modelToggle,
       title: navStrings.message("commands.toggleModelPicker"),
       icon: "Sparkles",
@@ -125,6 +134,8 @@ export default function contribute(client: PluginClientContext) {
     });
   }
   if (typeof client.addKeybinding === "function") {
+    // A stable id keeps keys people pick in Settings → Shortcuts across versions.
+    client.addKeybinding({ id: OPEN_LATEST_BOT_CHAT, action: OPEN_LATEST_BOT_CHAT, combo: "Mod+Alt+B" });
     client.addKeybinding({
       action: COMPOSER_ACTIONS.modelToggle,
       combo: "Mod+/",

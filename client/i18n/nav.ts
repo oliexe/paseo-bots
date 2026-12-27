@@ -15,6 +15,7 @@ export const navStrings = defineStrings({
       },
       commands: {
         openBots: "Open Bots",
+        openLatestBotChat: "Open latest bot chat",
         newBot: "New bot",
         toggleModelPicker: "Toggle model picker",
         cycleEffort: "Cycle thinking level",
@@ -38,6 +39,7 @@ export const navStrings = defineStrings({
       },
       commands: {
         openBots: "打开机器人",
+        openLatestBotChat: "打开最近的机器人聊天",
         newBot: "新建机器人",
         toggleModelPicker: "切换模型选择器",
         cycleEffort: "切换思考强度",
@@ -61,6 +63,7 @@ export const navStrings = defineStrings({
       },
       commands: {
         openBots: "Bots 열기",
+        openLatestBotChat: "최근 봇 채팅 열기",
         newBot: "새 봇",
         toggleModelPicker: "모델 선택기 열기·닫기",
         cycleEffort: "사고 수준 전환",
@@ -84,6 +87,7 @@ export const navStrings = defineStrings({
       },
       commands: {
         openBots: "Abrir Bots",
+        openLatestBotChat: "Abrir el último chat del bot",
         newBot: "Bot nuevo",
         toggleModelPicker: "Mostrar u ocultar el selector de modelo",
         cycleEffort: "Cambiar el nivel de pensamiento",

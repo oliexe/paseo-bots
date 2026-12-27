@@ -60,6 +60,31 @@ export function pinnedBotScreen(bot: { id: string; name: string }, current: Plug
   return { screenId: "bot-chat", params: { botId: bot.id, title: bot.name, ...(latest ? { chatId: latest.id } : { draftId: newUuid() }) } };
 }
 
+/** The bot the "open latest bot chat" shortcut goes to: the first pinned bot, else the first bot. */
+export function shortcutBot<B extends { id: string; archived?: boolean }>(bots: readonly B[], pinnedIds: readonly string[]): B | null {
+  const live = bots.filter((bot) => !bot.archived);
+  for (const id of pinnedIds) {
+    const pinned = live.find((bot) => bot.id === id);
+    if (pinned) return pinned;
+  }
+  return live[0] ?? null;
+}
+
+type OpenScreen = (input: PluginOpenScreenInput) => void;
+// Set by Paseo's sidebar, which already knows the shortcut bot and its chats.
+let botShortcut: ((openScreen: OpenScreen) => void) | null = null;
+export function setBotShortcut(open: (openScreen: OpenScreen) => void): () => void {
+  botShortcut = open;
+  return () => { if (botShortcut === open) botShortcut = null; };
+}
+
+/** Opens the shortcut bot's latest chat, as its sidebar row would; the Bots screen when there's none. */
+export function runBotShortcut(openScreen: OpenScreen): void {
+  if (botShortcut) { botShortcut(openScreen); return; }
+  noteNavigation();
+  openScreen({ screenId: "bots" });
+}
+
 // Team map is a temporary view, not a landing page. A restored route from an
 // earlier app/plugin session should open the bot list without needing history.
 const navigationSession = newUuid();
