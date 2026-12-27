@@ -23,7 +23,7 @@ export const navStrings = defineStrings({
       learn: {
         description: "Save what the bot just did as a skill",
         argumentHint: "[what to focus on]",
-        onlyBotChats: "/learn works in bot chats.",
+        onlyBotChats: "/bot-learn works in bot chats.",
       },
     },
     "zh-CN": {
@@ -46,7 +46,7 @@ export const navStrings = defineStrings({
       learn: {
         description: "把机器人刚才做的事保存为技能",
         argumentHint: "[重点关注的内容]",
-        onlyBotChats: "/learn 只能在机器人聊天中使用。",
+        onlyBotChats: "/bot-learn 只能在机器人聊天中使用。",
       },
     },
     "ko": {
@@ -69,7 +69,7 @@ export const navStrings = defineStrings({
       learn: {
         description: "봇이 방금 한 작업을 스킬로 저장해요",
         argumentHint: "[중점적으로 볼 내용]",
-        onlyBotChats: "/learn은 봇 채팅에서 사용할 수 있어요.",
+        onlyBotChats: "/bot-learn은 봇 채팅에서 사용할 수 있어요.",
       },
     },
     es: {
@@ -92,7 +92,7 @@ export const navStrings = defineStrings({
       learn: {
         description: "Guardar lo que el bot acaba de hacer como una habilidad",
         argumentHint: "[en qué enfocarse]",
-        onlyBotChats: "/learn funciona en las conversaciones con bots.",
+        onlyBotChats: "/bot-learn funciona en las conversaciones con bots.",
       },
     },
   },

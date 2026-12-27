@@ -25,6 +25,13 @@ it, reply notifications, the Chats settings, visible chat workspaces, switching
 chats, a proposal that deletes a bot and recreates it under the same name, genui
 cards with their buttons, and the Simplified Chinese UI.
 
+## Learning command regression
+
+Run `node learn-command.mjs` after the setup above. The scripted provider exposes
+a native `/learn` command, so the test covers a normal Agent chat, rejection of
+`/bot-learn` outside Bot chats, the dedicated Bots composer's `/learn`, and the
+renamed command in Paseo's native view of the same bot.
+
 ## Listing images
 
 `assets/icon.png` and the frames in `assets/promo/` (with Chinese copies in

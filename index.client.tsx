@@ -24,10 +24,9 @@ import { setPluginClient } from "./client/plugin-client";
 import { setPluginI18n, tr, useStrings } from "./client/i18n";
 import { navStrings } from "./client/i18n/nav";
 import { appSignIns } from "./shared/apps";
-import { BOT_LABEL } from "./shared/bot";
 import { proposalIdOf } from "./shared/proposals";
 import { APP_SIGN_IN_CARD, AppSignInSchema, helloRpc, ROUTINE_RUN_CARD, RoutineRunCardSchema } from "./shared/rpc";
-import { LEARN_COMMAND, learnPrompt } from "./shared/skills";
+import { registerBotLearnCommand } from "./client/learn-command";
 
 /** The plugin's screen, under the id of the sidebar item it replaced so saved links still open it. */
 const BOTS_SCREEN = "bots";
@@ -142,17 +141,7 @@ export default function contribute(client: PluginClientContext) {
       when: { scope: COMPOSER_ACTION_SCOPE },
     });
   }
-  // Bot chats opened in Paseo's own agent view get the same /learn and skill cards.
-  client.addSlashCommand({
-    ...LEARN_COMMAND,
-    description: navStrings.message("learn.description"),
-    argumentHint: navStrings.message("learn.argumentHint"),
-    context: "agent",
-    async onSubmit({ agent, args, paseo }) {
-      if (!agent.labels[BOT_LABEL]) throw new Error(tr(navStrings, "learn.onlyBotChats"));
-      await paseo.agents.ref(agent.id).send(learnPrompt(args));
-    },
-  });
+  registerBotLearnCommand(client);
   client.addTimelineTransformer({
     id: "proposals",
     query: { itemType: "tool_call" },
