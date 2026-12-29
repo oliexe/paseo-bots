@@ -2,6 +2,13 @@
 
 Release Please writes this file from conventional commit messages (`feat:`, `fix:`, `perf:`, `docs:`).
 
+## [0.15.1](https://github.com/oliexe/paseo-bots/compare/v0.15.0...v0.15.1) (2026-12-29)
+
+
+### Bug fixes
+
+* **deps:** refresh shipped shrinkwrap to clear audit advisories ([#139](https://github.com/oliexe/paseo-bots/issues/139)) ([ecef2a7](https://github.com/oliexe/paseo-bots/commit/ecef2a7adfc2538ab1ab5f820ba93ec64c5614af))
+
 ## [0.15.0](https://github.com/oliexe/paseo-bots/compare/v0.14.0...v0.15.0) (2026-12-27)
 
 
