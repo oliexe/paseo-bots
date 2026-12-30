@@ -2,6 +2,13 @@
 
 Release Please writes this file from conventional commit messages (`feat:`, `fix:`, `perf:`, `docs:`).
 
+## [0.15.2](https://github.com/oliexe/paseo-bots/compare/v0.15.1...v0.15.2) (2026-12-30)
+
+
+### Bug fixes
+
+* connect to the daemon's owner socket so a config.json password works ([#143](https://github.com/oliexe/paseo-bots/issues/143)) ([fca333b](https://github.com/oliexe/paseo-bots/commit/fca333baa5fecba8ddb15226cd8455836651fc10)), closes [#142](https://github.com/oliexe/paseo-bots/issues/142)
+
 ## [0.15.1](https://github.com/oliexe/paseo-bots/compare/v0.15.0...v0.15.1) (2026-12-29)
 
 
