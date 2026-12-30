@@ -835,6 +835,11 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
           onSelect: () => updateUi((current) => ({ ...current, showArchived: !current.showArchived })),
         },
         {
+          label: t("menus.dashboardInSidebar"),
+          trailing: listUi.showDashboard ? t("menus.shown") : t("menus.hidden"),
+          onSelect: () => updateUi((current) => ({ ...current, showDashboard: !current.showDashboard })),
+        },
+        {
           label: t("menus.pinnedBotsOpen"),
           trailing: listUi.pinnedOpen === "paseo" ? t("menus.paseoChatView") : t("menus.botsScreen"),
           // The chosen row closes this menu first, so the choices open just after.

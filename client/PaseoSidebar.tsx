@@ -15,15 +15,16 @@ import { useStrings } from "./i18n";
 import { navStrings } from "./i18n/nav";
 
 const BOTS_SCREEN = "bots";
+export const DASHBOARD_SCREEN = "bot-dashboard";
 
 /** The Bots screen, or one of its pages about a bot. */
 function botOf(current: PluginScreenLocation | null): string | null {
-  if (!current || (current.screenId !== BOTS_SCREEN && !current.screenId.startsWith("bot-"))) return null;
+  if (!current || current.screenId === DASHBOARD_SCREEN || (current.screenId !== BOTS_SCREEN && !current.screenId.startsWith("bot-"))) return null;
   return current.params.botId || null;
 }
 
 /**
- * Bots in Paseo's own sidebar: the Bots entry, then a row for each bot pinned there, with its
+ * Bots in Paseo's own sidebar: the Bots entry, an optional Overview entry, then a row for each bot pinned there, with its
  * avatar and the state of its chats (working, needs you, ready to review). A pinned row opens
  * the bot's latest chat, as a bot shortcut resumes work.
  */
@@ -33,18 +34,29 @@ export function PaseoBotsSidebar(props: PluginSidebarItemProps) {
   const ready = settings.status === "ready" ? settings.values : null;
   const pinnedIds = ready?.ui?.sidebarBots ?? DEFAULT_BOT_LIST_UI.sidebarBots;
   const openIn = ready?.ui?.pinnedOpen ?? DEFAULT_BOT_LIST_UI.pinnedOpen;
+  const showDashboard = ready?.ui?.showDashboard ?? DEFAULT_BOT_LIST_UI.showDashboard;
   const pinned = useMemo(
     () => (ready ? pinnedIds.map((id) => ready.bots.find((bot) => bot.id === id)).filter((bot): bot is Bot => !!bot && !bot.archived) : []),
     [ready, pinnedIds],
   );
   const openBot = botOf(currentScreen);
-  const onBots = !!currentScreen && (currentScreen.screenId === BOTS_SCREEN || currentScreen.screenId.startsWith("bot-"));
+  const onDashboard = currentScreen?.screenId === DASHBOARD_SCREEN;
+  const onBots = !!currentScreen && !onDashboard && (currentScreen.screenId === BOTS_SCREEN || currentScreen.screenId.startsWith("bot-"));
   const pinnedOpen = !!openBot && pinned.some((bot) => bot.id === openBot);
   const shortcut = ready ? shortcutBot(ready.bots, pinnedIds) : null;
   const t = useStrings(navStrings);
   return (
     <>
       <SidebarRow id="bots" icon="Bot" label={t("bots")} active={onBots && !pinnedOpen} onPress={() => { noteNavigation(); openScreen({ screenId: BOTS_SCREEN }); }} />
+      {showDashboard ? (
+        <SidebarRow
+          id={DASHBOARD_SCREEN}
+          icon="LayoutGrid"
+          label={t("dashboard")}
+          active={onDashboard}
+          onPress={() => { noteNavigation(); openScreen({ screenId: DASHBOARD_SCREEN }); }}
+        />
+      ) : null}
       {pinned.length ? <LiveChats /> : null}
       {shortcut ? <BotShortcut key={shortcut.id} {...props} bot={shortcut} openIn={openIn} /> : null}
       {pinned.map((bot) => (

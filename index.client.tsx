@@ -16,7 +16,8 @@ import { HANDOFF_CARD, HandoffCardSchema } from "./shared/handoff";
 import { requestIntent } from "./client/intent";
 import { COMPOSER_ACTION_SCOPE, COMPOSER_ACTIONS } from "./client/chat/composer/shortcuts";
 import { RoutinesScreen } from "./client/RoutinesScreen";
-import { PaseoBotsSidebar } from "./client/PaseoSidebar";
+import { DASHBOARD_SCREEN, PaseoBotsSidebar } from "./client/PaseoSidebar";
+import { DashboardScreen } from "./client/DashboardScreen";
 import { BackBar } from "./client/library/parts";
 import { useTypeScale } from "./client/typography";
 import { installTooltips } from "./client/ui/Tooltip";
@@ -82,6 +83,7 @@ export default function contribute(client: PluginClientContext) {
   }
   client.addScreen({ id: "bot-preferences", title: navStrings.message("bots"), Component: PreviousSettingsRoute });
   client.addScreen({ id: "bot-routines", title: navStrings.message("routines"), Component: (props) => <BotsPage props={props} title={tr(navStrings, "routines")} onBack={backToBots}><RoutinesScreen {...props} openScreen={opener(client)} /></BotsPage> });
+  client.addScreen({ id: DASHBOARD_SCREEN, title: navStrings.message("dashboard"), Component: (props) => <DashboardScreen {...props} openScreen={opener(client)} /> });
   client.addSettingsScreen?.({ id: "preferences", title: navStrings.message("bots"), icon: "Bot", Component: BotsAutoRenameSettingsScreen });
   client.addCommandCenterItem({
     id: "open-bots",
@@ -92,6 +94,17 @@ export default function contribute(client: PluginClientContext) {
     onSelect({ openScreen }) {
       noteNavigation();
       openScreen({ screenId: BOTS_SCREEN });
+    },
+  });
+  client.addCommandCenterItem({
+    id: "open-bots-dashboard",
+    title: navStrings.message("commands.openDashboard"),
+    icon: "LayoutGrid",
+    keywords: ["bot", "bots", "dashboard", "overview"],
+    context: "global",
+    onSelect({ openScreen }) {
+      noteNavigation();
+      openScreen({ screenId: DASHBOARD_SCREEN });
     },
   });
   client.addCommandCenterItem({

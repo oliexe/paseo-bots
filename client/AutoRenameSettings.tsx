@@ -1,13 +1,15 @@
 import type { PluginTheme } from "@getpaseo/plugin";
 import type { PluginSurfaceProps } from "@getpaseo/plugin/client";
-import { SettingsCard, SettingsInput, SettingsSection } from "@getpaseo/plugin/client/ui";
+import { SettingsCard, SettingsInput, SettingsRow, SettingsSection } from "@getpaseo/plugin/client/ui";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { Text, View } from "react-native";
-import { DEFAULT_AUTO_RENAME, type AutoRename, type Bot } from "../shared/bot";
+import { DEFAULT_AUTO_RENAME, DEFAULT_BOT_LIST_UI, type AutoRename, type Bot } from "../shared/bot";
 import { formatProviderModel } from "../shared/chat";
 import { useBotHost, useProviders } from "./data";
 import { useStrings } from "./i18n";
+import { dashboardStrings } from "./i18n/dashboard";
 import { surfaceStrings } from "./i18n/surface";
+import { Switch } from "./panel/controls";
 import { ui, useTypeScale } from "./typography";
 import { SelectRow } from "./ui/Select";
 import { useBotSettings } from "./useBotSettings";
@@ -116,8 +118,11 @@ export function BotsAutoRenameSettingsScreen({ theme, host }: PluginSurfaceProps
   useTypeScale();
   const { settings, commit } = useBotSettings();
   const t = useStrings(surfaceStrings);
+  const td = useStrings(dashboardStrings);
   const localHost = { id: host.id, label: host.label };
   const persisted = (settings.status === "ready" ? settings.values.autoRename : undefined) ?? DEFAULT_AUTO_RENAME;
+  const persistedShowDashboard = (settings.status === "ready" ? settings.values.ui?.showDashboard : undefined) ?? DEFAULT_BOT_LIST_UI.showDashboard;
+  const [showDashboardDraft, setShowDashboardDraft] = useState<boolean | null>(null);
   const [draft, setDraft] = useState<AutoRename | null>(null);
   const draftRef = useRef<AutoRename | null>(null);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -162,8 +167,31 @@ export function BotsAutoRenameSettingsScreen({ theme, host }: PluginSurfaceProps
     else commitPending();
   };
 
+  const showDashboard = showDashboardDraft ?? persistedShowDashboard;
+  const toggleDashboard = (next: boolean) => {
+    setShowDashboardDraft(next);
+    void commit((values) => ({ ...values, ui: { ...DEFAULT_BOT_LIST_UI, ...values.ui, showDashboard: next } })).finally(() => {
+      setShowDashboardDraft(null);
+    });
+  };
+
   return (
     <View style={{ gap: 16 }}>
+      <SettingsSection title={td("settings.title")}>
+        <SettingsCard>
+          <SettingsRow
+            label={td("settings.showInSidebar")}
+            hint={td("settings.showInSidebarHint")}
+          >
+            <Switch
+              colors={theme.colors}
+              label={td("settings.showInSidebar")}
+              value={showDashboard}
+              onValueChange={toggleDashboard}
+            />
+          </SettingsRow>
+        </SettingsCard>
+      </SettingsSection>
       <AutoRenameSettings colors={theme.colors} localHost={localHost} value={current} onChange={update} />
     </View>
   );
