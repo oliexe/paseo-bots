@@ -1,13 +1,13 @@
 import { createPaseoApi } from "@getpaseo/client";
-import { createHostClient } from "@getpaseo/client/node";
-import { localDaemonClientOptions, localDaemonListen } from "./daemon-control";
+import { createLocalDaemonClient } from "./daemon-control";
 import type { BotsHost } from "./host";
 
 /** The public SDK has no plugin startup context. Borrow one when a hook/RPC
  * arrives; until then a server-owned local SDK connection keeps schedules alive
  * without an app. The CLI resolves the selected home and endpoint (including
- * sockets); no plugin IPC or credentials are read from private runtime files.
- * A daemon password comes only from PASEO_PASSWORD in the inherited environment. */
+ * the owner socket); no plugin IPC or credentials are read from private runtime
+ * files. Over TCP, a daemon password comes only from PASEO_PASSWORD in the
+ * inherited environment. */
 export function connectSchedulerHost(host: BotsHost): () => Promise<void> {
   let stopped = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
@@ -26,9 +26,8 @@ export function connectSchedulerHost(host: BotsHost): () => Promise<void> {
   const connect = async () => {
     if (stopped || host.hasPluginApi) return;
     try {
-      const listen = await localDaemonListen();
-      if (stopped || host.hasPluginApi) return;
-      const client = createHostClient(listen, localDaemonClientOptions("paseo-bots-scheduler"));
+      const client = await createLocalDaemonClient("paseo-bots-scheduler");
+      if (stopped || host.hasPluginApi) { await client.close().catch(() => {}); return; }
       const api = createPaseoApi(client);
       close = async () => { await api.dispose(); await client.close(); };
       await client.connect();
