@@ -10,11 +10,32 @@ const execute = promisify(execFile);
 
 type DaemonClient = ReturnType<typeof createHostClient>;
 
+/** Where the plugin's own daemon connections go, and whether that's the owner socket. */
+export interface LocalDaemonEndpoint {
+  target: string;
+  owner: boolean;
+}
+
 /**
- * The local daemon's listen address, as the CLI resolves it for this plugin's
- * home (sockets included). No private runtime files or credentials are read.
+ * Picks the endpoint from `paseo daemon status --json`, as the CLI does. Paseo
+ * 0.21.4+ publishes a user-private owner socket/pipe (`ownerEndpoint`) that
+ * admits the daemon's OS user without the daemon password, so a password kept
+ * only (hashed) in config.json doesn't lock the plugin out. Older daemons publish
+ * only `listen`. Like the CLI, a failing owner socket isn't retried over TCP.
  */
-export async function localDaemonListen(): Promise<string> {
+export function pickLocalDaemonEndpoint(status: { listen?: string; ownerEndpoint?: string; connectedDaemon?: string }): LocalDaemonEndpoint {
+  if (status.connectedDaemon !== "reachable") throw new Error("The local Paseo daemon is not reachable.");
+  const owner = status.ownerEndpoint?.trim();
+  if (owner) return { target: owner, owner: true };
+  if (status.listen) return { target: status.listen, owner: false };
+  throw new Error("The local Paseo daemon is not reachable.");
+}
+
+/**
+ * The local daemon's endpoint, as the CLI resolves it for this plugin's home
+ * (sockets included). No private runtime files or credentials are read.
+ */
+export async function localDaemonEndpoint(): Promise<LocalDaemonEndpoint> {
   const home = process.env.PASEO_HOME || join(homedir(), ".paseo");
   const launch = commandLaunch("paseo", ["daemon", "status", "--json", "--home", home]);
   const { stdout } = await execute(launch.file, launch.args, {
@@ -23,25 +44,29 @@ export async function localDaemonListen(): Promise<string> {
     windowsHide: true,
     windowsVerbatimArguments: launch.windowsVerbatimArguments,
   });
-  const status = JSON.parse(stdout) as { listen?: string; connectedDaemon?: string };
-  if (!status.listen || status.connectedDaemon !== "reachable") throw new Error("The local Paseo daemon is not reachable.");
-  return status.listen;
+  return pickLocalDaemonEndpoint(JSON.parse(stdout));
 }
 
 /**
- * Options for the plugin's own daemon connections. A daemon started with
- * PASEO_PASSWORD rejects clients without it (close code 4401), and the plugin
- * runs with the daemon's environment, so pass the same password when it is set.
+ * Options for the plugin's own daemon connections. The owner socket needs no
+ * password. Over TCP, a daemon started with PASEO_PASSWORD rejects clients
+ * without it (close code 4401), and the plugin runs with the daemon's
+ * environment, so pass the same password when it is set.
  */
-export function localDaemonClientOptions(clientId: string, env: NodeJS.ProcessEnv = process.env) {
-  const password = env.PASEO_PASSWORD;
+export function localDaemonClientOptions(clientId: string, env: NodeJS.ProcessEnv = process.env, owner = false) {
+  const password = owner ? undefined : env.PASEO_PASSWORD;
   return { clientId, ...(password?.trim() ? { password } : {}), connectTimeoutMs: 10_000, reconnect: { enabled: true } };
+}
+
+/** Creates (but doesn't connect) a client for the local daemon. */
+export async function createLocalDaemonClient(clientId: string): Promise<DaemonClient> {
+  const endpoint = await localDaemonEndpoint();
+  return createHostClient(endpoint.target, localDaemonClientOptions(clientId, process.env, endpoint.owner));
 }
 
 /** Connects a daemon client the same way the scheduler fallback does. */
 export async function connectLocalDaemon(clientId: string): Promise<DaemonClient> {
-  const listen = await localDaemonListen();
-  const client = createHostClient(listen, localDaemonClientOptions(clientId));
+  const client = await createLocalDaemonClient(clientId);
   await client.connect();
   return client;
 }
