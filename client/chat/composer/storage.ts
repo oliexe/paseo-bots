@@ -5,7 +5,7 @@ import { AppState, NativeModules, Platform, TurboModuleRegistry } from "react-na
 import { deviceStorage } from "../../../shared/device-storage";
 import { DeviceStore } from "../../device-store";
 import { readWebStorage } from "../../web";
-import { DEFAULT_SEND_BEHAVIOR, parseSendBehavior, type SendBehavior } from "./logic";
+import { DEFAULT_SEND_BEHAVIOR, DEFAULT_SEND_SHORTCUT, parseSendBehavior, parseSendShortcut, type SendBehavior, type SendShortcut } from "./logic";
 
 // The public plugin API retains one Paseo object per installation across surfaces.
 // Each host installation keeps a separate, device-only draft document.
@@ -46,74 +46,88 @@ function readHostSettings(): Promise<string | null> {
 }
 
 let sendBehavior: SendBehavior = native ? DEFAULT_SEND_BEHAVIOR : parseSendBehavior(readWebStorage(APP_SETTINGS_KEY));
+let sendShortcut: SendShortcut = native ? DEFAULT_SEND_SHORTCUT : parseSendShortcut(readWebStorage(APP_SETTINGS_KEY));
 
 interface WindowTarget {
   addEventListener?(type: string, listener: () => void): void;
   removeEventListener?(type: string, listener: () => void): void;
 }
 
-const behaviorSubscribers = new Set<() => void>();
-let behaviorTimer: ReturnType<typeof setInterval> | null = null;
-let behaviorAppSubscription: { remove(): void } | null = null;
-let behaviorWindow: WindowTarget | null = null;
+const hostSettingSubscribers = new Set<() => void>();
+let hostSettingTimer: ReturnType<typeof setInterval> | null = null;
+let hostSettingAppSubscription: { remove(): void } | null = null;
+let hostSettingWindow: WindowTarget | null = null;
 
-function refreshSendBehavior(): void {
+/** Re-reads Paseo's host app settings and notifies when either send preference changed. */
+function refreshHostSettings(): void {
   void readHostSettings().then((stored) => {
-    const next = parseSendBehavior(stored);
-    if (next === sendBehavior) return;
-    sendBehavior = next;
-    for (const notify of behaviorSubscribers) notify();
+    const nextBehavior = parseSendBehavior(stored);
+    const nextShortcut = parseSendShortcut(stored);
+    if (nextBehavior === sendBehavior && nextShortcut === sendShortcut) return;
+    sendBehavior = nextBehavior;
+    sendShortcut = nextShortcut;
+    for (const notify of hostSettingSubscribers) notify();
   });
 }
 
-function onBehaviorWindowChanged(): void {
-  refreshSendBehavior();
+function onHostSettingsChanged(): void {
+  refreshHostSettings();
 }
 
-function startBehaviorWatchers(): void {
-  if (!native && behaviorTimer === null) behaviorTimer = setInterval(refreshSendBehavior, 5_000);
-  if (behaviorAppSubscription === null) behaviorAppSubscription = AppState.addEventListener("change", (state) => state === "active" && refreshSendBehavior());
-  if (behaviorWindow === null && !native) {
+function startHostSettingWatchers(): void {
+  if (!native && hostSettingTimer === null) hostSettingTimer = setInterval(refreshHostSettings, 5_000);
+  if (hostSettingAppSubscription === null) hostSettingAppSubscription = AppState.addEventListener("change", (state) => state === "active" && refreshHostSettings());
+  if (hostSettingWindow === null && !native) {
     const win = (globalThis as { window?: WindowTarget }).window;
     if (win && typeof win.addEventListener === "function") {
-      win.addEventListener("storage", onBehaviorWindowChanged);
-      win.addEventListener("focus", onBehaviorWindowChanged);
-      behaviorWindow = win;
+      win.addEventListener("storage", onHostSettingsChanged);
+      win.addEventListener("focus", onHostSettingsChanged);
+      hostSettingWindow = win;
     }
   }
 }
 
-function stopBehaviorWatchers(): void {
-  if (behaviorTimer !== null) {
-    clearInterval(behaviorTimer);
-    behaviorTimer = null;
+function stopHostSettingWatchers(): void {
+  if (hostSettingTimer !== null) {
+    clearInterval(hostSettingTimer);
+    hostSettingTimer = null;
   }
-  behaviorAppSubscription?.remove();
-  behaviorAppSubscription = null;
-  if (behaviorWindow) {
-    behaviorWindow.removeEventListener?.("storage", onBehaviorWindowChanged);
-    behaviorWindow.removeEventListener?.("focus", onBehaviorWindowChanged);
-    behaviorWindow = null;
+  hostSettingAppSubscription?.remove();
+  hostSettingAppSubscription = null;
+  if (hostSettingWindow) {
+    hostSettingWindow.removeEventListener?.("storage", onHostSettingsChanged);
+    hostSettingWindow.removeEventListener?.("focus", onHostSettingsChanged);
+    hostSettingWindow = null;
   }
 }
 
-function subscribeSendBehavior(notify: () => void): () => void {
-  behaviorSubscribers.add(notify);
-  if (behaviorSubscribers.size === 1) startBehaviorWatchers();
+function subscribeHostSettings(notify: () => void): () => void {
+  hostSettingSubscribers.add(notify);
+  if (hostSettingSubscribers.size === 1) startHostSettingWatchers();
   return () => {
-    behaviorSubscribers.delete(notify);
-    if (behaviorSubscribers.size === 0) stopBehaviorWatchers();
+    hostSettingSubscribers.delete(notify);
+    if (hostSettingSubscribers.size === 0) stopHostSettingWatchers();
   };
+}
+
+/** Follows Paseo's host app settings that the composer mirrors, including later changes. */
+function useHostSetting<T>(read: () => T): T {
+  const [value, setValue] = useState(read);
+  useEffect(() => {
+    const notify = () => setValue(read());
+    const unsubscribe = subscribeHostSettings(notify);
+    refreshHostSettings();
+    return unsubscribe;
+  }, []);
+  return value;
 }
 
 /** Follow Paseo's “When the agent is working” preference, including later changes. */
 export function useSendBehavior(): SendBehavior {
-  const [value, setValue] = useState(sendBehavior);
-  useEffect(() => {
-    const notify = () => setValue(sendBehavior);
-    const unsubscribe = subscribeSendBehavior(notify);
-    refreshSendBehavior();
-    return unsubscribe;
-  }, []);
-  return value;
+  return useHostSetting(() => sendBehavior);
+}
+
+/** Follow Paseo's “Send shortcut” preference, including later changes. */
+export function useSendShortcut(): SendShortcut {
+  return useHostSetting(() => sendShortcut);
 }
