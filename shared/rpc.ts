@@ -395,6 +395,25 @@ export const commandRemoveRpc = defineRpc({
 export const MAX_CHAT_TITLE_CHARS = 200;
 const AgentId = z.string().min(1).max(200);
 
+/** Active bots on this host, for a destination picker. */
+export const listBotsRpc = defineRpc({
+  name: "bots.list",
+  input: z.object({}),
+  output: z.object({ bots: z.array(z.object({ id: BotId, name: z.string() })) }),
+});
+
+/** Creates an idle chat. firstMessage selects playbooks without sending a turn. */
+export const chatCreateRpc = defineRpc({
+  name: "bots.chat.create",
+  input: z.object({
+    botId: BotId,
+    title: z.string().trim().min(1).max(MAX_CHAT_TITLE_CHARS).optional(),
+    agentId: z.uuid().optional(),
+    firstMessage: z.string().max(100_000).optional(),
+  }),
+  output: z.object({ agentId: AgentId, workspaceId: z.string().min(1) }),
+});
+
 /** Renames a bot chat, as Paseo's own Rename does. */
 export const chatRenameRpc = defineRpc({
   name: "bots.chat.rename",
