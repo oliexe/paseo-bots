@@ -1,14 +1,9 @@
 import { defineStrings } from "../i18n";
 
-/** Multi-bot overview dashboard screen and its settings toggle. */
+/** Multi-bot overview dashboard screen strings. */
 export const dashboardStrings = defineStrings({
   resources: {
     en: {
-      settings: {
-        title: "Overview dashboard",
-        showInSidebar: "Show Overview in sidebar",
-        showInSidebarHint: "Adds a dedicated Overview entry under Bots in Paseo's sidebar to watch all bots and chats at once.",
-      },
       filters: {
         all: "All",
         running: "Running",
@@ -16,10 +11,6 @@ export const dashboardStrings = defineStrings({
         idle: "Idle",
       },
       toolbar: {
-        expandSubtasks: "Expand sub-tasks",
-        collapseSubtasks: "Collapse sub-tasks",
-        expandSubtasksCount: "Expand sub-tasks ({{count}})",
-        collapseSubtasksCount: "Collapse sub-tasks ({{count}})",
         showClosed: "Show closed",
         closedCount: "Closed ({{count}})",
         refresh: "Refresh",
@@ -33,7 +24,6 @@ export const dashboardStrings = defineStrings({
         closed: "Closed",
         review: "Ready",
         idle: "Idle",
-        delegatedDone: "Done, review",
       },
       card: {
         openBot: "Open {{name}}",
@@ -57,25 +47,9 @@ export const dashboardStrings = defineStrings({
         showLess: "Show less",
         pinChat: "Pin chat",
         unpinChat: "Unpin chat",
-        collaborator: "Collaborator",
       },
       menu: {
-        highlight: "Highlight",
-        clearHighlight: "Clear highlight",
-        colors: {
-          red: "Red",
-          yellow: "Yellow",
-          blue: "Blue",
-          green: "Green",
-        },
-        unlink: "Unlink",
-        unlinkSubtask: "Unlink sub-task",
-        unlinkAllSubtasks: "Unlink all sub-tasks ({{count}})",
-        unlinked: "Unlinked",
-        unlinkedCount: "Unlinked {{count}} sub-tasks",
-        openChat: "Open chat",
         copyFailed: "Couldn't copy to clipboard",
-        subtaskTooltip: "Open {{bot}}'s chat · Right-click to unlink",
       },
       time: {
         justNow: "Just now",
@@ -99,11 +73,6 @@ export const dashboardStrings = defineStrings({
       },
     },
     "zh-CN": {
-      settings: {
-        title: "总览看板",
-        showInSidebar: "在侧边栏显示机器人总览",
-        showInSidebarHint: "在 Paseo 侧边栏「机器人」下方显示独立总览入口，一屏查看所有机器人与对话状态。",
-      },
       filters: {
         all: "全部",
         running: "进行中",
@@ -111,10 +80,6 @@ export const dashboardStrings = defineStrings({
         idle: "已结束",
       },
       toolbar: {
-        expandSubtasks: "展开下级任务",
-        collapseSubtasks: "折叠下级任务",
-        expandSubtasksCount: "展开下级任务 ({{count}})",
-        collapseSubtasksCount: "折叠下级任务 ({{count}})",
         showClosed: "显示已关闭",
         closedCount: "已关闭 ({{count}})",
         refresh: "刷新",
@@ -128,7 +93,6 @@ export const dashboardStrings = defineStrings({
         closed: "已关闭",
         review: "待查看",
         idle: "已结束",
-        delegatedDone: "已完成，待验收",
       },
       card: {
         openBot: "打开 {{name}}",
@@ -152,25 +116,9 @@ export const dashboardStrings = defineStrings({
         showLess: "收起",
         pinChat: "置顶对话",
         unpinChat: "取消置顶",
-        collaborator: "协作者",
       },
       menu: {
-        highlight: "高亮提示",
-        clearHighlight: "取消高亮",
-        colors: {
-          red: "红色",
-          yellow: "黄色",
-          blue: "蓝色",
-          green: "绿色",
-        },
-        unlink: "取消关联",
-        unlinkSubtask: "取消下级关联",
-        unlinkAllSubtasks: "取消全部下级关联 ({{count}})",
-        unlinked: "已取消关联",
-        unlinkedCount: "已取消 {{count}} 条下级关联",
-        openChat: "打开该对话",
         copyFailed: "无法复制到剪贴板",
-        subtaskTooltip: "点击查看「{{bot}}」的对话 · 右键可取消关联",
       },
       time: {
         justNow: "刚刚",
@@ -187,18 +135,13 @@ export const dashboardStrings = defineStrings({
         noBotsDescription: "创建机器人后即可在此总览看板中同屏查看。",
         newBot: "新建机器人",
         noRunningTitle: "当前没有进行中的对话",
-        noAttentionTitle: "当前没有待确认或异常对话",
+        noAttentionTitle: "当前没有待处理的对话",
         noIdleTitle: "当前没有已结束的对话",
         filteredDescription: "可以切换筛选条件查看全部机器人与对话。",
         showAll: "查看全部",
       },
     },
     ko: {
-      settings: {
-        title: "개요 대시보드",
-        showInSidebar: "사이드바에 개요 표시",
-        showInSidebarHint: "Paseo 사이드바의 Bots 아래에 전용 개요 항목을 추가해 모든 봇과 채팅을 한눈에 볼 수 있어요.",
-      },
       filters: {
         all: "전체",
         running: "진행 중",
@@ -206,10 +149,6 @@ export const dashboardStrings = defineStrings({
         idle: "대기",
       },
       toolbar: {
-        expandSubtasks: "하위 작업 펼치기",
-        collapseSubtasks: "하위 작업 접기",
-        expandSubtasksCount: "하위 작업 펼치기 ({{count}})",
-        collapseSubtasksCount: "하위 작업 접기 ({{count}})",
         showClosed: "닫힌 채팅 표시",
         closedCount: "닫힘 ({{count}})",
         refresh: "새로고침",
@@ -223,7 +162,6 @@ export const dashboardStrings = defineStrings({
         closed: "닫힘",
         review: "확인 대기",
         idle: "완료",
-        delegatedDone: "완료, 검토 대기",
       },
       card: {
         openBot: "{{name}} 열기",
@@ -247,25 +185,9 @@ export const dashboardStrings = defineStrings({
         showLess: "접기",
         pinChat: "채팅 고정",
         unpinChat: "고정 해제",
-        collaborator: "협업 봇",
       },
       menu: {
-        highlight: "강조 표시",
-        clearHighlight: "강조 해제",
-        colors: {
-          red: "빨강",
-          yellow: "노랑",
-          blue: "파랑",
-          green: "초록",
-        },
-        unlink: "연결 해제",
-        unlinkSubtask: "하위 작업 연결 해제",
-        unlinkAllSubtasks: "모든 하위 작업 연결 해제 ({{count}})",
-        unlinked: "연결이 해제되었어요",
-        unlinkedCount: "하위 작업 {{count}}개의 연결을 해제했어요",
-        openChat: "채팅 열기",
         copyFailed: "클립보드에 복사하지 못했어요",
-        subtaskTooltip: "{{bot}}의 채팅 열기 · 우클릭으로 연결 해제",
       },
       time: {
         justNow: "방금",
@@ -289,11 +211,6 @@ export const dashboardStrings = defineStrings({
       },
     },
     es: {
-      settings: {
-        title: "Panel de resumen",
-        showInSidebar: "Mostrar Resumen en la barra lateral",
-        showInSidebarHint: "Añade una entrada de Resumen debajo de Bots en la barra lateral de Paseo para ver todos los bots y conversaciones a la vez.",
-      },
       filters: {
         all: "Todos",
         running: "En curso",
@@ -301,10 +218,6 @@ export const dashboardStrings = defineStrings({
         idle: "Inactivos",
       },
       toolbar: {
-        expandSubtasks: "Expandir subtareas",
-        collapseSubtasks: "Contraer subtareas",
-        expandSubtasksCount: "Expandir subtareas ({{count}})",
-        collapseSubtasksCount: "Contraer subtareas ({{count}})",
         showClosed: "Mostrar cerradas",
         closedCount: "Cerradas ({{count}})",
         refresh: "Actualizar",
@@ -318,7 +231,6 @@ export const dashboardStrings = defineStrings({
         closed: "Cerrada",
         review: "Lista",
         idle: "Inactiva",
-        delegatedDone: "Hecha, revisar",
       },
       card: {
         openBot: "Abrir {{name}}",
@@ -342,25 +254,9 @@ export const dashboardStrings = defineStrings({
         showLess: "Mostrar menos",
         pinChat: "Fijar conversación",
         unpinChat: "Desfijar conversación",
-        collaborator: "Colaborador",
       },
       menu: {
-        highlight: "Resaltar",
-        clearHighlight: "Quitar resaltado",
-        colors: {
-          red: "Rojo",
-          yellow: "Amarillo",
-          blue: "Azul",
-          green: "Verde",
-        },
-        unlink: "Desvincular",
-        unlinkSubtask: "Desvincular subtarea",
-        unlinkAllSubtasks: "Desvincular todas las subtareas ({{count}})",
-        unlinked: "Desvinculada",
-        unlinkedCount: "{{count}} subtareas desvinculadas",
-        openChat: "Abrir conversación",
         copyFailed: "No se pudo copiar al portapapeles",
-        subtaskTooltip: "Abrir la conversación de {{bot}} · Clic derecho para desvincular",
       },
       time: {
         justNow: "Ahora",

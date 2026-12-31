@@ -23,7 +23,7 @@ import { BotSidebar, type ChatMenuContext, type MenuSource, type Selection } fro
 import { ChatPane, type ChatDriftNotice, type OutgoingMessage } from "./ChatPane";
 import { getPluginClient, playAudioDataUrl } from "./plugin-client";
 import { useAgentProfiles, useBotHost, useChatInvalidation, useHostResolver, useProviderControls, useProviders, type BotHost, type LocalHost } from "./data";
-import { archiveBotChat } from "./chat-archive";
+import { archiveChatAction, copyChatTranscript, openInPaseoAction, resolveChatAutoRenameLabel, runAutoRenameChat, useBotListUi } from "./chat-actions";
 import { takeIntent } from "./intent";
 import { LibraryView } from "./library/LibraryView";
 import { LibraryNavigation, type LibraryTarget } from "./navigation";
@@ -202,9 +202,8 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   const effectiveNativeChat = nativeChat || isTemporaryNative;
   const useNative = effectiveNativeChat && canEmbed && surfaceVisibility.visible && !!chatKey;
   // List state (collapsed groups, pins, order, display options) applies at once and saves behind.
-  const [uiOverride, setUiOverride] = useState<BotListUi | null>(null);
+  const { listUi, currentUi, updateUi } = useBotListUi(settings, latest, commit);
   const [botOrderOverride, setBotOrderOverride] = useState<{ scope: string | null; ids: string[] } | null>(null);
-  const uiRef = useRef<BotListUi | null>(null);
   const paneRef = useRef<View>(null);
   const activeChatFileRef = useRef<ActiveChatFileContext | null>(null);
   const fileActionRef = useRef({ openWorkspace: navigation?.openWorkspace, toast, cannotOpen: t("surface.cannotOpenFile") });
@@ -282,16 +281,6 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
 
   // Save pending edits when the surface closes.
   useEffect(() => () => void flush(), []);
-
-  const currentUi = (): BotListUi =>
-    uiRef.current ?? (latest.current.status === "ready" ? latest.current.values.ui : undefined) ?? DEFAULT_BOT_LIST_UI;
-
-  const updateUi = (mutate: (current: BotListUi) => BotListUi) => {
-    const next = mutate(currentUi());
-    uiRef.current = next;
-    setUiOverride(next);
-    void commit((values) => ({ ...values, ui: uiRef.current ?? next }));
-  };
 
   /** Shows a bot in the list: its team's tab open, its chats expanded. */
   const showInList = (botId: string) => {
@@ -397,7 +386,6 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
     );
   }
 
-  const listUi = uiOverride ?? settings.values.ui ?? DEFAULT_BOT_LIST_UI;
   const surfaceWidth = measuredWidth || 1600;
   const panelTarget = panel.open && selection ? (dragWidths.panel ?? listUi.panelWidth) : null;
   const columns = fitColumns(
@@ -683,43 +671,23 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
     originSelectionKey: string | null,
     workspaceId?: string | null,
   ) => {
-    if (!botHost.api) {
-      if (originSelectionKey !== null) throw new Error(t("surface.offline", { host: botHost.label }));
-      toast.error(t("surface.hostNotConnected"));
-      return;
+    if (!botHost.api && originSelectionKey !== null) {
+      throw new Error(t("surface.offline", { host: botHost.label }));
     }
     const activeSelection = selectionRef.current;
     const shouldTransition =
       originSelectionKey !== null
         ? activeSelection === originSelectionKey
         : selection?.chatId === chatId && activeSelection === selectionKey;
-    archiveBotChat({
-      api: botHost.api,
-      hostKey: botHost.key,
-      botId: bot.id,
+    archiveChatAction({
+      bot,
+      botHost,
+      localHostId: host.id,
       chatId,
       queryClient,
-      unpin: () => {
-        const pins = currentUi().pinnedChats;
-        const pinIndex = pins.findIndex((pin) => pin.botId === bot.id && pin.chatId === chatId);
-        if (pinIndex < 0) return null;
-        updateUi((current) => ({
-          ...current,
-          pinnedChats: current.pinnedChats.filter((pin) => !(pin.botId === bot.id && pin.chatId === chatId)),
-        }));
-        return () => {
-          updateUi((current) => {
-            if (current.pinnedChats.some((pin) => pin.botId === bot.id && pin.chatId === chatId)) return current;
-            const next = [...current.pinnedChats];
-            next.splice(Math.min(pinIndex, next.length), 0, { botId: bot.id, chatId });
-            return { ...current, pinnedChats: next };
-          });
-        };
-      },
-      forgetDraft: () => {
-        forgetStartedChat(host.id, chatId);
-        if (botHost.key !== host.id) forgetStartedChat(botHost.key, chatId);
-      },
+      currentUi,
+      updateUi,
+      toast,
       onTransition: () => {
         if (!shouldTransition) return;
         if (mode === "replace-agent-with-draft") {
@@ -736,9 +704,6 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
           openScreen!({ screenId: "bots" });
         }
       },
-      onBackgroundError: (error) => {
-        toast.error(t("surface.archiveError", { error: errorText(error) }));
-      },
     });
   };
 
@@ -749,7 +714,6 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       return order ? () => updateUi((current) => ({ ...current, chatOrder: { ...current.chatOrder, [bot.id]: order } })) : undefined;
     };
     const unpin = (current: BotListUi) => ({ ...current, pinnedChats: current.pinnedChats.filter((pin) => pin.chatId !== chat.id) });
-    const openAgent = navigation?.openAgent;
     menu.open({
       anchor,
       align: source === "kebab" ? "end" : "start",
@@ -759,19 +723,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
         pinned: context.pinned,
         onCopyPath: () => (chat.cwd ? copy(chat.cwd, t("surface.pathCopied")) : toast.error(t("surface.pathUnavailable"))),
         onCopyId: () => copy(chat.id, t("surface.chatIdCopied")),
-        onCopyTranscript: async () => {
-          if (!botHost.api) {
-            toast.error(t("surface.hostNotConnected"));
-            return;
-          }
-          try {
-            const entries = await fullTimeline(botHost.api, chat.id);
-            await copyText(chatTranscript({ title: displayTitle(chat.title), botName: bot.name, entries, exportedAt: new Date() }));
-            toast.show(t("surface.transcriptCopied"), { variant: "success" });
-          } catch (error) {
-            toast.error(t("surface.transcriptError", { error: errorText(error) }));
-          }
-        },
+        onCopyTranscript: () => copyChatTranscript({ bot, chat, botHost, toast }),
         onTogglePin: () =>
           updateUi((current) =>
             context.pinned ? unpin(current) : { ...current, pinnedChats: [...current.pinnedChats, { botId: bot.id, chatId: chat.id }] },
@@ -779,30 +731,12 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
         // The plugin renames through its own daemon, so only chats on this host.
         onRename: botHost.isLocal ? () => setRenamingChat({ bot, chat }) : undefined,
         // Same host rule as Rename: this host's plugin writes the title and its daemon renames.
-        autoRenameLabel: botHost.isLocal
-          ? autoRenameModelLabel(
-              (latest.current.status === "ready" ? latest.current.values.autoRename : undefined) ?? DEFAULT_AUTO_RENAME,
-              localProviders.data,
-              {
-                bot,
-                defaultLabel: t("defaults.default"),
-                botModelLabel: t("autoRename.botModel"),
-                formatBotModel: (model) => t("autoRename.botModelValue", { model }),
-              },
-            )
+        autoRenameLabel: resolveChatAutoRenameLabel({ bot, botHost, latest, localProviders: localProviders.data }),
+        onAutoRename: botHost.isLocal
+          ? () => runAutoRenameChat({ bot, chat, botHost, suggestTitle, renameChat, queryClient, toast })
           : undefined,
-        onAutoRename: botHost.isLocal ? async () => {
-          try {
-            const { title } = await suggestTitle({ agentId: chat.id });
-            await renameChat({ agentId: chat.id, title });
-            await queryClient.invalidateQueries({ queryKey: ["paseo-bots", "chats", botHost.key, bot.id] });
-            toast.show(t("surface.autoRenamed", { title }), { variant: "success" });
-          } catch (error) {
-            toast.error(t("surface.autoRenameError", { error: errorText(error) }));
-          }
-        } : undefined,
         move: context.pinned || listUi.chatSort !== "manual" ? null : { up: move(-1), down: move(1) },
-        onOpenInPaseo: openAgent && botHost.online ? () => openAgent({ agentId: chat.id, serverId: botHost.key }) : undefined,
+        onOpenInPaseo: openInPaseoAction(navigation, botHost, chat.id),
         onArchive: () => archiveChat(bot, botHost, chat.id, "replace-agent-with-draft", null, chat.workspaceId ?? null),
       }),
     });

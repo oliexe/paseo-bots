@@ -4,7 +4,6 @@ import { createContext, useCallback, useContext, useEffect, useMemo, useRef, use
 import { ActivityIndicator, Platform, Pressable, Text, View, type LayoutRectangle } from "react-native";
 import { nativeTokens, useHover } from "../native";
 import { ui } from "../typography";
-import { tooltip } from "./Tooltip";
 import { useStrings } from "../i18n";
 import { surfaceStrings } from "../i18n/surface";
 
@@ -37,15 +36,6 @@ export type MenuEntry =
       onSelect(): void | Promise<void>;
       /** Label while `onSelect` is running, e.g. "Archiving...". Keeps the menu open until it finishes. */
       pendingLabel?: string;
-    }
-  | {
-      kind: "swatches";
-      label: string;
-      icon?: string;
-      value: string | null;
-      options: readonly { id: string; label: string; color: string }[];
-      clearLabel?: string;
-      onChoose(id: string | null): void;
     }
   | { kind: "header"; label: string; subtitle?: string; leading?: ReactNode }
   | { kind: "separator" };
@@ -356,8 +346,6 @@ export function MenuEntries({ colors, entries, compact, onClose }: { colors: Col
               ) : null}
             </View>
           </View>
-        ) : entry.kind === "swatches" ? (
-          <MenuSwatchesRow key={`swatches-${entry.label}-${index}`} colors={colors} entry={entry} compact={compact} onClose={onClose} />
         ) : (
           <MenuRow key={`${entry.label}-${index}`} colors={colors} entry={entry} compact={compact} onClose={onClose} />
         ),
@@ -366,102 +354,7 @@ export function MenuEntries({ colors, entries, compact, onClose }: { colors: Col
   );
 }
 
-function MenuSwatchesRow({
-  colors,
-  entry,
-  compact,
-  onClose,
-}: {
-  colors: Colors;
-  entry: Extract<MenuEntry, { kind: "swatches" }>;
-  compact: boolean;
-  onClose(): void;
-}) {
-  const dotSize = compact ? 24 : 18;
-  return (
-    <View
-      style={{
-        flexDirection: "row",
-        alignItems: "center",
-        justifyContent: "space-between",
-        gap: compact ? 10 : 8,
-        minHeight: compact ? 48 : 30,
-        marginHorizontal: 4,
-        paddingHorizontal: compact ? 12 : 8,
-        paddingVertical: 4,
-      }}
-    >
-      <View style={{ flexDirection: "row", alignItems: "center", gap: compact ? 12 : 8, flexShrink: 1, minWidth: 0 }}>
-        {entry.icon ? (
-          <View style={{ width: compact ? 20 : 16, alignItems: "center", justifyContent: "center" }}>
-            <Icon name={entry.icon} size={compact ? 18 : 14} color={colors.foregroundMuted} />
-          </View>
-        ) : null}
-        <Text numberOfLines={1} style={{ fontSize: ui(compact ? 16 : 14), lineHeight: compact ? 22 : 18, color: colors.foreground }}>
-          {entry.label}
-        </Text>
-      </View>
-
-      <View style={{ flexDirection: "row", alignItems: "center", gap: compact ? 8 : 5, flexShrink: 0 }}>
-        {entry.options.map((opt) => {
-          const active = entry.value === opt.id;
-          return (
-            <Pressable
-              key={opt.id}
-              accessibilityRole="button"
-              accessibilityLabel={opt.label}
-              accessibilityState={{ selected: active }}
-              {...tooltip(opt.label)}
-              onPress={() => {
-                entry.onChoose(active ? null : opt.id);
-                onClose();
-              }}
-              style={({ pressed }) => ({
-                width: dotSize,
-                height: dotSize,
-                borderRadius: dotSize / 2,
-                backgroundColor: opt.color,
-                alignItems: "center",
-                justifyContent: "center",
-                borderWidth: active ? 2 : 1,
-                borderColor: active ? colors.foreground : "rgba(255,255,255,0.25)",
-                opacity: pressed ? 0.78 : 1,
-              })}
-            >
-              {active ? <Icon name="Check" size={compact ? 12 : 10} color="#ffffff" /> : null}
-            </Pressable>
-          );
-        })}
-
-        {entry.value ? (
-          <Pressable
-            accessibilityRole="button"
-            accessibilityLabel={entry.clearLabel ?? "Clear"}
-            {...tooltip(entry.clearLabel ?? "Clear")}
-            onPress={() => {
-              entry.onChoose(null);
-              onClose();
-            }}
-            style={({ pressed }) => ({
-              width: dotSize,
-              height: dotSize,
-              borderRadius: dotSize / 2,
-              backgroundColor: pressed ? colors.surface2 : colors.surface0,
-              borderWidth: 1,
-              borderColor: colors.border,
-              alignItems: "center",
-              justifyContent: "center",
-            })}
-          >
-            <Icon name="X" size={compact ? 12 : 10} color={colors.foregroundMuted} />
-          </Pressable>
-        ) : null}
-      </View>
-    </View>
-  );
-}
-
-function MenuRow({ colors, entry, compact, onClose }: { colors: Colors; entry: Extract<MenuEntry, { kind?: "item" }>; compact: boolean; onClose(): void }) {
+function MenuRow({ colors, entry, compact, onClose }: { colors: Colors; entry: Exclude<MenuEntry, { kind: "separator" } | { kind: "header" }>; compact: boolean; onClose(): void }) {
   const { hovered, hoverProps } = useHover();
   const [pending, setPending] = useState(false);
   const tint = entry.destructive ? colors.statusDanger : colors.foreground;

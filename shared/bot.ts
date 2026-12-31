@@ -6,7 +6,6 @@ import { botToolsPrompt, QUIET_TOOLS, supportsToolGrants, TOOLS_MCP_NAME } from 
 import { PASEO_MCP_NAME, PASEO_TOOLS_PROMPT } from "./paseo-tools";
 import { renderPlaybooks } from "./playbooks";
 import { MAX_MESSAGE_BOOKMARKS, MessageBookmarkSchema } from "./bookmarks";
-import { TaskHighlightColorSchema } from "./dashboard";
 
 /** Agent label carrying the bot id. Chats are found by filtering on it. */
 export const BOT_LABEL = "paseo-bots.bot";
@@ -234,12 +233,8 @@ export const BotListUiSchema = z.object({
   tab: z.string().nullable().default(null),
   /** Bots shown in Paseo's own sidebar, under Bots, in this order. */
   sidebarBots: z.array(z.string()).default([]),
-  /** Whether the dedicated Overview dashboard entry is shown in Paseo's sidebar. */
-  showDashboard: z.boolean().default(true),
-  /** Per-chat background highlight color in the Overview dashboard, keyed by chat id. */
-  chatHighlights: z.record(z.string(), TaskHighlightColorSchema).default({}),
-  /** Dismissed "<parentChatId>:<childChatId>" sub-task links hidden in the Overview dashboard. */
-  dismissedDelegations: z.array(z.string()).default([]),
+  /** Whether the dedicated Overview dashboard entry is shown in Paseo's sidebar (opt-in). */
+  showDashboard: z.boolean().default(false),
   /** Desktop column widths, like Paseo's resizable sidebar (default 320) and explorer (default 320). */
   listWidth: z.number().default(320),
   panelWidth: z.number().default(320),
