@@ -117,6 +117,15 @@ Open **Skills & Tools** at the bottom of the bot list, then switch items on for 
 
 New bots start as a **Blob**. Under **Identity → Picture**, choose another style (Sprout, Gem, Jelly, Visor, Patch, Pixel, Modern or Orbital), pin a colour, press **New face** for another look, or use your own image.
 
+## Same-host integrations
+
+Trusted clients can call two RPCs on `paseo-bots` through the local Paseo daemon.
+
+- `bots.list` takes `{}` and returns `{ bots: [{ id, name }] }` for active bots on this host.
+- `bots.chat.create` takes `{ botId, title?, agentId?, firstMessage? }` and returns `{ agentId, workspaceId }` for an idle chat with the bot’s settings, memory and tools. Pass the first message to select playbooks, then send it once through the Paseo agent API.
+
+Supply a fresh UUID as `agentId` and reuse it on retries to recover the same active chat. An ID belonging to another bot is rejected. Omit it to create a new chat each time. Integrations should authorize senders before forwarding messages. Separate chats with the same bot share its memory and tool access.
+
 ## Development
 
 ```bash

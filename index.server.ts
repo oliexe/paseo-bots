@@ -20,6 +20,7 @@ import type { PaseoApi } from "./server/paseo";
 import { registerInteractions } from "./server/interactions";
 import { registerHandoffs } from "./server/handoffs";
 import { connectSchedulerHost } from "./server/connection";
+import { registerChatRpcs } from "./server/chats";
 import { ChatControls } from "./server/chat-controls";
 import { DaemonControl } from "./server/daemon-control";
 import { Relay } from "./server/relay";
@@ -105,6 +106,7 @@ export default function contribute(server: PluginServerContext) {
   chats.register(server);
   // Bots' tools and connected apps go through this relay; it reads the saved settings on every call.
   const relay = new Relay(host, BOT_TOOLS);
+  registerChatRpcs(server, host, relay);
   const oauth = new McpOAuth(host, () => relay.start());
   const oauthProxy = new McpOAuthProxy(host, relay, oauth);
   registerMcpOAuthLifecycle(server, host, oauthProxy);
