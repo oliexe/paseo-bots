@@ -88,6 +88,18 @@ describe("chat controls", () => {
     expect(daemon.clearAttention).toHaveBeenCalledWith(["chat-1"]);
   });
 
+  it("neither notifies nor acknowledges other unread turns for a quiet scheduled result", async () => {
+    const { chats, notifier, daemon, host } = controls();
+    (await host.bot("bot-1"))!.notify = "all";
+    const quiet = { ...ended, routineId: "check", quiet: true };
+    await chats.turnEnded(turn(), quiet);
+    expect(notifier.send).not.toHaveBeenCalled();
+    await chats.seen(["chat-1"], true);
+    daemon.clearAttention.mockClear();
+    await chats.turnEnded(turn(), quiet);
+    expect(daemon.clearAttention).not.toHaveBeenCalled();
+  });
+
   it("notifies once the chat is closed or the heartbeat lapses", async () => {
     const { chats, notifier, now } = controls();
     await chats.seen(["chat-1"], true);

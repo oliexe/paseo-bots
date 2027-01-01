@@ -6,6 +6,7 @@ import type { PaseoApi } from "./paseo";
 import type { PluginTurnOutcome } from "@getpaseo/plugin/server";
 import { foldText } from "../shared/activity";
 import { BOT_LABEL, type Bot, type Routine } from "../shared/bot";
+import { quietResult, ROUTINE_VIEW, routineView, runningView, scheduledMessageId, type RoutineView } from "../shared/routine-delivery";
 import { ROUTINE_LABEL } from "../shared/chat";
 import { ROUTINE_RUN_CARD, RoutineRecordSchema, type RoutineRecord, type RoutineRun, type RoutineRunCard } from "../shared/rpc";
 import { decide, localTimeZone } from "../shared/routines";
@@ -140,7 +141,7 @@ export class RoutineScheduler {
   constructor(
     private readonly host: BotsHost,
     private readonly relay: Relay,
-    options: { autoStart?: boolean } = {},
+    private readonly options: { autoStart?: boolean; onFailure?: (routine: Routine, run: RoutineRun) => Promise<void> } = {},
   ) {
     this.detachRoutines = host.attachRoutines(this);
     this.detach = host.onAttach(() => {
@@ -259,7 +260,7 @@ export class RoutineScheduler {
       if (found.status === "running") Object.assign(found, { status: "canceled", endedAt: new Date().toISOString(), error: "Stopped at the user's request." });
       return { ...found };
     });
-    await this.postCard(routine, latest);
+    await this.publishRun(routine, latest);
     return { run: latest, sessionReopened };
   }
 
@@ -277,7 +278,7 @@ export class RoutineScheduler {
         if (found.status === "running") Object.assign(found, { status: "failed", endedAt: new Date().toISOString(), error: "The run's chat was never recorded." });
         return { ...found };
       });
-      await this.postCard(routine, latest);
+      await this.publishRun(routine, latest);
       return { run: latest, sessionReopened: false };
     }
     const paseo = this.host.requirePaseo();
@@ -292,7 +293,7 @@ export class RoutineScheduler {
         if (found.status === "running") Object.assign(found, { status: "canceled", endedAt: new Date().toISOString(), error: "Stopped at the user's request." });
         return { ...found };
       });
-      await this.postCard(routine, latest);
+      await this.publishRun(routine, latest);
       return latest;
     };
     const mine = await this.messageTurn(run.agentId, run.messageId);
@@ -354,10 +355,17 @@ export class RoutineScheduler {
   }
 
   /** A routine chat's turn ended: record how its run went and update the run's card. */
-  async finished(routineId: string, agentId: string, outcome: PluginTurnOutcome, reply: string, turnId?: string | null): Promise<void> {
+  async finished(
+    routineId: string, agentId: string, outcome: PluginTurnOutcome, reply: string, turnId?: string | null,
+    items: readonly { type: string; level?: unknown }[] = [],
+  ): Promise<RoutineRun | void> {
     const waiting = (record: RoutineRecord | undefined) => (record?.runs ?? []).filter((entry) => entry.agentId === agentId && entry.status === "running");
-    const runs = waiting((await this.status()).routines[routineId]);
+    const record = (await this.status()).routines[routineId];
+    const runs = waiting(record);
     // Later turns in a run's chat are just chatting; only the run's own turn counts.
+    // A repeated hook must respect the original decision, even after a restart.
+    const previous = turnId && record?.runs.find((run) => run.agentId === agentId && run.turnId === turnId);
+    if (previous) return previous;
     if (!runs.length) return;
     let target = [...runs].reverse().find((entry) => !entry.messageId);
     if (runs.some((entry) => entry.messageId)) {
@@ -377,20 +385,33 @@ export class RoutineScheduler {
     const run = await this.update((records) => {
       const found = waiting(records[routineId]).find((entry) => entry.id === targetId);
       if (!found) return null;
+      // An interactive card or a user steering this turn takes precedence over silence.
+      const interactive = items.some((item) => item.type === "plugin" || item.type === "error" ||
+        (item.type === "notification" && (item.level === "warning" || item.level === "error"))) ||
+        items.filter((item) => item.type === "user_message").length > 1;
+      const missing = found.delivery && !interactive && outcome.kind === "completed" && !reply.trim();
+      if (found.delivery) {
+        found.turnId = turnId ?? null;
+        found.quiet = !interactive && outcome.kind === "completed" && quietResult(found.delivery, reply);
+      }
       Object.assign(found, {
         endedAt: new Date().toISOString(),
-        status: outcome.kind === "completed" ? "succeeded" : outcome.kind === "canceled" ? "canceled" : "failed",
+        status: missing ? "failed" : outcome.kind === "completed" ? "succeeded" : outcome.kind === "canceled" ? "canceled" : "failed",
         output: reply.trim() ? foldText(reply, 400) : null,
-        error: outcome.kind === "failed" ? outcome.error.message : outcome.kind === "canceled" ? "Stopped before it finished." : null,
+        error: missing ? "No final reply was available. Check the run chat." : outcome.kind === "failed" ? outcome.error.message : outcome.kind === "canceled" ? "Stopped before it finished." : null,
       });
       return { ...found };
     });
     const routine = (await this.host.bots()).flatMap((bot) => bot.routines).find((entry) => entry.id === routineId);
-    if (!run || !routine) return;
+    if (!run) return;
+    if (!routine) {
+      await this.finishView(run);
+      return run;
+    }
     // Only the turn that finalized the run can archive it. Launch and cancel
     // can also project the same final card when they race completion. A
     // same-chat run's chat is the routine's ongoing chat: never archive it.
-    const posted = await this.postCard(routine, run);
+    const posted = await this.publishRun(routine, run);
     if (posted && !run.messageId && routine.archiveRunChat && run.status === "succeeded" && agentId !== routine.resultsChatId) {
       try {
         await this.paseo?.agents.ref(agentId).archive();
@@ -398,6 +419,7 @@ export class RoutineScheduler {
         console.error("paseo-bots: couldn't archive a routine run", error);
       }
     }
+    return run;
   }
 
   private async find(botId: string, routineId: string, needsPrompt = true): Promise<{ bot: Bot; routine: Routine }> {
@@ -419,8 +441,28 @@ export class RoutineScheduler {
     }
   }
 
-  private newChat(bot: Bot, routine: Routine, prompt: string, agentId: string, clientMessageId?: string): Promise<string> {
-    return startChat(this.host, this.relay, bot, { agentId, prompt, title: routine.name, labels: { [ROUTINE_LABEL]: routine.id }, ...(clientMessageId ? { clientMessageId } : {}) });
+  private newChat(bot: Bot, routine: Routine, prompt: string, agentId: string, clientMessageId?: string, view?: RoutineView): Promise<string> {
+    return startChat(this.host, this.relay, bot, {
+      agentId, prompt, title: routine.name, labels: { [ROUTINE_LABEL]: routine.id },
+      ...(clientMessageId ? { clientMessageId } : {}),
+      ...(view ? { metadata: { [ROUTINE_VIEW]: view } } : {}),
+    });
+  }
+
+  /** Never archive a quiet conversation or acknowledge the user's other unread messages. */
+  private async finishView(run: RoutineRun): Promise<void> {
+    if (!run.delivery || !run.agentId || !run.endedAt || !this.paseo) return;
+    try {
+      const agent = this.paseo.agents.ref(run.agentId);
+      if (!agent.setMetadata) return;
+      const snapshot = await agent.refresh();
+      const view = snapshot && routineView(snapshot.agent);
+      if (view?.runId !== run.id || view.state !== "running") return;
+      const state = run.status === "failed" ? "failed" : run.quiet ? "quiet" : null;
+      await agent.setMetadata({ [ROUTINE_VIEW]: state ? { ...view, state, endedAt: run.endedAt } : null });
+    } catch (error) {
+      console.error("paseo-bots: couldn't update routine visibility", error);
+    }
   }
 
   /** Whether the routine's ongoing chat can still take runs: false when it was archived, deleted or is no longer this routine's chat. */
@@ -435,11 +477,19 @@ export class RoutineScheduler {
 
   /** Queue a run in the routine's ongoing chat, behind whatever it is doing; it never interrupts the chat. */
   private async sendToSameChat(run: RoutineRun, prompt: string): Promise<string> {
-    await this.paseo!.agents.ref(run.agentId!).send(prompt, { messageId: run.messageId!, activeTurnBehavior: "queue" });
+    const agent = this.paseo!.agents.ref(run.agentId!);
+    if (run.delivery && agent.setMetadata) {
+      const chat = (await agent.refresh().catch(() => null))?.agent;
+      if (chat) {
+        const view = runningView(run.id, run.startedAt, chat);
+        await agent.setMetadata({ [ROUTINE_VIEW]: view }).catch((error) => console.error("paseo-bots: couldn't mark a scheduled run", error));
+      }
+    }
+    await agent.send(prompt, { messageId: run.messageId!, activeTurnBehavior: "queue" });
     return run.agentId!;
   }
 
-  /** Starts a run in a new chat, or records why it didn't; the results chat gets a card either way. */
+  /** Start a run or record why it could not start. */
   private run(bot: Bot, routine: Routine, trigger: Trigger, due: Date, event?: WebhookEvent, receipt?: string): Promise<RoutineRun> {
     if (this.stopped) return Promise.reject(new Error("The routine scheduler has stopped."));
     const pending = this.startRun(bot, routine, trigger, due, event, receipt);
@@ -450,6 +500,7 @@ export class RoutineScheduler {
 
   private async startRun(bot: Bot, routine: Routine, trigger: Trigger, due: Date, event?: WebhookEvent, receipt?: string): Promise<RoutineRun> {
     let launch = false;
+    const stale: RoutineRun[] = [];
     let reserved: string | null = null;
     let reuseChatId: string | null = null;
     const same = sharesChat(routine);
@@ -475,6 +526,10 @@ export class RoutineScheduler {
       const ongoing = same && record.ongoingChat?.botId === bot.id ? record.ongoingChat.chatId : null;
       reuseChatId = ongoing && await this.openSameChat(bot, routine, ongoing) ? ongoing : null;
       const run: RoutineRun = { id: runId, trigger, scheduledFor: due.toISOString(), startedAt: now, endedAt: null, status: "running", agentId: reuseChatId ?? newUuid(), messageId: same ? routineMessageId(runId) : null, output: null, error: null };
+      if (trigger === "schedule" && routine.delivery && routine.delivery !== "chat") {
+        run.delivery = routine.delivery;
+        if (same) run.messageId = scheduledMessageId(runId, run.delivery);
+      }
       if (same && !reuseChatId) record.ongoingChat = { botId: bot.id, chatId: run.agentId! };
       if (receipt) (record.manualRequests ??= {})[receipt] = run.id;
       if (trigger === "schedule") record.lastRunAt = due.toISOString();
@@ -489,6 +544,7 @@ export class RoutineScheduler {
           if (this.launching.has(entry.id) || await this.working(entry.agentId)) busy++;
           else if (Date.now() - Date.parse(entry.startedAt) > STALE_RUN_MS) {
             Object.assign(entry, { status: "failed", endedAt: now, error: "Paseo stopped before this run reported its result." });
+            if (entry.delivery) stale.push({ ...entry });
           }
         }
         if (busy >= limit) Object.assign(run, { status: "skipped-busy", endedAt: now, agentId: null, messageId: null });
@@ -503,13 +559,17 @@ export class RoutineScheduler {
       if (reserved) this.launching.delete(reserved);
       throw error;
     });
-    if (!launch) { await this.postCard(routine, run); return run; }
+    for (const failed of stale) await this.publishRun(routine, failed);
+    if (!launch) { await this.publishRun(routine, run); return run; }
     try {
       if (this.stopped) throw new Error("Paseo stopped before this run could start.");
       const prompt = runPrompt(routine, event);
+      // Keep messageId reserved for shared-chat cancellation and queue matching.
+      const promptId = run.delivery ? scheduledMessageId(run.id, run.delivery) : run.messageId ?? undefined;
+      const view = run.delivery ? runningView(run.id, run.startedAt) : undefined;
       const agentId = reuseChatId
         ? await this.sendToSameChat(run, prompt)
-        : await this.newChat(bot, routine, prompt, run.agentId!, run.messageId ?? undefined);
+        : await this.newChat(bot, routine, prompt, run.agentId!, promptId, view);
       // Reserve the agent ID on disk before starting it: an immediate turn-ended
       // hook can now find this run, even before create() returns.
       return await this.update((records) => {
@@ -528,12 +588,21 @@ export class RoutineScheduler {
     } finally {
       this.launching.delete(run.id);
       const latest = (await this.status()).routines[routine.id]?.runs.find((entry) => entry.id === run.id);
-      if (latest) await this.postCard(routine, latest);
+      if (latest) await this.publishRun(routine, latest);
     }
   }
 
-  /** Puts (or updates) the run's card in the routine's results chat. */
-  private async postCard(routine: Routine, run: RoutineRun): Promise<boolean> {
+  /** Project a run to its chat list, notifications and optional results card. */
+  private async publishRun(routine: Routine, run: RoutineRun): Promise<boolean> {
+    if (run.delivery) {
+      // A placeholder would already have bumped the results chat before we know the verdict.
+      if (run.status === "running") return false;
+      await this.finishView(run);
+      if (run.quiet) return false;
+      if (run.status === "failed" && run.turnId === undefined) {
+        await this.options.onFailure?.(routine, run).catch((error) => console.error("paseo-bots: couldn't notify about a failed routine", error));
+      }
+    }
     if (!routine.resultsChatId || !this.paseo || run.status === "skipped-busy") return false;
     const chatId = routine.resultsChatId;
     const paseo = this.paseo;
@@ -544,6 +613,7 @@ export class RoutineScheduler {
       // durable state and serialize append calls so a slow "running" write
       // cannot arrive after the final result and leave the card stuck.
       const current = (await this.status()).routines[routine.id]?.runs.find((entry) => entry.id === run.id) ?? run;
+      if (current.quiet) return;
       const data: RoutineRunCard = { routineName: routine.name, trigger: current.trigger, scheduledFor: current.scheduledFor, status: current.status, agentId: current.agentId, output: current.output, error: current.error };
       await paseo.agents.ref(chatId).timeline.append({ type: "plugin", id: current.id, ...ROUTINE_RUN_CARD, data: { ...data } });
       posted = true;
@@ -597,7 +667,7 @@ export class RoutineScheduler {
         await agent
           .respondToPermission({ requestId: permission.id, response: { behavior: "deny", interrupt: true, message: "Nobody was there to approve it, so this routine run was stopped." } })
           .catch((error: unknown) => console.error("paseo-bots: couldn't stop a run that waited for approval", error));
-        await this.postCard(routine, failed);
+        await this.publishRun(routine, failed);
       }
     }
     for (const id of this.waitingSince.keys()) if (!waiting.has(id)) this.waitingSince.delete(id);

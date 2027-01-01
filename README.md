@@ -98,6 +98,10 @@ Under **Routines** in a bot's settings, press **New routine** and give it a prom
 
 Set **Chat for each run** to **Same chat** when a routine should keep one conversation, such as a briefing or reminder the person may answer: the first run opens the routine's chat, and later runs queue in it behind whatever it is doing, so the chat keeps its context. If that chat is archived or gone, the next run opens a new one and uses it from then on. Webhook routines always get a new chat for each run.
 
+Enable **Show scheduled reports only** to keep prompts and intermediate steps out of the built-in Bots chat. The final reply stays in its original chat, with **Show run details** for the full turn. A reply consisting only of `NO_REPLY`, `[NO_REPLY]`, `NO_REPLAY`, `[SILENT]` or `HEARTBEAT_OK` stays in run history without a new row, activity bump, results card or notification. Open the chat from **Runs** to inspect it. The optional results chat gets a summary card only after a visible result. Failures and requests for approval stay visible.
+
+This option is off by default. **Run now**, webhooks, follow-up messages and Paseo's native chat keep their usual behavior. Notification preferences still apply.
+
 Routines run on the Paseo host while the daemon is up, and need the `paseo` CLI on its `PATH`. Webhooks accept `POST` from that computer only.
 
 ### Teams

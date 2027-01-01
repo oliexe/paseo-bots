@@ -26,6 +26,8 @@ import { sentAttachments } from "../sent-attachments";
 import { canSpeak, speak, stopSpeaking } from "../speech";
 import { ui } from "../typography";
 import type { ChatState } from "../useChat";
+import { ROUTINE_LABEL } from "../../shared/chat";
+import { routineEntries } from "./stream/routines";
 import { PermissionCard } from "./Permission";
 import { FindBar } from "./FindBar";
 import { applyAgentStepsLevel, buildRows, chatKeyboardDismissMode, DEFAULT_AGENT_STEPS_LEVEL, findRows, layoutStream, retainLayout, type AgentStepsLevel, type StreamEntry, type StreamLayout, type StreamLayoutItem, type StreamRow } from "./stream/model";
@@ -172,7 +174,17 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
     [hasPlayAudio],
   );
   const stableSendToAgent = useMemo(() => (text: string) => callbacksRef.current.sendToAgent(text), []);
-  const running = isTurnRunning(chat);
+  const [detailsFor, setDetailsFor] = useState<string | null>(null);
+  const expanded = detailsFor === agentId;
+  const busy = isTurnRunning(chat);
+  const routine = chat.agent?.labels?.[ROUTINE_LABEL];
+  const activeTurnId = chat.agent?.activeTurn?.turnId;
+  const projection = useMemo(() => routine
+    ? routineEntries(chat.entries as unknown as StreamEntry[], busy, activeTurnId)
+    : null, [routine, chat.entries, busy, activeTurnId]);
+  const raw = expanded || !!revealBookmark || !!chat.agent?.pendingPermissions?.length || chat.agent?.status === "error";
+  const visible = !raw && projection ? projection.entries : (chat.entries as unknown as StreamEntry[]);
+  const running = busy && (raw || !projection?.working);
   const waitingOn = agentWaitingOn(chat.agent);
   // Android scrolls the native text caret into view without accounting for
   // inversion, so an inverted list moves the field away with each edit.
@@ -182,10 +194,10 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
   useEffect(() => () => { if (scrollRetry.current.timer) clearTimeout(scrollRetry.current.timer); }, []);
   const previousLayout = useRef<StreamLayout | null>(null);
   const layout = useMemo(() => {
-    const next = retainLayout(previousLayout.current, layoutStream(applyAgentStepsLevel(buildRows(chat.entries as unknown as StreamEntry[], running), stepsLevel), running));
+    const next = retainLayout(previousLayout.current, layoutStream(applyAgentStepsLevel(buildRows(visible, running), stepsLevel), running));
     previousLayout.current = next;
     return next;
-  }, [chat.entries, running, stepsLevel]);
+  }, [visible, running, stepsLevel]);
   const data = useMemo(() => (inverted ? [...layout.items].reverse() : layout.items), [layout.items, inverted]);
   const permissions = chat.agent?.pendingPermissions ?? EMPTY_PERMISSIONS;
   const cwd = chat.agent?.cwd;
@@ -539,9 +551,9 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
   const latestCopy = layout.auxiliaryFooter?.copy ?? "";
   const wasRunning = useRef(running);
   useEffect(() => {
-    if (wasRunning.current && !running && voice?.readReplies && latestCopy) speak(latestCopy, latestCopy, voice.name);
+    if (wasRunning.current && !busy && voice?.readReplies && latestCopy) speak(latestCopy, latestCopy, voice.name);
     wasRunning.current = running;
-  }, [running, voice, latestCopy]);
+  }, [busy, running, voice, latestCopy]);
   useEffect(() => () => stopSpeaking(), []);
 
   const renderItem = useCallback(({ item }: ListRenderItemInfo<StreamLayoutItem>) => <StreamItem item={item} context={context} typeVersion={typeVersion} />, [context, typeVersion]);
@@ -589,6 +601,11 @@ export function ChatStream({ colors, theme, chat, api, agentId, compact, platfor
         },
       } : {})}
     >
+      {projection?.hasDetails && !revealBookmark && !permissions.length && chat.agent?.status !== "error" ? (
+        <View style={{ alignSelf: "center", paddingVertical: 4 }}>
+          <SecondaryButton colors={colors} label={expanded ? t("stream.hideRunDetails") : t("stream.showRunDetails")} onPress={() => setDetailsFor(expanded ? null : agentId)} />
+        </View>
+      ) : null}
       {revealBookmark ? <View style={{ padding: 10, gap: 8, flexDirection: "row", flexWrap: "wrap", alignItems: "center", borderBottomWidth: 1, borderBottomColor: colors.border }}>
         <Text style={{ flex: 1, minWidth: 160, color: colors.foregroundMuted, fontSize: ui(13) }}>{chat.error ? t("stream.savedLoadFailed") : bookmarkPages >= bookmarkBudget ? t("stream.searchedPages", { pages: bookmarkPages }) : t("stream.findingSaved")}</Text>
         {bookmarkPages >= bookmarkBudget ? <SecondaryButton colors={colors} label={t("stream.keepLooking")} onPress={() => setBookmarkBudget((value) => value + 25)} /> : null}

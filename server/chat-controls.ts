@@ -1,4 +1,6 @@
 import type { PluginHookEvents, PluginServerContext } from "@getpaseo/plugin/server";
+import type { Routine } from "../shared/bot";
+import type { RoutineRun } from "../shared/rpc";
 import { replyNotification } from "../shared/notify";
 import { chatCapabilitiesRpc, chatConfigureRpc, chatRenameRpc, chatSeenRpc, chatSuggestTitleRpc, chatSwitchProviderRpc } from "../shared/rpc";
 import type { EndedTurn } from "./activity";
@@ -80,9 +82,22 @@ export class ChatControls {
     return seenAt !== undefined && this.now() - seenAt <= WATCHED_MS;
   }
 
+  /** Startup failures and approval timeouts need a notice even when no failed turn hook fires. */
+  async routineFailed(routine: Routine, run: RoutineRun): Promise<void> {
+    if (!this.notifier || !run.error) return;
+    const bot = (await this.host.bots()).find((item) => item.routines.some((entry) => entry.id === routine.id));
+    if (!bot || bot.notify !== "all" || (run.agentId && this.isWatched(run.agentId))) return;
+    await this.notifier.send({
+      title: `${bot.name} · ${routine.name}`.slice(0, 160),
+      body: run.error.slice(0, 280),
+      key: `routine-failed:${run.id}`,
+      open: { type: "screen", screenId: "bot-routines", params: { botId: bot.id } },
+    });
+  }
+
   /** After a bot chat's turn: clear the dot if someone is reading it, otherwise notify. */
   async turnEnded(event: TurnEvent, ended: EndedTurn | null): Promise<void> {
-    if (!ended) return;
+    if (!ended || ended.quiet) return;
     if (this.isWatched(event.agent.id)) {
       await this.daemon.clearAttention([event.agent.id]).catch(() => {});
       return;
@@ -96,9 +111,9 @@ export class ChatControls {
       chatTitle: ended.title,
       routine: ended.routineId !== null,
       background: await this.inBackground(event.agent),
-      outcome: event.outcome.kind,
+      outcome: ended.routineError ? "failed" : event.outcome.kind,
       reply: ended.reply,
-      error: event.outcome.kind === "failed" ? event.outcome.error.message : null,
+      error: ended.routineError ?? (event.outcome.kind === "failed" ? event.outcome.error.message : null),
       turnId: event.turnId,
     });
     if (!notification) return;
