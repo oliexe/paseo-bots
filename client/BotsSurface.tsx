@@ -8,6 +8,7 @@ import { useSyncExternalStore, useEffect, useMemo, useRef, useState, type Mutabl
 import { ActivityIndicator, BackHandler, Dimensions, type LayoutRectangle, Platform, Pressable, Text, View } from "react-native";
 import { randomSeed } from "../shared/avatar";
 import { applyDefaults, DEFAULT_AUTO_RENAME, DEFAULT_BOT_DEFAULTS, DEFAULT_BOT_LIST_UI, defaultModel, EMPTY_LIBRARY, newBotId, newGroupId, presetFromBot, pushHistory, type Bot, type BotGroup, type BotListUi, type Library } from "../shared/bot";
+import { pruneHighlightsForBot } from "../shared/dashboard";
 import { revealBot, saveTeam, teamTabs, withoutBot } from "../shared/groups";
 import { addImportedBots } from "../shared/library";
 import { autoRenameModelLabel, chatSettingsDrift, displayTitle, formatProviderModel, startBotChat, syncBotWorkspaceTitle } from "../shared/chat";
@@ -512,6 +513,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
         ...current,
         collapsed: current.collapsed.filter((id) => id !== bot.id),
         pinnedChats: current.pinnedChats.filter((pin) => pin.botId !== bot.id),
+        chatHighlights: pruneHighlightsForBot(current.chatHighlights ?? [], bot.id),
         sidebarBots: current.sidebarBots.filter((id) => id !== bot.id),
         chatOrder,
       };

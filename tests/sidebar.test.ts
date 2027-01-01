@@ -199,6 +199,7 @@ describe("bot list UI state", () => {
       collapsed: [],
       pinnedCollapsed: false,
       pinnedChats: [],
+      chatHighlights: [],
       sidebarBots: [],
       showDashboard: false,
       chatOrder: {},

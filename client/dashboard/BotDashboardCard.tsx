@@ -3,7 +3,12 @@ import { useEffect, useMemo, useState } from "react";
 import { Pressable, Text, View, type LayoutRectangle } from "react-native";
 import { defaultModel, type Bot } from "../../shared/bot";
 import { displayTitle } from "../../shared/chat";
-import { matchesDashboardFilter, sortDashboardChats, type DashboardFilter } from "../../shared/dashboard";
+import {
+  matchesDashboardFilter,
+  sortDashboardChats,
+  type ChatHighlightColor,
+  type DashboardFilter,
+} from "../../shared/dashboard";
 import { Avatar } from "../Avatar";
 import type { BotChat } from "../chat-directory";
 import { useBotChats, useBotHost, useProviders, type LocalHost } from "../data";
@@ -35,6 +40,7 @@ export interface BotDashboardCardProps {
   filter: DashboardFilter;
   showClosed: boolean;
   pinnedChatIds: readonly string[];
+  highlightByChat: ReadonlyMap<string, ChatHighlightColor>;
   onOpenChat(input: { botId: string; chatId: string | null; title: string }): void;
   onOpenBotSettings(): void;
   onTogglePinChat(botId: string, chatId: string): void;
@@ -53,6 +59,7 @@ export function BotDashboardCard({
   filter,
   showClosed,
   pinnedChatIds,
+  highlightByChat,
   onOpenChat,
   onOpenBotSettings,
   onTogglePinChat,
@@ -269,6 +276,7 @@ export function BotDashboardCard({
                 chat={chat}
                 lamp={lamp}
                 pinned={pinned}
+                highlight={highlightByChat.get(chat.id)}
                 compact={compact}
                 colors={colors}
                 tokens={tokens}

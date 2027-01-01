@@ -4,6 +4,7 @@ import type { QueryClient } from "@tanstack/react-query";
 import { useCallback, useRef, useState, type MutableRefObject } from "react";
 import { DEFAULT_AUTO_RENAME, DEFAULT_BOT_LIST_UI, type Bot, type BotListUi } from "../shared/bot";
 import { autoRenameModelLabel, displayTitle } from "../shared/chat";
+import { MAX_CHAT_HIGHLIGHTS, pruneHighlightsForChat } from "../shared/dashboard";
 import { chatTranscript } from "../shared/transcript";
 import { archiveBotChat } from "./chat-archive";
 import type { BotHost, useProviders } from "./data";
@@ -57,7 +58,7 @@ export function useBotListUi(
   return { listUi, currentUi, updateUi };
 }
 
-/** Builds the reversible unpin callback expected by `archiveBotChat`. */
+/** Builds the reversible unpin + highlight-prune callback expected by `archiveBotChat`. */
 export function makeArchiveUnpin(
   currentUi: () => BotListUi,
   updateUi: (mutate: (current: BotListUi) => BotListUi) => void,
@@ -65,19 +66,38 @@ export function makeArchiveUnpin(
   chatId: string,
 ): () => (() => void) | null {
   return () => {
-    const pins = currentUi().pinnedChats;
-    const pinIndex = pins.findIndex((pin) => pin.botId === botId && pin.chatId === chatId);
-    if (pinIndex < 0) return null;
+    const ui = currentUi();
+    const pinIndex = ui.pinnedChats.findIndex((pin) => pin.botId === botId && pin.chatId === chatId);
+    const highlights = ui.chatHighlights ?? [];
+    const highlightIndex = highlights.findIndex((entry) => entry.chatId === chatId);
+    const removedHighlight = highlightIndex >= 0 ? highlights[highlightIndex] : undefined;
+    if (pinIndex < 0 && !removedHighlight) return null;
     updateUi((current) => ({
       ...current,
-      pinnedChats: current.pinnedChats.filter((pin) => !(pin.botId === botId && pin.chatId === chatId)),
+      pinnedChats:
+        pinIndex >= 0
+          ? current.pinnedChats.filter((pin) => !(pin.botId === botId && pin.chatId === chatId))
+          : current.pinnedChats,
+      chatHighlights: removedHighlight ? pruneHighlightsForChat(current.chatHighlights ?? [], chatId) : (current.chatHighlights ?? []),
     }));
     return () => {
       updateUi((current) => {
-        if (current.pinnedChats.some((pin) => pin.botId === botId && pin.chatId === chatId)) return current;
-        const next = [...current.pinnedChats];
-        next.splice(Math.min(pinIndex, next.length), 0, { botId, chatId });
-        return { ...current, pinnedChats: next };
+        let pinnedChats = current.pinnedChats;
+        if (pinIndex >= 0 && !pinnedChats.some((pin) => pin.botId === botId && pin.chatId === chatId)) {
+          const nextPins = [...pinnedChats];
+          nextPins.splice(Math.min(pinIndex, nextPins.length), 0, { botId, chatId });
+          pinnedChats = nextPins;
+        }
+        let chatHighlights = current.chatHighlights ?? [];
+        if (removedHighlight && !chatHighlights.some((entry) => entry.chatId === chatId)) {
+          const nextHighlights = [...chatHighlights];
+          nextHighlights.splice(Math.min(highlightIndex, nextHighlights.length), 0, removedHighlight);
+          chatHighlights =
+            nextHighlights.length > MAX_CHAT_HIGHLIGHTS
+              ? nextHighlights.slice(nextHighlights.length - MAX_CHAT_HIGHLIGHTS)
+              : nextHighlights;
+        }
+        return { ...current, pinnedChats, chatHighlights };
       });
     };
   };

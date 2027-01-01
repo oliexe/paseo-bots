@@ -49,6 +49,14 @@ export const dashboardStrings = defineStrings({
         unpinChat: "Unpin chat",
       },
       menu: {
+        highlight: "Highlight",
+        clearHighlight: "Clear highlight",
+        colors: {
+          red: "Red",
+          yellow: "Yellow",
+          blue: "Blue",
+          green: "Green",
+        },
         copyFailed: "Couldn't copy to clipboard",
       },
       time: {
@@ -118,6 +126,14 @@ export const dashboardStrings = defineStrings({
         unpinChat: "取消置顶",
       },
       menu: {
+        highlight: "高亮提示",
+        clearHighlight: "取消高亮",
+        colors: {
+          red: "红色",
+          yellow: "黄色",
+          blue: "蓝色",
+          green: "绿色",
+        },
         copyFailed: "无法复制到剪贴板",
       },
       time: {
@@ -187,6 +203,14 @@ export const dashboardStrings = defineStrings({
         unpinChat: "고정 해제",
       },
       menu: {
+        highlight: "강조 표시",
+        clearHighlight: "강조 해제",
+        colors: {
+          red: "빨강",
+          yellow: "노랑",
+          blue: "파랑",
+          green: "초록",
+        },
         copyFailed: "클립보드에 복사하지 못했어요",
       },
       time: {
@@ -256,6 +280,14 @@ export const dashboardStrings = defineStrings({
         unpinChat: "Desfijar conversación",
       },
       menu: {
+        highlight: "Resaltar",
+        clearHighlight: "Quitar resaltado",
+        colors: {
+          red: "Rojo",
+          yellow: "Amarillo",
+          blue: "Azul",
+          green: "Verde",
+        },
         copyFailed: "No se pudo copiar al portapapeles",
       },
       time: {
