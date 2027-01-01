@@ -5,6 +5,7 @@ export const navStrings = defineStrings({
   resources: {
     en: {
       bots: "Bots",
+      dashboard: "Overview",
       backToBots: "Back to Bots",
       routines: "Routines",
       screens: {
@@ -15,6 +16,7 @@ export const navStrings = defineStrings({
       },
       commands: {
         openBots: "Open Bots",
+        openDashboard: "Open Bots overview",
         openLatestBotChat: "Open latest bot chat",
         newBot: "New bot",
         toggleModelPicker: "Toggle model picker",
@@ -29,6 +31,7 @@ export const navStrings = defineStrings({
     },
     "zh-CN": {
       bots: "机器人",
+      dashboard: "机器人总览",
       backToBots: "返回机器人",
       routines: "例行任务",
       screens: {
@@ -39,6 +42,7 @@ export const navStrings = defineStrings({
       },
       commands: {
         openBots: "打开机器人",
+        openDashboard: "打开机器人总览",
         openLatestBotChat: "打开最近的机器人聊天",
         newBot: "新建机器人",
         toggleModelPicker: "切换模型选择器",
@@ -53,6 +57,7 @@ export const navStrings = defineStrings({
     },
     "ko": {
       bots: "Bots",
+      dashboard: "봇 개요",
       backToBots: "Bots로 돌아가기",
       routines: "루틴",
       screens: {
@@ -63,6 +68,7 @@ export const navStrings = defineStrings({
       },
       commands: {
         openBots: "Bots 열기",
+        openDashboard: "봇 개요 열기",
         openLatestBotChat: "최근 봇 채팅 열기",
         newBot: "새 봇",
         toggleModelPicker: "모델 선택기 열기·닫기",
@@ -77,6 +83,7 @@ export const navStrings = defineStrings({
     },
     es: {
       bots: "Bots",
+      dashboard: "Resumen",
       backToBots: "Volver a Bots",
       routines: "Rutinas",
       screens: {
@@ -87,6 +94,7 @@ export const navStrings = defineStrings({
       },
       commands: {
         openBots: "Abrir Bots",
+        openDashboard: "Abrir resumen de Bots",
         openLatestBotChat: "Abrir el último chat del bot",
         newBot: "Bot nuevo",
         toggleModelPicker: "Mostrar u ocultar el selector de modelo",

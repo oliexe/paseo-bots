@@ -233,6 +233,8 @@ export const BotListUiSchema = z.object({
   tab: z.string().nullable().default(null),
   /** Bots shown in Paseo's own sidebar, under Bots, in this order. */
   sidebarBots: z.array(z.string()).default([]),
+  /** Whether the dedicated Overview dashboard entry is shown in Paseo's sidebar (opt-in). */
+  showDashboard: z.boolean().default(false),
   /** Desktop column widths, like Paseo's resizable sidebar (default 320) and explorer (default 320). */
   listWidth: z.number().default(320),
   panelWidth: z.number().default(320),

@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { defineStrings, tr } from "../client/i18n";
 import { chatStrings } from "../client/i18n/chat";
+import { dashboardStrings } from "../client/i18n/dashboard";
 import { libraryStrings } from "../client/i18n/library";
 import { navStrings } from "../client/i18n/nav";
 import { panelStrings } from "../client/i18n/panel";
@@ -29,6 +30,7 @@ describe("plugin strings without Paseo's runtime", () => {
     ["surface", surfaceStrings],
     ["library", libraryStrings],
     ["chat", chatStrings],
+    ["dashboard", dashboardStrings],
     ["panel", panelStrings],
   ] as const)("ships English, Simplified Chinese, Korean and Spanish in %s", (_, messages) => {
     // defineTranslations validates translation keys and placeholders when each module loads.
