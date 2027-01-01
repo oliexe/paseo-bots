@@ -1,3 +1,4 @@
+import { ROUTINE_LABEL } from "../shared/chat";
 import type { PaseoAgent, PaseoApi } from "./paseo";
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { useRpc } from "@getpaseo/plugin/client";
@@ -449,7 +450,9 @@ export function useChat(api: PaseoApi | null, agentId: string | null, restoreCar
       const before = startCursor;
       setState((current) => (current.hasOlder ? { ...current, loadingOlder: true } : current));
       void handle.timeline
-        .refetch({ direction: "before", cursor: before, projection: "projected", limit: TIMELINE_PAGE_SIZE })
+        .refetch({ direction: "before", cursor: before, projection: "projected", limit: TIMELINE_PAGE_SIZE,
+          // A scheduled turn's prompt carries its delivery mode, including on older pages.
+          ...(agent?.labels?.[ROUTINE_LABEL] ? { wholeTurns: true } : {}) })
         .then((page) => {
           if (disposed) return;
           if (endCursor?.epoch !== before.epoch) {

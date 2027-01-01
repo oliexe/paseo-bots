@@ -111,7 +111,7 @@ export default function contribute(server: PluginServerContext) {
   const oauthProxy = new McpOAuthProxy(host, relay, oauth);
   registerMcpOAuthLifecycle(server, host, oauthProxy);
   void relay.start().catch((error: unknown) => console.error("paseo-bots: couldn't start the relay", error));
-  const scheduler = new RoutineScheduler(host, relay);
+  const scheduler = new RoutineScheduler(host, relay, { onFailure: (routine, run) => chats.routineFailed(routine, run) });
   const journal = new MemoryJournal();
   const commands = new CommandAllowlist();
   // Every handler and hook receives the plugin's Paseo API; features that start chats need it.

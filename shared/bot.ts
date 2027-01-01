@@ -1,3 +1,4 @@
+import { DeliverySchema } from "./routine-delivery";
 import { validTimeZone } from "./routine-time";
 import { defineSettings } from "@getpaseo/plugin";
 import { z } from "zod";
@@ -121,6 +122,8 @@ const RoutineSchema = z.object({
   /** Runs share one ongoing chat instead of a new chat each run. Absent (older routines) means a new chat each run; webhook routines always get a new chat. */
   sameChat: z.boolean().optional(),
   archiveRunChat: z.boolean().optional(),
+  /** Only scheduled runs opt in. Existing routines keep normal chat behavior. */
+  delivery: DeliverySchema.optional(),
   createdAt: z.string(),
 });
 export type Routine = z.infer<typeof RoutineSchema>;

@@ -193,6 +193,87 @@ describe("the routine scheduler", () => {
     return { ...f, agents, make, sent, created, archived, withdrawn, reloaded };
   }
 
+  async function scheduled(f: Awaited<ReturnType<typeof fixture>>) {
+    const routine = (await f.host.bot("bot-r"))!.routines[0]!;
+    routine.createdAt = new Date(Date.now() - 60_000).toISOString();
+    routine.schedule = { kind: "once", at: new Date(Date.now() - 1_000).toISOString() };
+    await (f.scheduler as unknown as { tick(): Promise<void> }).tick();
+    return (await f.scheduler.status()).routines[routine.id]!.runs.at(-1)!;
+  }
+
+  it("defers the results card and retains silent history across a scheduler restart", async () => {
+    const f = await fixture("rt-quiet");
+    const task = (await f.host.bot("bot-r"))!.routines[0]!;
+    Object.assign(task, { delivery: "report", resultsChatId: "results", archiveRunChat: true });
+    const append = vi.fn(), archive = vi.fn();
+    const agent = { metadata: {} as Record<string, unknown> };
+    f.host.attach({ agents: { ref: () => ({
+      refresh: async () => ({ agent }), archive, timeline: { append },
+      setMetadata: async (patch: object) => Object.assign(agent.metadata, patch),
+    }) } } as never);
+    const { ROUTINE_VIEW, scheduledMessageId } = await import("../shared/routine-delivery");
+    f.launch.newChat = async (_bot, _task, _prompt, id, messageId?: string, view?: { runId: string }) => {
+      if (!view) return id;
+      expect(messageId).toBe(scheduledMessageId(view.runId, "report"));
+      agent.metadata[ROUTINE_VIEW] = view;
+      return id;
+    };
+    const { RoutineScheduler } = await import("../server/scheduler");
+    const run = await scheduled(f);
+    expect(run).toMatchObject({ status: "running", delivery: "report", messageId: null });
+    expect(append).not.toHaveBeenCalled();
+    task.delivery = "chat";
+    await f.scheduler.stop();
+    const restarted = new RoutineScheduler(f.host, f.relay, { autoStart: false });
+    (restarted as unknown as typeof f.launch).newChat = f.launch.newChat;
+    try {
+      const finish = () => restarted.finished(task.id, run.agentId!, { kind: "completed" }, "NO_REPLY", "t1");
+      expect(await finish()).toMatchObject({ quiet: true, status: "succeeded", output: "NO_REPLY" });
+      expect(await finish()).toMatchObject({ quiet: true, turnId: "t1" });
+      expect(agent.metadata[ROUTINE_VIEW]).toMatchObject({ state: "quiet", activityAt: null });
+      expect(append).not.toHaveBeenCalled();
+      expect(archive).not.toHaveBeenCalled();
+      expect(await restarted.finished(task.id, run.agentId!, { kind: "completed" }, "A follow-up", "t2")).toBeUndefined();
+      task.delivery = "report";
+      await restarted.runNow("bot-r", task.id);
+      expect(append).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({ trigger: "manual", status: "running" }) }));
+    } finally { await restarted.stop(); f.relay.stop(); }
+  });
+
+  it("delivers only the scheduled turn of a shared chat, leaving manual runs alone", async () => {
+    const f = await sameChatFixture("rt-same-report");
+    const task = (await f.host.bot("bot-r"))!.routines[0]!;
+    task.delivery = "report";
+    try {
+      const run = await scheduled(f);
+      expect(run.messageId).toBe(`bots-scheduled-report-${run.id}`);
+      expect(await f.scheduler.finished(task.id, run.agentId!, { kind: "completed" }, "NO_REPLY", "user")).toBeUndefined();
+      expect(await f.scheduler.finished(task.id, run.agentId!, { kind: "completed" }, "Results", "turn-1")).toMatchObject({ quiet: false, output: "Results" });
+      const manual = (await f.scheduler.runNow("bot-r", task.id)).run;
+      expect(manual.delivery).toBeUndefined();
+      expect(manual.messageId).toBe(`bots-routine-${manual.id}`);
+    } finally { await f.close(); }
+  });
+
+  it.each(["failed", "missing", "report"])("keeps a %s scheduled result visible and posts the terminal card", async (kind) => {
+    const f = await fixture("rt-card-" + kind);
+    const task = (await f.host.bot("bot-r"))!.routines[0]!;
+    Object.assign(task, { delivery: "report", resultsChatId: "results" });
+    const append = vi.fn();
+    f.host.attach({ agents: { ref: () => ({ timeline: { append } }) } } as never);
+    try {
+      const run = await scheduled(f);
+      expect(append).not.toHaveBeenCalled();
+      const outcome = kind === "failed" ? { kind: "failed" as const, error: { message: "Unavailable" } } : { kind: "completed" as const };
+      const reply = kind === "missing" ? "" : kind === "failed" ? "NO_REPLY" : "Report";
+      const result = await f.scheduler.finished(task.id, run.agentId!, outcome, reply, "t");
+      const status = kind === "report" ? "succeeded" : "failed";
+      expect(result).toMatchObject({ status, quiet: false });
+      expect(append).toHaveBeenCalledTimes(1);
+      expect(append).toHaveBeenCalledWith(expect.objectContaining({ id: run.id, data: expect.objectContaining({ status }) }));
+    } finally { await f.close(); }
+  });
+
   it("records a turn that finishes before agent creation returns", async () => {
     const f = await fixture("rt-fast");
     f.launch.newChat = async (_bot, _routine, _prompt, agentId) => {
@@ -363,6 +444,29 @@ describe("the routine scheduler", () => {
     const latest = async () => (await f.scheduler.status()).routines[id]!.runs.find((entry) => entry.id === run.id)!;
     return { ...f, check, latest, wait: PERMISSION_WAIT_MS };
   }
+
+  it("notifies once if a background run exceeds the approval deadline", async () => {
+    const f = await sameChatFixture("rt-quiet-wait");
+    const task = (await f.host.bot("bot-r"))!.routines[0]!;
+    task.delivery = "report";
+    const onFailure = vi.fn(async () => {});
+    const { PERMISSION_WAIT_MS, RoutineScheduler } = await import("../server/scheduler");
+    try {
+      const run = await scheduled(f);
+      f.make(run.agentId!).agent.pendingPermissions = [{ id: "approval" }];
+      await f.scheduler.stop();
+      const restarted = new RoutineScheduler(f.host, f.relay, { autoStart: false, onFailure });
+      const check = async (now: number) => restarted.failUnattended((await f.host.values())!.bots, (await restarted.status()).routines, now);
+      try {
+        const start = Date.now();
+        await check(start);
+        expect(onFailure).not.toHaveBeenCalled();
+        await check(start + PERMISSION_WAIT_MS);
+        await check(start + 2 * PERMISSION_WAIT_MS);
+        expect(onFailure).toHaveBeenCalledExactlyOnceWith(task, expect.objectContaining({ status: "failed", id: run.id }));
+      } finally { await restarted.stop(); }
+    } finally { await f.close(); }
+  });
 
   it("fails an unattended run that nobody approves in time, so the routine can run again", async () => {
     const f = await waitingRun("rt-unattended", "schedule");
