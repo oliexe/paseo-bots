@@ -106,10 +106,9 @@ export function resolveEnterKey(
   if (isImeComposing(event)) return null;
   if (event.key !== "Enter" || !context.submitOnEnter || event.shiftKey) return null;
   const modified = Boolean(event.metaKey || event.ctrlKey);
-  if ((context.sendShortcut ?? DEFAULT_SEND_SHORTCUT) === "mod-enter") {
-    // Enter inserts a newline; only Cmd/Ctrl+Enter sends, or queues while the agent runs.
-    if (!modified) return null;
-  }
+  // Enter inserts a newline; Cmd/Ctrl+Enter is the one send key and always takes the
+  // default action, like Paseo's resolveMessageInputEnterAction.
+  if ((context.sendShortcut ?? DEFAULT_SEND_SHORTCUT) === "mod-enter") return modified ? "default" : null;
   if (modified && context.running && context.canQueue) return "alternate";
   return "default";
 }

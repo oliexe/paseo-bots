@@ -79,7 +79,7 @@ You can also ask a bot to do the setup, for example "Create a research team of t
 - Search by bot details or chat title in the sidebar. Collapse the sidebar to keep bot avatars and status indicators visible.
 - In an existing chat, choose **⋯ → Archive chat** to archive just that conversation immediately.
 - Use the model picker to manage profiles and provider options. Bots remembers your selection per bot on this device. On supported local hosts you can switch providers with your next message. **Shift+Tab** cycles modes.
-- The composer follows Paseo's **Settings → Send shortcut**. With **Enter**, Enter sends and Shift+Enter inserts a newline; with **Cmd/Ctrl+Enter**, Enter inserts a newline and only Cmd/Ctrl+Enter sends. The **Default send** setting (Interrupt, Steer, Queue) applies while a bot is working.
+- The composer follows Paseo's **Settings → Send shortcut**. With **Enter**, Enter sends and Shift+Enter inserts a newline; with **Cmd/Ctrl+Enter**, Enter inserts a newline and only Cmd/Ctrl+Enter sends. Either way, the send key uses the **Default send** setting (Interrupt, Steer, Queue) while a bot is working.
 
 - Pin bots and chats, search bots, save messages, and use **Find in chat**.
 - Bots can ask you things with cards: confirmations, choices, forms and editable drafts.

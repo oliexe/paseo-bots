@@ -116,7 +116,8 @@ describe("enter key", () => {
     expect(resolveEnterKey({ key: "Enter", ctrlKey: true }, modEnter)).toBe("default");
     expect(resolveEnterKey({ key: "Enter", shiftKey: true }, modEnter)).toBeNull();
     expect(resolveEnterKey({ key: "Enter", metaKey: true, shiftKey: true }, modEnter)).toBeNull();
-    expect(resolveEnterKey({ key: "Enter", metaKey: true }, { ...modEnter, running: true })).toBe("alternate");
+    // Cmd/Ctrl+Enter is the only send key, so it applies Default send even while the bot works.
+    expect(resolveEnterKey({ key: "Enter", metaKey: true }, { ...modEnter, running: true })).toBe("default");
     expect(resolveEnterKey({ key: "Enter", metaKey: true }, { ...modEnter, running: true, canQueue: false })).toBe("default");
     expect(resolveEnterKey({ key: "Enter" }, { ...modEnter, submitOnEnter: false })).toBeNull();
     expect(resolveEnterKey({ key: "Enter", metaKey: true }, { ...modEnter, submitOnEnter: false })).toBeNull();
