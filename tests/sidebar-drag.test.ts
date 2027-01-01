@@ -505,3 +505,53 @@ describe("listenForSidebarBotReorder", () => {
     dispose();
   });
 });
+
+describe("listenForSidebarChatReorder (hoisted pinned row height)", () => {
+  it("reorders two-line hoisted pinned rows down and up and clamps to section bounds", async () => {
+    vi.useFakeTimers();
+    const harness = createHarness(["p1", "p2", "p3"], { scrollHeight: 400, clientHeight: 300 });
+    // Adjust rows to simulate two-line hoisted pinned rows: height 56px, gap 2px (span 58px)
+    harness.rows.forEach((entry, index) => {
+      const top = index * 58;
+      entry.row.getBoundingClientRect = () => ({ top, bottom: top + 56 });
+    });
+    const { listenForSidebarChatReorder } = await import("../client/web");
+    const states: SidebarChatDragState[] = [];
+    const onDrop = vi.fn();
+
+    const dispose = listenForSidebarChatReorder(harness.groupNode, harness.scrollList, {
+      enabled: true,
+      onStateChange: (state) => states.push(state),
+      onDrop,
+    });
+
+    // Midpoints: p1=28, p2=86, p3=144. Drag p1 down by +65px -> dragCenter=93 >= p2.mid(86), < p3.mid(144) => index 1
+    harness.emitGroup("pointerdown", { button: 0, pointerId: 11, clientX: 40, clientY: 20, target: harness.rows[0]!.row });
+    harness.emitWindow("pointermove", { pointerId: 11, clientX: 40, clientY: 85, preventDefault: vi.fn() });
+    expect(harness.rows[1]!.style.transform).toBe("translate3d(0px, -58px, 0px)");
+    expect(harness.rows[2]!.style.transform).toBe("");
+
+    // Over-drag below section clamps at last.bottom - first.bottom = 172 - 56 = 116
+    harness.emitWindow("pointermove", { pointerId: 11, clientX: 40, clientY: 400, preventDefault: vi.fn() });
+    expect(harness.rows[0]!.style.transform).toBe("translate3d(0px, 116px, 0px) scale(1.02)");
+    harness.emitWindow("pointerup", { pointerId: 11, clientX: 40, clientY: 400 });
+    expect(onDrop).toHaveBeenCalledWith("p1", 2);
+
+    // Drag p3 upward past p1 with over-drag clamp (-116px)
+    onDrop.mockReset();
+    harness.emitGroup("pointerdown", { button: 0, pointerId: 12, clientX: 40, clientY: 140, target: harness.rows[2]!.row });
+    harness.emitWindow("pointermove", { pointerId: 12, clientX: 40, clientY: -200, preventDefault: vi.fn() });
+    expect(harness.rows[2]!.style.transform).toBe("translate3d(0px, -116px, 0px) scale(1.02)");
+    expect(harness.rows[0]!.style.transform).toBe("translate3d(0px, 58px, 0px)");
+    expect(harness.rows[1]!.style.transform).toBe("translate3d(0px, 58px, 0px)");
+    harness.emitWindow("pointerup", { pointerId: 12, clientX: 40, clientY: -200 });
+    expect(onDrop).toHaveBeenCalledWith("p3", 0);
+    expect(states).toEqual([
+      { draggedChatId: "p1" },
+      { draggedChatId: null },
+      { draggedChatId: "p3" },
+      { draggedChatId: null },
+    ]);
+    dispose();
+  });
+});

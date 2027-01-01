@@ -501,7 +501,7 @@ export interface ChatMenuActions {
   onAutoRename?: () => Promise<void>;
   /** Short model name shown on the right of Auto-rename so the user sees what will run. */
   autoRenameLabel?: string;
-  /** Present in manual order; undefined at an edge. `null` hides the pair (pinned chats, activity order). */
+  /** Present for pinned chats and in manual order; undefined at an edge. `null` hides the pair (unpinned chats in activity order). */
   move: { up?: () => void; down?: () => void } | null;
   onOpenInPaseo?: () => void;
   onArchive(): void;

@@ -12,7 +12,7 @@ import { revealBot, saveTeam, teamTabs, withoutBot } from "../shared/groups";
 import { addImportedBots } from "../shared/library";
 import { autoRenameModelLabel, chatSettingsDrift, displayTitle, formatProviderModel, startBotChat, syncBotWorkspaceTitle } from "../shared/chat";
 import { expandProviderSnapshotEntries } from "../shared/provider-snapshot";
-import { applyStoredOrdering, moveKey, reorderBotKeys } from "../shared/sidebar";
+import { applyStoredOrdering, moveKey, movePinnedChat, reorderBotKeys, reorderPinnedChats } from "../shared/sidebar";
 import { chatTranscript } from "../shared/transcript";
 import { chatCapabilitiesRpc, chatConfigureRpc, chatRenameRpc, chatSuggestTitleRpc, chatSwitchProviderRpc, ensureBotHomeRpc, MAX_CHAT_TITLE_CHARS, mountRpc, exportBotRpc, importBotRpc, importTeamRpc, systemPromptRpc } from "../shared/rpc";
 import { botFromPreset, newBot } from "../shared/templates";
@@ -710,6 +710,16 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
   const openChatMenu = (bot: Bot, chat: PaseoAgent, anchor: LayoutRectangle, source: MenuSource, context: ChatMenuContext) => {
     const botHost = resolveHost(bot.hostId);
     const move = (delta: -1 | 1) => {
+      if (context.pinned) {
+        const pinnedChats = movePinnedChat(currentUi().pinnedChats, context.siblings, chat.id, delta);
+        return pinnedChats
+          ? () =>
+              updateUi((current) => {
+                const next = movePinnedChat(current.pinnedChats, context.siblings, chat.id, delta);
+                return next ? { ...current, pinnedChats: next } : current;
+              })
+          : undefined;
+      }
       const order = moveKey(context.siblings, chat.id, delta);
       return order ? () => updateUi((current) => ({ ...current, chatOrder: { ...current.chatOrder, [bot.id]: order } })) : undefined;
     };
@@ -735,7 +745,7 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
         onAutoRename: botHost.isLocal
           ? () => runAutoRenameChat({ bot, chat, botHost, suggestTitle, renameChat, queryClient, toast })
           : undefined,
-        move: context.pinned || listUi.chatSort !== "manual" ? null : { up: move(-1), down: move(1) },
+        move: context.pinned || listUi.chatSort === "manual" ? { up: move(-1), down: move(1) } : null,
         onOpenInPaseo: openInPaseoAction(navigation, botHost, chat.id),
         onArchive: () => archiveChat(bot, botHost, chat.id, "replace-agent-with-draft", null, chat.workspaceId ?? null),
       }),
@@ -842,6 +852,12 @@ function BotsSurfaceContent({ theme, layout, host, navigation, params, screen = 
       onChatMenu={openChatMenu}
       onReorderChats={(botId, order) =>
         updateUi((current) => ({ ...current, chatOrder: { ...current.chatOrder, [botId]: order } }))
+      }
+      onReorderPinnedChats={(chatId, targetIndex, visibleChatIds) =>
+        updateUi((current) => {
+          const next = reorderPinnedChats(current.pinnedChats, visibleChatIds, chatId, targetIndex);
+          return next ? { ...current, pinnedChats: next } : current;
+        })
       }
       onReorderBots={reorderBots}
       onDisplayMenu={openDisplayMenu}
