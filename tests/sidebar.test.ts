@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { pixelAvatar } from "../shared/avatar";
 import { darkBackground } from "../shared/pixel";
 import { botSettings, BotListUiSchema, DEFAULT_BOT_LIST_UI } from "../shared/bot";
-import { agentWaitingOn, aggregateBuckets, applyStoredOrdering, bucketRank, chatBucket, moveKey, orderChats, reorderBotKeys, reorderKey } from "../shared/sidebar";
+import { agentWaitingOn, aggregateBuckets, applyStoredOrdering, bucketRank, chatBucket, moveKey, movePinnedChat, orderChats, reorderBotKeys, reorderKey, reorderPinnedChats } from "../shared/sidebar";
 
 describe("agentWaitingOn", () => {
   it("reads waitingOn and falls back to backgroundWork counts", () => {
@@ -115,6 +115,85 @@ describe("reorderKey", () => {
     expect(reorderKey(["a", "b", "c"], "missing", 0)).toBeNull();
     expect(reorderKey(["a", "b", "c"], "a", 1.5)).toBeNull();
     expect(reorderKey(["a"], "a", 0)).toBeNull();
+  });
+});
+
+describe("reorderPinnedChats and movePinnedChat", () => {
+  const pin = (botId: string, chatId: string) => ({ botId, chatId });
+
+  it("reorders visible pinned chats while preserving hidden, other-tab, and unloaded pins in place", () => {
+    const stored = [
+      pin("other-tab", "o1"),
+      pin("a", "p1"),
+      pin("ghost", "g1"),
+      pin("b", "p2"),
+      pin("arch", "ar1"),
+      pin("a", "p3"),
+    ];
+    const visible = ["p1", "p2", "p3"];
+
+    expect(reorderPinnedChats(stored, visible, "p1", 2)).toEqual([
+      pin("other-tab", "o1"),
+      pin("b", "p2"),
+      pin("ghost", "g1"),
+      pin("a", "p3"),
+      pin("arch", "ar1"),
+      pin("a", "p1"),
+    ]);
+    expect(reorderPinnedChats(stored, visible, "p3", 0)).toEqual([
+      pin("other-tab", "o1"),
+      pin("a", "p3"),
+      pin("ghost", "g1"),
+      pin("a", "p1"),
+      pin("arch", "ar1"),
+      pin("b", "p2"),
+    ]);
+    expect(reorderPinnedChats(stored, visible, "p1", 99)).toEqual([
+      pin("other-tab", "o1"),
+      pin("b", "p2"),
+      pin("ghost", "g1"),
+      pin("a", "p3"),
+      pin("arch", "ar1"),
+      pin("a", "p1"),
+    ]);
+    expect(reorderPinnedChats(stored, visible, "p2", 1)).toBeNull();
+    expect(reorderPinnedChats(stored, visible, "missing", 0)).toBeNull();
+    expect(reorderPinnedChats(stored, visible, "p1", 1.5)).toBeNull();
+  });
+
+  it("moves a visible pinned chat one step up or down and stops at edges", () => {
+    const stored = [pin("hidden", "h1"), pin("a", "p1"), pin("b", "p2"), pin("ghost", "g1"), pin("a", "p3")];
+    const visible = ["p1", "p2", "p3"];
+
+    expect(movePinnedChat(stored, visible, "p2", -1)).toEqual([
+      pin("hidden", "h1"),
+      pin("b", "p2"),
+      pin("a", "p1"),
+      pin("ghost", "g1"),
+      pin("a", "p3"),
+    ]);
+    expect(movePinnedChat(stored, visible, "p2", 1)).toEqual([
+      pin("hidden", "h1"),
+      pin("a", "p1"),
+      pin("a", "p3"),
+      pin("ghost", "g1"),
+      pin("b", "p2"),
+    ]);
+    expect(movePinnedChat(stored, visible, "p1", -1)).toBeNull();
+    expect(movePinnedChat(stored, visible, "p3", 1)).toBeNull();
+    expect(movePinnedChat(stored, visible, "missing", 1)).toBeNull();
+    expect(movePinnedChat(stored.filter((entry) => entry.chatId !== "p2"), visible, "p2", 1)).toBeNull();
+  });
+
+  it("preserves pinned chats beyond SIDEBAR_GROUP_LIMIT and rejects stale unpinned ids", () => {
+    const stored = Array.from({ length: 22 }, (_, i) => pin("a", `p${i}`));
+    const visible = stored.map((entry) => entry.chatId);
+
+    const moved = reorderPinnedChats(stored, visible, "p0", 19)!;
+    expect(moved.map((entry) => entry.chatId).slice(18)).toEqual(["p19", "p0", "p20", "p21"]);
+    expect(reorderPinnedChats(stored.slice(1), visible, "p0", 2)).toBeNull();
+    expect(reorderPinnedChats(stored, ["p0", "p1"], "p0", 1)?.slice(0, 2).map((entry) => entry.chatId)).toEqual(["p1", "p0"]);
+    expect(reorderPinnedChats([pin("a", "p0"), pin("a", "p1")], ["p0", "x"], "p0", 1)).toBeNull();
   });
 });
 

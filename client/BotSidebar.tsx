@@ -41,7 +41,7 @@ export interface Selection {
 export type MenuSource = "kebab" | "context";
 
 export interface ChatMenuContext {
-  /** Every unpinned chat of the bot in list order, for Move up / Move down. */
+  /** Every visible sibling chat in list order (pinned rows in Pinned, or unpinned rows in a bot), for Move up / Move down. */
   siblings: string[];
   pinned: boolean;
 }
@@ -72,6 +72,7 @@ interface BotSidebarProps {
   onBotMenu(bot: Bot, anchor: LayoutRectangle, source: MenuSource): void;
   onChatMenu(bot: Bot, chat: PaseoAgent, anchor: LayoutRectangle, source: MenuSource, context: ChatMenuContext): void;
   onReorderChats(botId: string, order: string[]): void;
+  onReorderPinnedChats?(chatId: string, targetIndex: number, visibleChatIds: string[]): void;
   onReorderBots?(botId: string, targetIndex: number): void;
   onDisplayMenu(anchor: LayoutRectangle): void;
   onEditTeam(group: BotGroup): void;
@@ -143,6 +144,7 @@ export function BotSidebar(props: BotSidebarProps) {
     beforeDrop: () => capturePosition.current(),
   });
   const botDragActive = botDragState.draggedBotId !== null;
+  const [pinnedDragActive, setPinnedDragActive] = useState(false);
   if (props.splash && bots.length === 0 && hiddenArchivedCount === 0 && pins.length === 0 && !openTab) {
     return (
       <View style={{ flex: 1, paddingBottom: bottomInset, backgroundColor: tokens.surfaceSidebar }}>
@@ -174,7 +176,7 @@ export function BotSidebar(props: BotSidebarProps) {
         contentContainerStyle={{ paddingHorizontal: 8, paddingTop: 2, paddingBottom: 16 }}
         {...nativePosition?.scrollProps}
       >
-        {pins.length > 0 ? <PinnedSection {...rowProps} searching={terms.length > 0} pins={pins} botById={listedBots} tokens={tokens} /> : null}
+        {pins.length > 0 ? <PinnedSection {...rowProps} searching={terms.length > 0} pins={pins} botById={listedBots} tokens={tokens} listRef={listRef} capturePosition={capturePosition} botDragActive={botDragActive} onDragActiveChange={setPinnedDragActive} /> : null}
         {available.length > 0 || hiddenArchivedCount > 0 ? <SectionHeader colors={colors} onDisplayMenu={props.onDisplayMenu} /> : null}
         {shown.map((bot) => (
           <BotGroup
@@ -188,7 +190,7 @@ export function BotSidebar(props: BotSidebarProps) {
             listRef={listRef}
             capturePosition={capturePosition}
             botDragging={botDragState.draggedBotId === bot.id}
-            botDragActive={botDragActive}
+            botDragActive={botDragActive || pinnedDragActive}
           />
         ))}
         {terms.length > 0 && shown.length === 0 ? <EmptyState colors={colors} title={t("sidebar.noMatchTitle")} description={t("sidebar.noMatchDescription")} action={{ icon: "X", label: t("sidebar.clearSearch"), onPress: () => setQuery("") }} /> : openTab?.group && shown.length === 0 ? (
@@ -438,17 +440,110 @@ function GhostButton({ colors, icon, label, onPress }: { colors: Colors; icon: s
 
 // ------------------------------------------------------------------ pinned
 
-type PinnedProps = BotSidebarProps & { searching: boolean; pins: BotListUi["pinnedChats"]; botById: ReadonlyMap<string, Bot>; tokens: NativeTokens };
+type PinnedProps = BotSidebarProps & {
+  searching: boolean;
+  pins: BotListUi["pinnedChats"];
+  botById: ReadonlyMap<string, Bot>;
+  tokens: NativeTokens;
+  listRef: RefObject<NativeScrollView | null>;
+  capturePosition: RefObject<() => void>;
+  botDragActive?: boolean;
+  onDragActiveChange?: (active: boolean) => void;
+};
 
 function PinnedSection(props: PinnedProps) {
-  const { colors, pins, ui: listUi, touch, onTogglePinnedSection } = props;
+  const { colors, pins, ui: listUi, touch, listRef, capturePosition, botDragActive, onDragActiveChange, onTogglePinnedSection, onReorderPinnedChats } = props;
   const t = useStrings(surfaceStrings);
   const collapsed = !props.searching && listUi.pinnedCollapsed;
   const [expanded, setExpanded] = useState(false);
+  const groupRef = useRef<View>(null);
+  const [dragState, setDragState] = useState<SidebarChatDragState>({ draggedChatId: null });
   const visible = expanded ? pins : pins.slice(0, SIDEBAR_GROUP_LIMIT);
+  const pinnedBots: Bot[] = [];
+  const seenBotIds = new Set<string>();
+  for (const pin of pins) {
+    if (seenBotIds.has(pin.botId)) continue;
+    const bot = props.botById.get(pin.botId);
+    if (!bot) continue;
+    seenBotIds.add(bot.id);
+    pinnedBots.push(bot);
+  }
+  const cachedByBot = useQueries({
+    queries: collapsed
+      ? []
+      : pinnedBots.map((bot) => ({
+          queryKey: ["paseo-bots", "chats", bot.hostId || props.localHost.id, bot.id],
+          meta: { bot: botWorkspaceIdentity(bot) },
+          enabled: false,
+          select: (chats: PaseoAgent[]) => chats,
+        })),
+  });
+  const loadedChatIdsByBot = new Map<string, Set<string>>();
+  if (!collapsed) {
+    for (let i = 0; i < pinnedBots.length; i++) {
+      const bot = pinnedBots[i]!;
+      const chats = cachedByBot[i]?.data;
+      if (!chats) continue;
+      loadedChatIdsByBot.set(bot.id, new Set(chats.map((chat) => chat.id)));
+    }
+  }
+  const allRenderedPinIds = pins
+    .filter((pin) => loadedChatIdsByBot.get(pin.botId)?.has(pin.chatId))
+    .map((pin) => pin.chatId);
+  const visibleRenderedCount = visible.filter((pin) =>
+    loadedChatIdsByBot.get(pin.botId)?.has(pin.chatId),
+  ).length;
+
+  const allRenderedPinIdsRef = useRef(allRenderedPinIds);
+  allRenderedPinIdsRef.current = allRenderedPinIds;
+  const onReorderPinnedRef = useRef(onReorderPinnedChats);
+  onReorderPinnedRef.current = onReorderPinnedChats;
+  const onDragActiveChangeRef = useRef(onDragActiveChange);
+  onDragActiveChangeRef.current = onDragActiveChange;
+  /** The order the dragged rows were measured in; a drop is dropped if pinned chats came or went meanwhile. */
+  const dragSiblingsRef = useRef<string[] | null>(null);
+  const canDrag =
+    !props.searching &&
+    !collapsed &&
+    !!onReorderPinnedChats &&
+    visibleRenderedCount > 1 &&
+    !botDragActive;
+  const pinnedDragging = dragState.draggedChatId !== null;
+  const dragActive = pinnedDragging || !!botDragActive;
+
+  useEffect(() => {
+    onDragActiveChangeRef.current?.(pinnedDragging);
+  }, [pinnedDragging]);
+
+  useEffect(() => () => {
+    onDragActiveChangeRef.current?.(false);
+  }, []);
+
+  useEffect(() => {
+    if (!canDrag) {
+      setDragState((prev) => (prev.draggedChatId === null ? prev : { draggedChatId: null }));
+      return;
+    }
+    return listenForSidebarChatReorder(groupRef.current, listRef.current, {
+      enabled: true,
+      onStateChange: (state) => {
+        if (state.draggedChatId !== null) dragSiblingsRef.current = allRenderedPinIdsRef.current;
+        setDragState(state);
+      },
+      onDrop: (chatId, targetIndex) => {
+        const started = dragSiblingsRef.current;
+        dragSiblingsRef.current = null;
+        if (!started || started.join("\n") !== allRenderedPinIdsRef.current.join("\n")) return;
+        if (!reorderKey(allRenderedPinIdsRef.current, chatId, targetIndex)) return;
+        capturePosition.current();
+        onReorderPinnedRef.current?.(chatId, targetIndex, allRenderedPinIdsRef.current);
+      },
+    });
+  }, [canDrag, listRef, capturePosition]);
+
   const { hovered, hoverProps } = useHover();
   return (
-    <View style={{ marginBottom: 4 }}>
+    <View ref={groupRef} testID="pinned-chats-section" style={{ marginBottom: 4 }}>
       <Pressable
         accessibilityRole="button"
         accessibilityLabel={t("sidebar.pinned")}
@@ -464,7 +559,15 @@ function PinnedSection(props: PinnedProps) {
       {collapsed ? null : (
         <>
           {visible.map((pin) => (
-            <PinnedChatRow key={pin.chatId} {...props} bot={props.botById.get(pin.botId)!} chatId={pin.chatId} />
+            <PinnedChatRow
+              key={pin.chatId}
+              {...props}
+              bot={props.botById.get(pin.botId)!}
+              chatId={pin.chatId}
+              siblings={allRenderedPinIds}
+              dragging={dragState.draggedChatId === pin.chatId}
+              dragActive={dragActive}
+            />
           ))}
           {pins.length > SIDEBAR_GROUP_LIMIT ? <ShowMoreRow colors={colors} expanded={expanded} onPress={() => setExpanded(!expanded)} /> : null}
         </>
@@ -473,7 +576,27 @@ function PinnedSection(props: PinnedProps) {
   );
 }
 
-function PinnedChatRow({ colors, tokens, bot, chatId, selection, localHost, touch, active = true, onSelect, onChatMenu }: PinnedProps & { bot: Bot; chatId: string }) {
+function PinnedChatRow({
+  colors,
+  tokens,
+  bot,
+  chatId,
+  siblings,
+  dragging,
+  dragActive,
+  selection,
+  localHost,
+  touch,
+  active = true,
+  onSelect,
+  onChatMenu,
+}: PinnedProps & {
+  bot: Bot;
+  chatId: string;
+  siblings: string[];
+  dragging?: boolean;
+  dragActive?: boolean;
+}) {
   const host = useBotHost(bot.hostId, localHost);
   const chats = useBotChats(host, bot, active);
   const chat = chats.data?.find((entry) => entry.id === chatId);
@@ -486,9 +609,11 @@ function PinnedChatRow({ colors, tokens, bot, chatId, selection, localHost, touc
       bot={bot}
       hoisted
       touch={touch}
+      dragging={dragging}
+      dragActive={dragActive}
       selected={selection?.botId === bot.id && selection.chatId === chat.id}
       onPress={() => onSelect({ botId: bot.id, chatId: chat.id })}
-      onMenu={(anchor, source) => onChatMenu(bot, chat, anchor, source, { siblings: [], pinned: true })}
+      onMenu={(anchor, source) => onChatMenu(bot, chat, anchor, source, { siblings, pinned: true })}
     />
   );
 }
@@ -766,7 +891,7 @@ const ChatRow = memo(function ChatRow({ colors, tokens, chat, bot, selected, tou
           <View style={{ width: 16, height: 20, flexShrink: 0, alignItems: "center", justifyContent: "center" }}>
             <View style={{ position: "relative", width: 16, height: 16 }}>
               <Avatar avatar={bot.avatar} size={16} />
-              {bucket !== "done" ? <StatusBadge colors={colors} tokens={tokens} bucket={bucket} backdrop={selected ? tokens.surfaceSidebarSelected : hovered ? colors.surface1 : tokens.surfaceSidebar} /> : null}
+              {bucket !== "done" ? <StatusBadge colors={colors} tokens={tokens} bucket={bucket} backdrop={dragging ? (selected ? tokens.surfaceSidebarSelected : colors.surface2) : selected ? tokens.surfaceSidebarSelected : !dragActive && hovered ? colors.surface1 : tokens.surfaceSidebar} /> : null}
             </View>
           </View>
         ) : (

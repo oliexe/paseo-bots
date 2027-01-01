@@ -9,6 +9,15 @@ const mockState = vi.hoisted(() => ({
   useBotChatsCalls: [] as Array<unknown>,
   menuOpen: vi.fn(),
   openLibrary: vi.fn(),
+  chatReorderCalls: [] as Array<{
+    groupRef: unknown;
+    scrollList: unknown;
+    options: {
+      enabled: boolean;
+      onStateChange(state: { draggedChatId: string | null }): void;
+      onDrop(chatId: string, targetIndex: number): void;
+    };
+  }>,
 }));
 
 vi.mock("@getpaseo/plugin/client/ui", () => ({
@@ -46,7 +55,18 @@ vi.mock("@tanstack/react-query", () => ({
 vi.mock("../client/web", () => ({
   ensureStyle: vi.fn(),
   listenForSidebarBotReorder: () => () => {},
-  listenForSidebarChatReorder: () => () => {},
+  listenForSidebarChatReorder: (
+    groupRef: unknown,
+    scrollList: unknown,
+    options: {
+      enabled: boolean;
+      onStateChange(state: { draggedChatId: string | null }): void;
+      onDrop(chatId: string, targetIndex: number): void;
+    },
+  ) => {
+    mockState.chatReorderCalls.push({ groupRef, scrollList, options });
+    return () => {};
+  },
   trackSidebarPosition: () => ({ capture: () => {}, dispose: () => {} }),
 }));
 vi.mock("../client/ui/Menu", () => ({
@@ -138,6 +158,7 @@ beforeEach(() => {
   mockState.useBotChatsCalls = [];
   mockState.menuOpen.mockReset();
   mockState.openLibrary.mockReset();
+  mockState.chatReorderCalls = [];
 });
 
 describe("BotRail", () => {
@@ -381,6 +402,177 @@ describe("BotSidebar collapse button", () => {
       root = create(<BotSidebar {...baseProps} />);
     });
     expect(root.root.findAllByProps({ testID: "bots-sidebar-collapse" })).toHaveLength(0);
+  });
+
+  it("reorders pinned chats via drag and passes rendered siblings to menu regardless of chatSort", async () => {
+    mockState.chatsByBot.a = [
+      makeChat("p1", "Pin One"),
+      makeChat("p3", "Pin Three"),
+    ];
+    mockState.chatsByBot.b = [
+      makeChat("p2", "Pin Two"),
+    ];
+    const onReorderPinnedChats = vi.fn();
+    const onChatMenu = vi.fn();
+    const ui = {
+      ...DEFAULT_BOT_LIST_UI,
+      chatSort: "activity" as const,
+      collapsed: ["a", "b"],
+      pinnedChats: [
+        { botId: "other-tab", chatId: "o1" },
+        { botId: "a", chatId: "p1" },
+        { botId: "a", chatId: "ghost" },
+        { botId: "b", chatId: "p2" },
+        { botId: "a", chatId: "p3" },
+      ],
+    };
+    let root!: ReactTestRenderer;
+    act(() => {
+      root = create(
+        <BotSidebar
+          {...baseProps}
+          bots={[makeBot("a", "Atlas"), makeBot("b", "Beacon")]}
+          ui={ui}
+          onChatMenu={onChatMenu}
+          onReorderPinnedChats={onReorderPinnedChats}
+        />,
+      );
+    });
+
+    expect(mockState.chatReorderCalls).toHaveLength(1);
+    const call = mockState.chatReorderCalls[0]!;
+    expect(call.options.enabled).toBe(true);
+
+    act(() => {
+      call.options.onStateChange({ draggedChatId: "p1" });
+      call.options.onStateChange({ draggedChatId: null });
+      call.options.onDrop("p1", 2);
+    });
+    expect(onReorderPinnedChats).toHaveBeenCalledWith("p1", 2, ["p1", "p2", "p3"]);
+
+    // Verify pinned drag suppresses hover actions on BotRow underneath
+    const botRow = root.root.findByProps({ testID: "bot-row-a" });
+    act(() => {
+      call.options.onStateChange({ draggedChatId: "p1" });
+    });
+    act(() => {
+      botRow.props.onPointerEnter();
+    });
+    const actionWrappers = botRow
+      .findByProps({ testID: "bot-row-actions" })
+      .children.filter((child) => typeof child !== "string");
+    expect(actionWrappers.length).toBeGreaterThan(0);
+    for (const wrapper of actionWrappers) {
+      expect(wrapper.props.pointerEvents).toBe("none");
+    }
+    act(() => {
+      call.options.onStateChange({ draggedChatId: null });
+    });
+
+    const pinRow = root.root.findByProps({ testID: "bot-chat-p1" });
+    const pressable = pinRow.findByType("Pressable" as never);
+    await act(async () => {
+      pressable.props.onContextMenu?.({ preventDefault: vi.fn(), stopPropagation: vi.fn() });
+    });
+    // Also verify context menu triggers via Kebab button when hovered
+    act(() => {
+      pinRow.props.onPointerEnter();
+    });
+    const kebab = pinRow.findByProps({ testID: "chat-row-kebab" }).findByType("Pressable" as never);
+    await act(async () => {
+      kebab.props.onPress();
+    });
+    expect(onChatMenu).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "a" }),
+      expect.objectContaining({ id: "p1" }),
+      expect.any(Object),
+      "kebab",
+      { siblings: ["p1", "p2", "p3"], pinned: true },
+    );
+
+    // Search disables pinned drag reordering
+    act(() => {
+      root.root.findByType("SearchField" as never).props.onChangeText("Pin");
+    });
+    expect(mockState.chatReorderCalls).toHaveLength(1);
+
+    act(() => root.unmount());
+  });
+
+  it("keeps full rendered pinned siblings beyond SIDEBAR_GROUP_LIMIT while collapsed", async () => {
+    mockState.chatsByBot.a = Array.from({ length: 22 }, (_, i) => makeChat(`p${i}`, `Pin ${i}`));
+    const onReorderPinnedChats = vi.fn();
+    const onChatMenu = vi.fn();
+    const allIds = mockState.chatsByBot.a.map((chat) => String(chat.id));
+    const ui = {
+      ...DEFAULT_BOT_LIST_UI,
+      chatSort: "activity" as const,
+      collapsed: ["a"],
+      pinnedChats: allIds.map((chatId) => ({ botId: "a", chatId })),
+    };
+    let root!: ReactTestRenderer;
+    act(() => {
+      root = create(
+        <BotSidebar
+          {...baseProps}
+          ui={ui}
+          onChatMenu={onChatMenu}
+          onReorderPinnedChats={onReorderPinnedChats}
+        />,
+      );
+    });
+
+    expect(mockState.chatReorderCalls).toHaveLength(1);
+    const call = mockState.chatReorderCalls[0]!;
+    act(() => {
+      call.options.onStateChange({ draggedChatId: "p0" });
+      call.options.onStateChange({ draggedChatId: null });
+      call.options.onDrop("p0", 19);
+    });
+    expect(onReorderPinnedChats).toHaveBeenCalledWith("p0", 19, allIds);
+
+    const row19 = root.root.findByProps({ testID: "bot-chat-p19" });
+    act(() => {
+      row19.props.onPointerEnter();
+    });
+    const kebab = row19.findByProps({ testID: "chat-row-kebab" }).findByType("Pressable" as never);
+    await act(async () => {
+      kebab.props.onPress();
+    });
+    expect(onChatMenu).toHaveBeenCalledWith(
+      expect.objectContaining({ id: "a" }),
+      expect.objectContaining({ id: "p19" }),
+      expect.any(Object),
+      "kebab",
+      { siblings: allIds, pinned: true },
+    );
+    act(() => root.unmount());
+  });
+
+  it("disables pinned chat drag reordering when pinned section is collapsed", () => {
+    mockState.chatsByBot.a = [makeChat("p1", "Pin One"), makeChat("p2", "Pin Two")];
+    const ui = {
+      ...DEFAULT_BOT_LIST_UI,
+      chatSort: "activity" as const,
+      collapsed: ["a"],
+      pinnedCollapsed: true,
+      pinnedChats: [
+        { botId: "a", chatId: "p1" },
+        { botId: "a", chatId: "p2" },
+      ],
+    };
+    let root!: ReactTestRenderer;
+    act(() => {
+      root = create(
+        <BotSidebar
+          {...baseProps}
+          ui={ui}
+          onReorderPinnedChats={vi.fn()}
+        />,
+      );
+    });
+    expect(mockState.chatReorderCalls).toHaveLength(0);
+    act(() => root.unmount());
   });
 });
 

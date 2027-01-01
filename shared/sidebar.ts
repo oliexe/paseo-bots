@@ -149,6 +149,46 @@ export function reorderKey(keys: readonly string[], key: string, targetIndex: nu
   return next;
 }
 
+export interface PinnedChatEntry {
+  botId: string;
+  chatId: string;
+}
+
+/**
+ * Moves `chatId` to `targetIndex` within `visibleChatIds` (the rendered pinned rows
+ * for the current tab/filter) and applies that order back onto `storedPins` without
+ * disturbing pins belonging to other team tabs, hidden/archived bots, or unloaded chats.
+ */
+export function reorderPinnedChats<T extends PinnedChatEntry>(
+  storedPins: readonly T[],
+  visibleChatIds: readonly string[],
+  chatId: string,
+  targetIndex: number,
+): T[] | null {
+  if (!storedPins.some((pin) => pin.chatId === chatId)) return null;
+  const nextVisible = reorderKey(visibleChatIds, chatId, targetIndex);
+  if (!nextVisible) return null;
+  const next = applyStoredOrdering(storedPins, nextVisible, (pin) => pin.chatId);
+  return next.some((pin, index) => pin.chatId !== storedPins[index]?.chatId) ? next : null;
+}
+
+/**
+ * Moves `chatId` one step (`-1` up, `1` down) within `visibleChatIds` and applies the
+ * result onto `storedPins` while preserving hidden/other-tab pins in their slots.
+ */
+export function movePinnedChat<T extends PinnedChatEntry>(
+  storedPins: readonly T[],
+  visibleChatIds: readonly string[],
+  chatId: string,
+  delta: -1 | 1,
+): T[] | null {
+  if (!storedPins.some((pin) => pin.chatId === chatId)) return null;
+  const nextVisible = moveKey(visibleChatIds, chatId, delta);
+  if (!nextVisible) return null;
+  const next = applyStoredOrdering(storedPins, nextVisible, (pin) => pin.chatId);
+  return next.some((pin, index) => pin.chatId !== storedPins[index]?.chatId) ? next : null;
+}
+
 export interface ReorderableBot {
   id: string;
   pinned?: boolean;
