@@ -3,6 +3,7 @@ import { copyText, Modal, SettingsAction, SettingsCard, SettingsRow, SettingsSec
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { Fragment, useRef, useState } from "react";
 import { View } from "react-native";
+import { DeliverySchema, type Delivery } from "../../shared/routine-delivery";
 import { newRoutineId, type Bot, type Routine, type RoutineSchedule } from "../../shared/bot";
 import { displayTitle, ROUTINE_LABEL } from "../../shared/chat";
 import { CRON_PRESETS, describeCron, describeSchedule, formatLocalDateTime, nextRun, parseLocalDateTime, scheduleToCron, upcomingRuns, validateCron, localTimeZone, validTimeZone } from "../../shared/routines";
@@ -252,7 +253,7 @@ export function RoutinesSection({ colors, bot, localHost, onPatch, flush, onOpen
               <SettingsCard>
                 {recent.length === 0 ? <CardNote colors={colors} text={t("routines.noRuns")} /> : null}
                 {recent.map(({ run: entry, routine }) => {
-                  const hint = [`${runTime(new Date(entry.startedAt), now)} · ${t(`routines.status.${entry.status}`)} · ${t(`routines.trigger.${entry.trigger}`)}`, entry.error ?? entry.output].filter(Boolean).join("\n");
+                  const hint = [`${runTime(new Date(entry.startedAt), now)} · ${t(`routines.status.${entry.status}`)} · ${t(`routines.trigger.${entry.trigger}`)}`, entry.quiet ? t("routines.quietRun") : null, entry.error ?? entry.output].filter(Boolean).join("\n");
                   const agentId = entry.agentId;
                   return <Fragment key={entry.id}>
                     {agentId ? <SettingsAction
@@ -322,7 +323,7 @@ function RoutineForm({ colors, bot, host, hostTimeZone, routine, onCancel, onSub
   const [prompt, setPrompt] = useState(routine?.prompt ?? "");
   const [schedule, setSchedule] = useState<RoutineSchedule>(original);
   const [archiveRunChat, setArchiveRunChat] = useState(routine?.archiveRunChat ?? false);
-  const [delivery, setDelivery] = useState<NonNullable<Routine["delivery"]>>(routine?.delivery ?? "chat");
+  const [delivery, setDelivery] = useState<Delivery>(routine?.delivery ?? "chat");
   const [sameChat, setSameChat] = useState(routine?.sameChat ?? false);
   const [resultsChatId, setResultsChatId] = useState<string | null>(routine?.resultsChatId ?? null);
   const [timeZone, setTimeZone] = useState((original.kind === "daily" || original.kind === "cron" ? original.timeZone : undefined) ?? hostTimeZone);
@@ -343,7 +344,10 @@ function RoutineForm({ colors, bot, host, hostTimeZone, routine, onCancel, onSub
   const trimmedCron = cronText.trim();
   const presetValue = once ? ONCE : hook ? WEBHOOK : interval ? INTERVAL : (CRON_PRESETS.find((preset) => preset.expression === trimmedCron)?.id ?? CUSTOM_CRON);
   const cronError = once || hook || interval ? null : validateCron(trimmedCron);
-  const onceDate = once ? parseLocalDateTime(onceText, timeZone) : null;
+  // The field only shows minutes. Changing delivery must preserve a previously
+  // scheduled instant with seconds, including a completed one-off run.
+  const sameInstant = original.kind === "once" && timeZone === hostTimeZone && onceText === formatLocalDateTime(new Date(original.at), timeZone);
+  const onceDate = !once ? null : sameInstant ? new Date(original.at) : parseLocalDateTime(onceText, timeZone);
   const onceChanged = original.kind !== "once" || onceDate?.getTime() !== new Date(original.at).getTime();
   const onceError = !once || zoneError ? null : !onceDate ? t("routines.form.onceFormat") : onceChanged && onceDate.getTime() <= Date.now() ? t("routines.form.onceFuture") : null;
   const canSubmit = prompt.trim().length > 0 && prompt.length <= 20_000 && !cronError && !onceError && !zoneError && !intervalError;
@@ -360,12 +364,17 @@ function RoutineForm({ colors, bot, host, hostTimeZone, routine, onCancel, onSub
     const firstLine = prompt.trim().split("\n")[0]!.slice(0, 60);
     const base: Routine = routine ?? { id, name: "", prompt: "", enabled: true, schedule, resultsChatId: null, createdAt: new Date().toISOString() };
     if (!canSubmit) return;
-    const savedSchedule: RoutineSchedule = once ? { kind: "once", at: onceDate!.toISOString() }
+    const savedSchedule: RoutineSchedule = once ? (sameInstant ? original : { kind: "once", at: onceDate!.toISOString() })
       : interval ? { kind: "interval", minutes }
       : hook ? { kind: "webhook" }
       : { kind: "cron", expression: trimmedCron, timeZone };
     // A webhook routine never shares a chat: it isn't offered there, and it isn't saved either.
-    onSubmit({ ...base, name: name.trim().slice(0, 80) || firstLine, prompt: prompt.trim(), schedule: savedSchedule, delivery: hook ? "chat" : delivery, sameChat: sameChat && savedSchedule.kind !== "webhook", resultsChatId, archiveRunChat: !!resultsChatId && !(sameChat && savedSchedule.kind !== "webhook") && archiveRunChat });
+    const shared = sameChat && !hook;
+    onSubmit({
+      ...base, name: name.trim().slice(0, 80) || firstLine, prompt: prompt.trim(), schedule: savedSchedule,
+      ...(base.delivery || delivery !== "chat" ? { delivery: hook ? "chat" : delivery } : {}),
+      sameChat: shared, resultsChatId, archiveRunChat: !!resultsChatId && !shared && archiveRunChat,
+    });
   };
 
   return (
@@ -449,7 +458,15 @@ function RoutineForm({ colors, bot, host, hostTimeZone, routine, onCancel, onSub
         <SettingsSection title={t("routines.form.resultsTitle")} info={t("routines.form.resultsInfo")}>
           <SettingsCard>
             {!hook ? (
-              <SettingsSwitch label={t("routines.form.reportOnly")} hint={t("routines.form.reportHint")} value={delivery === "report"} onValueChange={(on) => setDelivery(on ? "report" : "chat")} />
+              <SelectRow<Delivery>
+                colors={colors}
+                inModal
+                label={t("routines.form.delivery")}
+                hint={t(`routines.form.deliveryHint.${delivery}`)}
+                value={delivery}
+                options={DeliverySchema.options.map((value) => ({ value, label: t(`routines.form.deliveryMode.${value}`) }))}
+                onValueChange={setDelivery}
+              />
             ) : null}
             <SelectRow colors={colors} inModal label={t("routines.form.postTo")} value={resultsChatId ?? OWN_CHAT} options={resultOptions} onValueChange={(value) => setResultsChatId(value === OWN_CHAT ? null : value)} />
             {resultsChatId && !(sameChat && !hook) ? (

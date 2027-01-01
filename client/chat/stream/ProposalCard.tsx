@@ -18,7 +18,8 @@ import { useBotSettings } from "../../useBotSettings";
 import { decideProposal } from "../proposal-decision";
 import { PlanCard } from "./PlanCard";
 import { CardButton } from "./ui";
-import { useStrings } from "../../i18n";
+import { tr, useStrings } from "../../i18n";
+import { panelStrings } from "../../i18n/panel";
 import { chatStrings, chatText } from "../../i18n/chat";
 
 type Colors = PluginTheme["colors"];
@@ -143,7 +144,7 @@ function skillView(proposal: Extract<Proposal, { kind: "skill" }>, bot: Bot | un
 }
 
 function routineView(proposal: Extract<Proposal, { kind: "routine" }>, bot: Bot | undefined): ProposalView {
-  const { name, prompt, schedule, sameChat } = proposal.data;
+  const { name, prompt, schedule, sameChat, delivery } = proposal.data;
   const now = new Date();
   const next = upcomingRuns(schedule, now, now, 3);
   const timing =
@@ -155,12 +156,24 @@ function routineView(proposal: Extract<Proposal, { kind: "routine" }>, bot: Bot 
             return next.length === 1 ? chatText("proposal.routine.nextRun", { times }) : chatText("proposal.routine.nextRuns", { number: next.length, times });
           })()
         : chatText("proposal.routine.noRuns");
+  const notes = [timing];
+  if (delivery && delivery !== "chat") {
+    notes.push(
+      tr(panelStrings, sameChat ? "routines.form.sameChat" : "routines.form.newChat"),
+      tr(panelStrings, `routines.form.deliveryMode.${delivery}`),
+      tr(panelStrings, `routines.form.deliveryHint.${delivery}`),
+    );
+  } else if (sameChat) {
+    notes.push(bot ? chatText("proposal.routine.sameBot", { bot: bot.name }) : chatText("proposal.routine.same"));
+  } else {
+    notes.push(bot ? chatText("proposal.routine.eachRunBot", { bot: bot.name }) : chatText("proposal.routine.eachRun"));
+  }
   return {
     titles: { pending: chatText("proposal.routine.new", { name }), accepted: chatText("proposal.routine.scheduled", { name }), dismissed: chatText("proposal.routine.dismissed", { name }) },
     description: describeSchedule(schedule),
     text: prompt,
     warnings: [],
-    notes: [timing, sameChat ? (bot ? chatText("proposal.routine.sameBot", { bot: bot.name }) : chatText("proposal.routine.same")) : bot ? chatText("proposal.routine.eachRunBot", { bot: bot.name }) : chatText("proposal.routine.eachRun")],
+    notes,
     action: chatText("proposal.routine.create"),
   };
 }

@@ -4,7 +4,7 @@ import { routineEntries } from "../client/chat/stream/routines";
 import type { StreamEntry } from "../client/chat/stream/model";
 import type { PaseoAgent } from "../client/paseo";
 import { ROUTINE_LABEL } from "../shared/chat";
-import { quietResult, ROUTINE_VIEW, runningView, scheduledMessageId } from "../shared/routine-delivery";
+import { deliveryPrompt, DeliverySchema, quietResult, ROUTINE_VIEW, runningView, scheduledDelivery, scheduledMessageId } from "../shared/routine-delivery";
 
 vi.mock("react-native", () => ({ Platform: { OS: "web" } }));
 
@@ -48,6 +48,50 @@ describe("scheduled reports", () => {
       .toEqual([card, error, ...human, manual]);
     const steered = [...progress, entry("user_message", "Wait"), entry("assistant_message", "Reply")];
     expect(routineEntries(steered, false).entries).toEqual(steered);
+  });
+});
+
+describe("scheduled delivery policies", () => {
+  const unchanged = '{"routine":"unchanged"}';
+  const ok = '{"routine":"ok"}';
+
+  it("needs the correct explicit verdict and fails open on ambiguity", () => {
+    expect(quietResult("changes", unchanged)).toBe(true);
+    expect(quietResult("exceptions", ok)).toBe(true);
+    expect(quietResult("changes", ok)).toBe(false);
+    expect(quietResult("exceptions", unchanged)).toBe(false);
+    for (const mode of ["changes", "exceptions"] as const) {
+      for (const reply of ["", "No changes", "No exceptions", "Could not compare", '{"routine":"ok","warning":"partial"}', unchanged + "\nBut a check failed", "Here is " + ok]) {
+        expect(quietResult(mode, reply)).toBe(false);
+      }
+      expect(quietResult(mode, "NO_REPLY")).toBe(true);
+    }
+  });
+
+  it("keeps background reports in history and surfaces an explicit alert", () => {
+    expect(quietResult("background", "Wrote the audit log.")).toBe(true);
+    expect(quietResult("background", " [ROUTINE_ALERT] Could not reach source.")).toBe(false);
+    expect(quietResult("background", "")).toBe(false);
+  });
+
+  it("scopes the instructions and the stream decision to the dispatched message", () => {
+    const prompt = "Check the sources.";
+    for (const mode of [undefined, "chat", "report"] as const) expect(deliveryPrompt(prompt, mode)).toBe(prompt);
+    expect(deliveryPrompt(prompt, "changes")).toContain(unchanged);
+    expect(deliveryPrompt(prompt, "exceptions")).toContain(ok);
+    expect(deliveryPrompt(prompt, "background")).toContain("[ROUTINE_ALERT]");
+    for (const mode of DeliverySchema.options) {
+      const messageId = scheduledMessageId(runId, mode);
+      expect(scheduledDelivery({ messageId })).toBe(mode === "chat" ? null : mode);
+      const trigger = entry("user_message", prompt, "check", messageId);
+      for (const reply of [ok, unchanged, "Report", "[ROUTINE_ALERT] Needs review"]) {
+        const result = entry("assistant_message", reply);
+        const visible = routineEntries([trigger, result], false).entries;
+        expect(visible.includes(result)).toBe(!quietResult(mode, reply));
+        expect(visible.includes(trigger)).toBe(mode === "chat");
+      }
+    }
+    expect(scheduledDelivery({ messageId: "bots-scheduled-unknown-" + runId })).toBeNull();
   });
 });
 

@@ -90,6 +90,17 @@ describe("proposal decisions", () => {
     expect((await readSkill({ id: "weekly" })).missing).toBe(true);
   });
 
+  it.each(["accepted", "dismissed"] as const)("saves a delivery policy only on approval (%s)", async (status) => {
+    const f = fixture();
+    const p = await createProposal({
+      botId: "bot-1", agentId: "original-chat", kind: "routine",
+      data: { name: "Check", prompt: "Compare", delivery: "changes", schedule: { kind: "interval", minutes: 15 }, resultsChatId: "original-chat" },
+    });
+    expect(f.values().bots[0]!.routines).toHaveLength(0);
+    await decideProposal(p, status, f.actions);
+    expect(f.values().bots[0]!.routines.map((task) => task.delivery)).toEqual(status === "accepted" ? ["changes"] : []);
+  });
+
   it("resumes a saved routine decision without creating another routine", async () => {
     const f = fixture(), p = await proposal("routine");
     const prepared = { ...await prepareProposal(p.id), epoch: 0 };

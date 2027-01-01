@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { checkDelivery, DeliveryInput } from "../../shared/routine-delivery";
 import { proposalReply } from "../../shared/proposals";
 import { checkSameChat, describeSchedule, nextRun, ScheduleInput, scheduleFrom, upcomingRuns } from "../../shared/routines";
 import { createProposal } from "../proposals";
@@ -10,18 +11,20 @@ import { defineTool, type ToolCaller } from "./mcp";
 export const proposeRoutine = defineTool({
   name: "propose_routine",
   description:
-    "Propose a routine: instructions you'll carry out on a schedule (or when a webhook is called), in a new chat each run unless same_chat is set. The user confirms it on a card in this chat, and each run's result is posted back here. Set schedule.timeZone for a specific IANA time zone; otherwise times use this computer's zone.",
+    "Propose a routine: instructions you'll carry out on a schedule (or when a webhook is called), in a new chat each run unless same_chat is set. The user confirms it on a card in this chat, and delivered results are posted back here. Set schedule.timeZone for a specific IANA time zone; otherwise times use this computer's zone.",
   input: z.object({
     name: z.string().min(1).max(80).describe('A short name, like "Morning inbox check".'),
     instructions: z.string().min(1).max(20_000).describe("What to do on each run, written so it works without this chat."),
     schedule: ScheduleInput,
+    delivery: DeliveryInput,
     same_chat: z.boolean().optional().describe("Use the same chat for every run when the run speaks to the user and may get an answer (a briefing, greeting, reminder or review); leave out for quiet upkeep, which gets a new chat each run."),
   }),
-  async run({ name, instructions, schedule, same_chat: sameChat }, { bot, agentId }) {
+  async run({ name, instructions, schedule, delivery, same_chat: sameChat }, { bot, agentId }) {
     const now = new Date();
     const parsed = scheduleFrom(schedule, now);
     checkSameChat(parsed, sameChat);
-    const proposal = await createProposal({ botId: bot.id, agentId, kind: "routine", data: { name: name.trim(), prompt: instructions.trim(), schedule: parsed, resultsChatId: agentId, ...(sameChat ? { sameChat: true } : {}) } });
+    checkDelivery(parsed.kind, delivery);
+    const proposal = await createProposal({ botId: bot.id, agentId, kind: "routine", data: { name: name.trim(), prompt: instructions.trim(), schedule: parsed, resultsChatId: agentId, ...(delivery ? { delivery } : {}), ...(sameChat ? { sameChat: true } : {}) } });
     const next = upcomingRuns(parsed, now, now, 1)[0];
     const when = parsed.kind === "webhook" ? "It runs when its webhook is called; the URL is in the routine's settings." : `${describeSchedule(parsed)}${next ? `, first on ${next.toLocaleString()}` : ""}.`;
     return `${proposalReply(proposal.id, `the routine "${name.trim()}"`)} ${when}`;
@@ -66,6 +69,7 @@ export const listRoutines = defineTool({
           id: routine.id, name: routine.name, enabled: routine.enabled, schedule: routine.schedule,
           description: describeSchedule(routine.schedule), nextRunAt: next?.toISOString() ?? null,
           timeZone: (routine.schedule.kind === "cron" || routine.schedule.kind === "daily") ? routine.schedule.timeZone ?? state.timeZone : null,
+          delivery: routine.schedule.kind === "webhook" ? "chat" : routine.delivery ?? "chat",
           resultsChatId: routine.resultsChatId, archiveRunChat: routine.archiveRunChat ?? false, sameChat: routine.sameChat ?? false, runs: [...(record?.runs ?? [])].reverse().slice(0, history_limit),
         };
       }),

@@ -274,6 +274,45 @@ describe("the routine scheduler", () => {
     } finally { await f.close(); }
   });
 
+  it.each([
+    ["changes", '{"routine":"unchanged"}', true],
+    ["changes", "Could not verify the baseline.", false],
+    ["exceptions", '{"routine":"ok"}', true],
+    ["exceptions", "Needs a decision.", false],
+    ["background", "Saved a record.", true],
+    ["background", "[ROUTINE_ALERT] Access expired.", false],
+  ] as const)("gates %s results and cards for %s", async (delivery, reply, quiet) => {
+    const f = await fixture("rt-policy-" + delivery + "-" + quiet);
+    const task = (await f.host.bot("bot-r"))!.routines[0]!;
+    task.delivery = delivery;
+    task.resultsChatId = "results";
+    const append = vi.fn();
+    const prompts: string[] = [];
+    f.launch.newChat = async (_bot, _task, prompt, id) => { prompts.push(prompt); return id; };
+    f.host.attach({ agents: { ref: () => ({ timeline: { append } }) } } as never);
+    try {
+      const run = await scheduled(f);
+      expect(prompts[0]).toContain("Delivery for this scheduled run only");
+      expect(append).not.toHaveBeenCalled();
+      const result = await f.scheduler.finished(task.id, run.agentId!, { kind: "completed" }, reply, "t1");
+      expect(result).toMatchObject({ status: "succeeded", output: reply, delivery, quiet });
+      expect(append).toHaveBeenCalledTimes(quiet ? 0 : 1);
+      await f.scheduler.runNow("bot-r", task.id);
+      expect(prompts[1]).toBe(task.prompt);
+    } finally { await f.close(); }
+  });
+
+  it("keeps an interactive card visible even with background delivery", async () => {
+    const f = await fixture("rt-background-card");
+    const task = (await f.host.bot("bot-r"))!.routines[0]!;
+    task.delivery = "background";
+    try {
+      const run = await scheduled(f);
+      const result = await f.scheduler.finished(task.id, run.agentId!, { kind: "completed" }, "Please confirm.", "t1", [{ type: "plugin" }]);
+      expect(result).toMatchObject({ status: "succeeded", quiet: false });
+    } finally { await f.close(); }
+  });
+
   it("records a turn that finishes before agent creation returns", async () => {
     const f = await fixture("rt-fast");
     f.launch.newChat = async (_bot, _routine, _prompt, agentId) => {

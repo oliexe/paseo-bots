@@ -6,7 +6,7 @@ import type { PaseoApi } from "./paseo";
 import type { PluginTurnOutcome } from "@getpaseo/plugin/server";
 import { foldText } from "../shared/activity";
 import { BOT_LABEL, type Bot, type Routine } from "../shared/bot";
-import { quietResult, ROUTINE_VIEW, routineView, runningView, scheduledMessageId, type RoutineView } from "../shared/routine-delivery";
+import { deliveryPrompt, quietResult, ROUTINE_VIEW, routineView, runningView, scheduledMessageId, type RoutineView } from "../shared/routine-delivery";
 import { ROUTINE_LABEL } from "../shared/chat";
 import { ROUTINE_RUN_CARD, RoutineRecordSchema, type RoutineRecord, type RoutineRun, type RoutineRunCard } from "../shared/rpc";
 import { decide, localTimeZone } from "../shared/routines";
@@ -563,7 +563,7 @@ export class RoutineScheduler {
     if (!launch) { await this.publishRun(routine, run); return run; }
     try {
       if (this.stopped) throw new Error("Paseo stopped before this run could start.");
-      const prompt = runPrompt(routine, event);
+      const prompt = deliveryPrompt(runPrompt(routine, event), run.delivery);
       // Keep messageId reserved for shared-chat cancellation and queue matching.
       const promptId = run.delivery ? scheduledMessageId(run.id, run.delivery) : run.messageId ?? undefined;
       const view = run.delivery ? runningView(run.id, run.startedAt) : undefined;

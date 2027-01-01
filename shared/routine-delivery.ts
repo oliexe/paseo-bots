@@ -1,8 +1,45 @@
 import { z } from "zod";
+import type { RoutineSchedule } from "./bot";
 import { isSilentReply } from "./notify";
 
-export const DeliverySchema = z.enum(["chat", "report"]);
+export const DeliverySchema = z.enum(["chat", "report", "changes", "exceptions", "background"]);
 export type Delivery = z.infer<typeof DeliverySchema>;
+
+export const DeliveryInput = DeliverySchema.optional().describe(
+  "Choose how to deliver scheduled runs when the user requests it. Use chat for normal conversation, report for all reports, changes for changes only, exceptions for problems only, or background to hide successful reports. Webhooks use chat.",
+);
+
+const deliveryDescriptions: Record<Delivery, string> = {
+  chat: "shows the full conversation",
+  report: "delivers only final reports",
+  changes: "delivers changes only",
+  exceptions: "delivers exceptions only",
+  background: "keeps successful reports in run history only",
+};
+
+export function describeDelivery(delivery: Delivery): string {
+  return deliveryDescriptions[delivery];
+}
+
+export function checkDelivery(kind: RoutineSchedule["kind"], delivery?: Delivery): void {
+  if (kind === "webhook" && delivery && delivery !== "chat") throw new Error("Scheduled delivery does not apply to webhooks.");
+}
+
+// A single, explicit verdict is safer than guessing from prose. The model must
+// report uncertainty (including a missing comparison point) to the reader.
+const UNCHANGED = '{"routine":"unchanged"}';
+const OK = '{"routine":"ok"}';
+const ALERT = "[ROUTINE_ALERT]";
+
+export function deliveryPrompt(prompt: string, delivery?: Delivery): string {
+  if (!delivery || delivery === "chat" || delivery === "report") return prompt;
+  const instruction = delivery === "changes"
+    ? `Only if you verified there were no relevant changes, reply with exactly ${UNCHANGED}. Report changes, a missing baseline, errors or uncertainty in normal text.`
+    : delivery === "exceptions"
+      ? `Only if you verified there were no exceptions, reply with exactly ${OK}. Report problems, incomplete checks or uncertainty in normal text.`
+      : `Successful reports stay in run history. If the task failed or needs the user's attention, begin your reply with ${ALERT} and explain why.`;
+  return `${prompt}\n\n[Delivery for this scheduled run only]\n${instruction}`;
+}
 
 /** Only scheduled, opted-in turns get these ids. Old, manual and webhook messages never match. */
 export function scheduledMessageId(runId: string, delivery: Delivery): string {
@@ -21,7 +58,15 @@ export function scheduledDelivery(message: { type?: string; messageId?: unknown;
 
 /** Empty text can also mean the timeline read failed. Never silently discard an unknown result. */
 export function quietResult(delivery: Delivery, reply: string): boolean {
-  return delivery !== "chat" && !!reply.trim() && (isSilentReply(reply) || /^NO_REPLAY\.?$/i.test(reply.trim()));
+  const text = reply.trim();
+  if (delivery === "chat" || !text) return false;
+  if (isSilentReply(text) || /^NO_REPLAY\.?$/i.test(text)) return true;
+  switch (delivery) {
+    case "report": return false;
+    case "changes": return text === UNCHANGED;
+    case "exceptions": return text === OK;
+    case "background": return !text.startsWith(ALERT);
+  }
 }
 
 /**
