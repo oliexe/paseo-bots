@@ -6,7 +6,12 @@ import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { Dimensions, View, type LayoutChangeEvent, type LayoutRectangle } from "react-native";
 import { DEFAULT_AUTO_RENAME, type Bot } from "../shared/bot";
 import { displayTitle } from "../shared/chat";
-import type { DashboardFilter } from "../shared/dashboard";
+import {
+  CHAT_HIGHLIGHT_COLORS,
+  setChatHighlight,
+  type ChatHighlightColor,
+  type DashboardFilter,
+} from "../shared/dashboard";
 import { chatRenameRpc, chatSuggestTitleRpc, MAX_CHAT_TITLE_CHARS } from "../shared/rpc";
 import { AvatarTheme } from "./Avatar";
 import { chatMenuEntries, RenameDialog } from "./BotDialogs";
@@ -30,7 +35,7 @@ import { requestIntent } from "./intent";
 import { nativeTokens, type NativeTokens } from "./native";
 import { chatScreen, noteNavigation } from "./screen-navigation";
 import { useTypeScale } from "./typography";
-import { MenuProvider, useMenu } from "./ui/Menu";
+import { MenuProvider, useMenu, type MenuEntry } from "./ui/Menu";
 import { useTooltipTheme } from "./ui/Tooltip";
 import { useBotSettings } from "./useBotSettings";
 
@@ -124,6 +129,14 @@ function DashboardContent({
     return map;
   }, [listUi.pinnedChats]);
 
+  const highlightByChat = useMemo(() => {
+    const map = new Map<string, ChatHighlightColor>();
+    for (const entry of listUi.chatHighlights ?? []) {
+      map.set(entry.chatId, entry.color);
+    }
+    return map;
+  }, [listUi.chatHighlights]);
+
   const handleTogglePinChat = useCallback(
     (botId: string, chatId: string) => {
       updateUi((current) => {
@@ -135,6 +148,16 @@ function DashboardContent({
             : [{ botId, chatId }, ...current.pinnedChats],
         };
       });
+    },
+    [updateUi],
+  );
+
+  const handleSetChatHighlight = useCallback(
+    (botId: string, chatId: string, color: ChatHighlightColor | null) => {
+      updateUi((current) => ({
+        ...current,
+        chatHighlights: setChatHighlight(current.chatHighlights ?? [], botId, chatId, color),
+      }));
     },
     [updateUi],
   );
@@ -179,6 +202,16 @@ function DashboardContent({
     openScreen({ screenId: "bots" });
   }, [openScreen]);
 
+  const highlightOptions = useMemo(
+    () =>
+      CHAT_HIGHLIGHT_COLORS.map((preset) => ({
+        id: preset.id,
+        label: t(`menu.colors.${preset.id}`),
+        color: preset.color,
+      })),
+    [t],
+  );
+
   const openChatMenu = useCallback(
     (bot: Bot, chat: BotChat, anchor: LayoutRectangle, pinned: boolean) => {
       const botHost = resolveHost(bot.hostId);
@@ -186,38 +219,58 @@ function DashboardContent({
         void copyText(value)
           .then(() => toast.show(message, { variant: "success" }))
           .catch(() => toast.error(t("menu.copyFailed")));
+      const openInPaseo = openInPaseoAction(navigation, botHost, chat.id);
+
+      const baseEntries = chatMenuEntries({
+        pinned,
+        onCopyPath: () => (chat.cwd ? copy(chat.cwd, ts("surface.pathCopied")) : toast.error(ts("surface.pathUnavailable"))),
+        onCopyId: () => copy(chat.id, ts("surface.chatIdCopied")),
+        onCopyTranscript: () => copyChatTranscript({ bot, chat, botHost, toast }),
+        onTogglePin: () => handleTogglePinChat(bot.id, chat.id),
+        onRename: botHost.isLocal ? () => setRenamingChat({ bot, chat }) : undefined,
+        autoRenameLabel: resolveChatAutoRenameLabel({ bot, botHost, latest, localProviders: localProviders.data }),
+        onAutoRename: botHost.isLocal
+          ? () => runAutoRenameChat({ bot, chat, botHost, suggestTitle, renameChat, queryClient, toast })
+          : undefined,
+        move: null,
+        onOpenInPaseo: openInPaseo,
+        onArchive: () =>
+          archiveChatAction({
+            bot,
+            botHost,
+            localHostId: localHost.id,
+            chatId: chat.id,
+            queryClient,
+            currentUi,
+            updateUi,
+            onTransition: () => {},
+            toast,
+          }),
+      });
+
+      const insertAt = Math.max(0, baseEntries.length - (openInPaseo ? 2 : 1));
+      const entries: MenuEntry[] = [
+        ...baseEntries.slice(0, insertAt),
+        { kind: "separator" },
+        {
+          kind: "swatches",
+          label: t("menu.highlight"),
+          icon: "Palette",
+          value: highlightByChat.get(chat.id) ?? null,
+          options: highlightOptions,
+          clearLabel: t("menu.clearHighlight"),
+          onChoose: (color) => handleSetChatHighlight(bot.id, chat.id, color as ChatHighlightColor | null),
+        },
+        { kind: "separator" },
+        ...baseEntries.slice(insertAt),
+      ];
 
       menu.open({
         anchor,
         align: "start",
         width: 260,
         title: ts("menus.chatActions"),
-        entries: chatMenuEntries({
-          pinned,
-          onCopyPath: () => (chat.cwd ? copy(chat.cwd, ts("surface.pathCopied")) : toast.error(ts("surface.pathUnavailable"))),
-          onCopyId: () => copy(chat.id, ts("surface.chatIdCopied")),
-          onCopyTranscript: () => copyChatTranscript({ bot, chat, botHost, toast }),
-          onTogglePin: () => handleTogglePinChat(bot.id, chat.id),
-          onRename: botHost.isLocal ? () => setRenamingChat({ bot, chat }) : undefined,
-          autoRenameLabel: resolveChatAutoRenameLabel({ bot, botHost, latest, localProviders: localProviders.data }),
-          onAutoRename: botHost.isLocal
-            ? () => runAutoRenameChat({ bot, chat, botHost, suggestTitle, renameChat, queryClient, toast })
-            : undefined,
-          move: null,
-          onOpenInPaseo: openInPaseoAction(navigation, botHost, chat.id),
-          onArchive: () =>
-            archiveChatAction({
-              bot,
-              botHost,
-              localHostId: localHost.id,
-              chatId: chat.id,
-              queryClient,
-              currentUi,
-              updateUi,
-              onTransition: () => {},
-              toast,
-            }),
-        }),
+        entries,
       });
     },
     [
@@ -227,6 +280,9 @@ function DashboardContent({
       ts,
       menu,
       handleTogglePinChat,
+      handleSetChatHighlight,
+      highlightByChat,
+      highlightOptions,
       latest,
       localProviders.data,
       suggestTitle,
@@ -335,6 +391,7 @@ function DashboardContent({
                   filter={filter}
                   showClosed={showClosed}
                   pinnedChatIds={pinnedByBot.get(bot.id) ?? EMPTY_IDS}
+                  highlightByChat={highlightByChat}
                   onOpenChat={openChatRoute}
                   onOpenBotSettings={() => openBotSettingsRoute(bot)}
                   onTogglePinChat={handleTogglePinChat}

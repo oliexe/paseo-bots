@@ -1,3 +1,113 @@
+import { z } from "zod";
+
+export const MAX_CHAT_HIGHLIGHTS = 200;
+
+export const ChatHighlightColorSchema = z.enum(["red", "yellow", "blue", "green"]);
+export type ChatHighlightColor = z.infer<typeof ChatHighlightColorSchema>;
+
+export const ChatHighlightSchema = z.object({
+  botId: z.string(),
+  chatId: z.string(),
+  color: ChatHighlightColorSchema,
+});
+export type ChatHighlight = z.infer<typeof ChatHighlightSchema>;
+
+export interface ChatHighlightPreset {
+  id: ChatHighlightColor;
+  color: string;
+  bgDark: string;
+  bgHoverDark: string;
+  borderDark: string;
+  bgLight: string;
+  bgHoverLight: string;
+  borderLight: string;
+}
+
+export const CHAT_HIGHLIGHT_COLORS: readonly ChatHighlightPreset[] = [
+  {
+    id: "red",
+    color: "#EF4444",
+    bgDark: "rgba(239, 68, 68, 0.20)",
+    bgHoverDark: "rgba(239, 68, 68, 0.28)",
+    borderDark: "rgba(239, 68, 68, 0.52)",
+    bgLight: "rgba(239, 68, 68, 0.13)",
+    bgHoverLight: "rgba(239, 68, 68, 0.20)",
+    borderLight: "rgba(239, 68, 68, 0.42)",
+  },
+  {
+    id: "yellow",
+    color: "#E09100",
+    bgDark: "rgba(245, 158, 11, 0.20)",
+    bgHoverDark: "rgba(245, 158, 11, 0.28)",
+    borderDark: "rgba(245, 158, 11, 0.52)",
+    bgLight: "rgba(245, 158, 11, 0.16)",
+    bgHoverLight: "rgba(245, 158, 11, 0.24)",
+    borderLight: "rgba(217, 119, 6, 0.46)",
+  },
+  {
+    id: "blue",
+    color: "#3B82F6",
+    bgDark: "rgba(59, 130, 246, 0.20)",
+    bgHoverDark: "rgba(59, 130, 246, 0.28)",
+    borderDark: "rgba(59, 130, 246, 0.52)",
+    bgLight: "rgba(59, 130, 246, 0.13)",
+    bgHoverLight: "rgba(59, 130, 246, 0.20)",
+    borderLight: "rgba(59, 130, 246, 0.42)",
+  },
+  {
+    id: "green",
+    color: "#22C55E",
+    bgDark: "rgba(34, 197, 94, 0.20)",
+    bgHoverDark: "rgba(34, 197, 94, 0.28)",
+    borderDark: "rgba(34, 197, 94, 0.52)",
+    bgLight: "rgba(34, 197, 94, 0.13)",
+    bgHoverLight: "rgba(34, 197, 94, 0.20)",
+    borderLight: "rgba(34, 197, 94, 0.42)",
+  },
+] as const;
+
+export function chatHighlightStyle(
+  colorId: ChatHighlightColor | undefined,
+  dark: boolean,
+  hovered: boolean,
+): { backgroundColor: string; borderColor: string; accentColor: string } | null {
+  if (!colorId) return null;
+  const preset = CHAT_HIGHLIGHT_COLORS.find((item) => item.id === colorId);
+  if (!preset) return null;
+  return {
+    backgroundColor: dark
+      ? hovered
+        ? preset.bgHoverDark
+        : preset.bgDark
+      : hovered
+        ? preset.bgHoverLight
+        : preset.bgLight,
+    borderColor: dark ? preset.borderDark : preset.borderLight,
+    accentColor: preset.color,
+  };
+}
+
+/** Sets or clears a chat's highlight color, evicting the oldest entries past MAX_CHAT_HIGHLIGHTS. */
+export function setChatHighlight(
+  highlights: readonly ChatHighlight[],
+  botId: string,
+  chatId: string,
+  color: ChatHighlightColor | null,
+): ChatHighlight[] {
+  const without = highlights.filter((entry) => entry.chatId !== chatId);
+  if (!color) return without;
+  const next = [...without, { botId, chatId, color }];
+  return next.length > MAX_CHAT_HIGHLIGHTS ? next.slice(next.length - MAX_CHAT_HIGHLIGHTS) : next;
+}
+
+export function pruneHighlightsForBot(highlights: readonly ChatHighlight[], botId: string): ChatHighlight[] {
+  return highlights.filter((entry) => entry.botId !== botId);
+}
+
+export function pruneHighlightsForChat(highlights: readonly ChatHighlight[], chatId: string): ChatHighlight[] {
+  return highlights.filter((entry) => entry.chatId !== chatId);
+}
+
 export type DashboardLampKind = "permission" | "error" | "running" | "idle" | "closed";
 export type DashboardFilter = "all" | "running" | "attention" | "idle";
 

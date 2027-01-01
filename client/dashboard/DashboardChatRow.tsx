@@ -2,7 +2,7 @@ import { Icon } from "@getpaseo/plugin/client/ui";
 import { useRef } from "react";
 import { Pressable, Text, View, type LayoutRectangle } from "react-native";
 import { displayTitle } from "../../shared/chat";
-import type { DashboardLampInfo } from "../../shared/dashboard";
+import { chatHighlightStyle, type ChatHighlightColor, type DashboardLampInfo } from "../../shared/dashboard";
 import type { BotChat } from "../chat-directory";
 import { useHover, withAlpha, type NativeTokens } from "../native";
 import { ui } from "../typography";
@@ -14,6 +14,7 @@ export function DashboardChatRow({
   chat,
   lamp,
   pinned,
+  highlight,
   compact,
   colors,
   tokens,
@@ -25,6 +26,7 @@ export function DashboardChatRow({
   chat: BotChat;
   lamp: DashboardLampInfo;
   pinned: boolean;
+  highlight?: ChatHighlightColor;
   compact: boolean;
   colors: Colors;
   tokens: NativeTokens;
@@ -50,6 +52,7 @@ export function DashboardChatRow({
             : tokens.foregroundExtraMuted;
   const relTime = formatRelativeTime(chat.activityAt || chat.updatedAt || chat.createdAt, t);
   const showPinButton = pinned || rowHovered || pinHovered || compact;
+  const hl = chatHighlightStyle(highlight, tokens.dark, rowHovered || pinHovered);
   const pinLabel = pinned ? t("card.unpinChat") : t("card.pinChat");
   const openLongPressMenu = () => {
     void measureAnchor(rowRef).then((anchor) => {
@@ -65,8 +68,11 @@ export function DashboardChatRow({
         alignItems: "center",
         gap: 4,
         borderRadius: 7,
-        backgroundColor:
-          rowHovered || pinHovered
+        borderWidth: hl ? 1 : 0,
+        borderColor: hl ? hl.borderColor : "transparent",
+        backgroundColor: hl
+          ? hl.backgroundColor
+          : rowHovered || pinHovered
             ? tokens.interactionHighlight
             : pinned
               ? withAlpha(colors.accent, tokens.dark ? 0.08 : 0.06)

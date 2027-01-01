@@ -6,6 +6,7 @@ import { botToolsPrompt, QUIET_TOOLS, supportsToolGrants, TOOLS_MCP_NAME } from 
 import { PASEO_MCP_NAME, PASEO_TOOLS_PROMPT } from "./paseo-tools";
 import { renderPlaybooks } from "./playbooks";
 import { MAX_MESSAGE_BOOKMARKS, MessageBookmarkSchema } from "./bookmarks";
+import { ChatHighlightSchema, MAX_CHAT_HIGHLIGHTS } from "./dashboard";
 
 /** Agent label carrying the bot id. Chats are found by filtering on it. */
 export const BOT_LABEL = "paseo-bots.bot";
@@ -223,6 +224,8 @@ export const BotListUiSchema = z.object({
   pinnedCollapsed: z.boolean().default(false),
   /** Chats pinned to the top of the list, in pin order. */
   pinnedChats: z.array(z.object({ botId: z.string(), chatId: z.string() })).default([]),
+  /** Per-chat background highlight color in the Overview dashboard (capped at MAX_CHAT_HIGHLIGHTS). */
+  chatHighlights: z.array(ChatHighlightSchema).max(MAX_CHAT_HIGHLIGHTS).default([]),
   /** Manual chat order per bot (chat ids). */
   chatOrder: z.record(z.string(), z.array(z.string())).default({}),
   chatSort: z.enum(["manual", "activity"]).default("manual"),
