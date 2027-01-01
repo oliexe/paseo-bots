@@ -2,6 +2,20 @@
 
 Release Please writes this file from conventional commit messages (`feat:`, `fix:`, `perf:`, `docs:`).
 
+## [0.16.0](https://github.com/oliexe/paseo-bots/compare/v0.15.2...v0.16.0) (2027-01-01)
+
+
+### Features
+
+* add toggleable multi-bot overview dashboard ([#141](https://github.com/oliexe/paseo-bots/issues/141)) ([2c0c434](https://github.com/oliexe/paseo-bots/commit/2c0c4342f12140f7c9add6ef397917583a95b12c))
+* **composer:** follow Paseo's Send shortcut setting ([#149](https://github.com/oliexe/paseo-bots/issues/149)) ([498f819](https://github.com/oliexe/paseo-bots/commit/498f819c3d5d6789c8eba02642876cb4fbb5af09))
+* expose same-host RPCs to list bots and create idle chats ([#146](https://github.com/oliexe/paseo-bots/issues/146)) ([c44f3cb](https://github.com/oliexe/paseo-bots/commit/c44f3cb6a353f8a75ac3e57911dd9c694b564368))
+
+
+### Bug fixes
+
+* **deps:** override ws to 8.23.4 to clear two high DoS advisories ([#150](https://github.com/oliexe/paseo-bots/issues/150)) ([ee52af2](https://github.com/oliexe/paseo-bots/commit/ee52af2b37bf010522c2d3f7eb55063998c5fc0f))
+
 ## [0.15.2](https://github.com/oliexe/paseo-bots/compare/v0.15.1...v0.15.2) (2026-12-30)
 
 
