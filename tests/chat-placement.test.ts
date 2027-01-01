@@ -32,6 +32,12 @@ describe("bot chat placement", () => {
     expect(createAgent.mock.calls[0]![0]).not.toHaveProperty("prompt");
   });
 
+  it("creates background-workspace chats as native background agents", async () => {
+    const { start, createAgent } = fixture(true);
+    expect(await start()).toBe("chat");
+    expect(createAgent).toHaveBeenCalledWith(expect.objectContaining({ background: true }));
+  });
+
   it("creates a background workspace instead of reusing an older visible workspace", async () => {
     const { api, start } = fixture(false);
     expect(await start()).toBe("chat");
@@ -51,14 +57,14 @@ describe("bot chat placement", () => {
 describe("visible chat workspaces", () => {
   function visibleFixture(existing: boolean | null) {
     const snapshot = { projectId: "project", projectRootPath: "/bots", workspaceDirectory: "/bots/inbox", title: "Inbox", background: existing ?? true };
-    const handle = { current: () => snapshot, refresh: async () => snapshot, setTitle: vi.fn(), archive: vi.fn(), agents: { create: vi.fn(async () => ({ id: "chat" })) } };
+    const handle = { current: () => snapshot, refresh: async () => snapshot, setTitle: vi.fn(), archive: vi.fn(), agents: { create: vi.fn(async (_options: object) => ({ id: "chat" })) } };
     const api = {
       projects: { list: async () => ({ projects: [snapshot] }) },
       workspaces: { list: vi.fn(async () => ({ entries: existing === null ? [] : [snapshot] })), ref: vi.fn(() => handle), open: vi.fn(async () => handle), create: vi.fn(async () => handle) },
       providers: { snapshot: async () => ({ entries: [] }) },
     } satisfies ChatApi;
     const start = () => startBotChat(api, { bot: makeBot({ model: "model", chatWorkspace: "visible" }), library: EMPTY_LIBRARY, placement: { path: "/bots/inbox", projectRoot: "/bots" }, prompt: "Hello", systemPrompt: "Help" });
-    return { api, start };
+    return { api, start, createAgent: handle.agents.create };
   }
 
   it("creates a normal workspace when the bot's chats are visible", async () => {
@@ -72,6 +78,12 @@ describe("visible chat workspaces", () => {
     await start();
     expect(api.workspaces.ref).toHaveBeenCalled();
     expect(api.workspaces.create).not.toHaveBeenCalled();
+  });
+
+  it("leaves visible-workspace chats as normal foreground agents", async () => {
+    const { start, createAgent } = visibleFixture(false);
+    await start();
+    expect(createAgent.mock.calls[0]![0]).not.toHaveProperty("background");
   });
 });
 
@@ -219,6 +231,7 @@ describe("renamed bot workspaces", () => {
     expect(api.workspaces.list).not.toHaveBeenCalled();
     expect(api.workspaces.create).not.toHaveBeenCalled();
     expect(handle.agents.create).toHaveBeenCalledOnce();
+    expect(handle.agents.create).toHaveBeenCalledWith(expect.objectContaining({ background: true }));
     expect(handle.setMetadata).toHaveBeenCalledWith({ [BOT_WORKSPACE_METADATA]: "bot-chief" });
   });
 

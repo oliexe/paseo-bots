@@ -122,6 +122,8 @@ interface WorkspaceHandle {
       metadata?: ChatMetadata;
       prompt?: string;
       title?: string;
+      /** Paseo background agent: hidden from Paseo lists/tabs and native notifications. */
+      background?: boolean;
       images?: { data: string; mimeType: string }[];
       attachments?: WireAttachment[];
       clientMessageId?: string;
@@ -318,6 +320,9 @@ export async function startBotChat(api: ChatApi, input: StartChatInput): Promise
   if (pinned) await tagBotWorkspace(pinned, bot.id);
   const agent = await workspace.agents.create({
     ...(input.agentId ? { agentId: input.agentId } : {}),
+    // A background workspace alone still raises Paseo's native agent-finished attention;
+    // the agent-level flag suppresses it so Bots' notify policy owns bot notifications.
+    ...(bot.chatWorkspace !== "visible" ? { background: true } : {}),
     config: buildAgentConfig(bot, input.library, model, input.systemPrompt, input.plugin, input.options),
     labels: { [BOT_LABEL]: bot.id, [SETUP_LABEL]: botSetupFingerprint(bot), ...input.labels },
     ...(input.metadata ? { metadata: input.metadata } : {}),
