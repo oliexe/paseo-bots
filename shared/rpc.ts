@@ -1,3 +1,4 @@
+import { DeliverySchema } from "./routine-delivery";
 import { defineRpc } from "@getpaseo/plugin";
 import { z } from "zod";
 import { AutoRenameSchema, BotGroupSchema, BotMcpServerSchema, BotSchema, McpServerConfigSchema, McpToolSchema, TeamFileTeamSchema } from "./bot";
@@ -158,6 +159,10 @@ export const RoutineRunSchema = z.object({
   agentId: z.string().nullable(),
   /** A same-chat run's stable message id in its chat, so only its own turn can finish it. Absent on runs recorded before same-chat runs existed. */
   messageId: z.string().nullable().optional(),
+  /** Snapshotted at dispatch. A mid-run settings change only affects future runs. */
+  delivery: DeliverySchema.exclude(["chat"]).optional(),
+  turnId: z.string().nullable().optional(),
+  quiet: z.boolean().optional(),
   /** The start of the bot's reply once the run finished. */
   output: z.string().nullable(),
   error: z.string().nullable(),

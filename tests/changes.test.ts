@@ -128,6 +128,21 @@ describe("setup changes", () => {
     expect(apply([{ type: "create_bot", name: "Juno", slug: "!!!" }]).bots[3]!.id).toMatch(/^bot-juno-/);
   });
 
+  it("discloses delivery changes before applying them and validates webhook transitions", () => {
+    const add = { type: "add_routine", bot: "Solo", name: "Check", instructions: "Check", schedule: { type: "daily", time: "09:00" }, delivery: "changes" } as const;
+    const update = { type: "update_routine", bot: "Solo", routine: "Check", delivery: "background" } as const;
+    expect(describeChange(ChangesSchema.parse([add])[0]!)).toContain("delivers changes only");
+    expect(describeChange(ChangesSchema.parse([update])[0]!)).toContain("keeps successful reports in run history only");
+    const first = apply([add]);
+    expect(first.bots[2]!.routines[0]!.delivery).toBe("changes");
+    const next = apply([update], first);
+    expect(next.bots[2]!.routines[0]!.delivery).toBe("background");
+    expect(() => apply([{ ...update, schedule: { type: "webhook" } }], next)).toThrow("webhooks");
+    expect(() => ChangesSchema.parse([{ ...update, delivery: "maybe" }])).toThrow();
+    const normal = apply([{ ...update, delivery: "chat", schedule: { type: "webhook" } }], next);
+    expect(normal.bots[2]!.routines[0]!.delivery).toBe("chat");
+  });
+
   it("saves same-chat routines and rejects it for webhooks", () => {
     const next = apply([{ type: "add_routine", bot: "Solo", name: "Briefing", instructions: "Brief the user.", schedule: { type: "daily", time: "09:00" }, same_chat: true }]);
     expect(next.bots[2]!.routines[0]).toMatchObject({ name: "Briefing", sameChat: true });

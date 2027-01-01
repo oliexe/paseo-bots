@@ -160,6 +160,8 @@ export const chatStrings = defineStrings({
       stream: {
         savedChanged: "This chat's history has changed and the original saved message is no longer available.",
         savedGone: "This saved message is no longer in the chat history. You can remove its bookmark from Saved messages.",
+        showRunDetails: "Show run details",
+        hideRunDetails: "Hide run details",
         savedLoadFailed: "Could not load the saved message. Retry the chat sync below.",
         searchedPages: "Searched {{pages}} older pages. The saved message may be further back.",
         findingSaved: "Finding saved message…",
@@ -579,6 +581,8 @@ export const chatStrings = defineStrings({
       stream: {
         savedChanged: "此聊天的历史已更改，原先收藏的消息已不可用。",
         savedGone: "这条收藏的消息已不在聊天历史中。你可以在已收藏的消息中移除它的书签。",
+        showRunDetails: "查看运行详情",
+        hideRunDetails: "收起运行详情",
         savedLoadFailed: "无法加载收藏的消息。请在下方重试聊天同步。",
         searchedPages: "已搜索 {{pages}} 页较早的消息。收藏的消息可能在更早的位置。",
         findingSaved: "正在查找收藏的消息…",
@@ -998,6 +1002,8 @@ export const chatStrings = defineStrings({
       stream: {
         savedChanged: "이 채팅의 기록이 바뀌어 저장한 원본 메시지를 열 수 없어요.",
         savedGone: "이 채팅 기록에 저장한 메시지가 없어요. ‘저장한 메시지’에서 해당 북마크를 제거할 수 있어요.",
+        showRunDetails: "실행 상세 정보 보기",
+        hideRunDetails: "실행 상세 정보 숨기기",
         savedLoadFailed: "저장한 메시지를 불러올 수 없어요. 아래에서 채팅 동기화를 다시 시도해 주세요.",
         searchedPages: "이전 기록 {{pages}}페이지를 검색했어요. 저장한 메시지가 더 앞에 있을 수 있어요.",
         findingSaved: "저장한 메시지 찾는 중…",
@@ -1417,6 +1423,8 @@ export const chatStrings = defineStrings({
       stream: {
         savedChanged: "El historial de esta conversación cambió y el mensaje guardado original ya no está disponible.",
         savedGone: "Este mensaje guardado ya no está en el historial. Puedes quitar su marcador desde Mensajes guardados.",
+        showRunDetails: "Mostrar detalles de ejecución",
+        hideRunDetails: "Ocultar detalles de ejecución",
         savedLoadFailed: "No se pudo cargar el mensaje guardado. Reintenta la sincronización de la conversación abajo.",
         searchedPages: "Se buscaron {{pages}} páginas anteriores. El mensaje guardado puede estar más atrás.",
         findingSaved: "Buscando el mensaje guardado…",

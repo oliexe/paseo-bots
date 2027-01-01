@@ -98,6 +98,22 @@ Under **Routines** in a bot's settings, press **New routine** and give it a prom
 
 Set **Chat for each run** to **Same chat** when a routine should keep one conversation, such as a briefing or reminder the person may answer: the first run opens the routine's chat, and later runs queue in it behind whatever it is doing, so the chat keeps its context. If that chat is archived or gone, the next run opens a new one and uses it from then on. Webhook routines always get a new chat for each run.
 
+#### Scheduled delivery
+
+Choose a mode under **Routines → Results → Scheduled delivery**. The choice applies to the next scheduled run. It leaves **Run now**, webhooks, follow-ups and Paseo's native chat unchanged.
+
+| Mode | What appears in Bots |
+| --- | --- |
+| Normal chat (default) | The usual prompts, steps and replies. |
+| All reports | The final reply in the original conversation. |
+| Changes only | A report unless the bot explicitly confirms no changes with `{"routine":"unchanged"}`. |
+| Exceptions only | A report unless the bot explicitly confirms a successful check with `{"routine":"ok"}`. |
+| Background only | Failures, approvals and explicit alerts. Successful reports stay in run history. |
+
+In the last four modes, **Show run details** reveals the prompt and intermediate steps. A response consisting only of `NO_REPLY`, `[NO_REPLY]`, `NO_REPLAY`, `[SILENT]` or `HEARTBEAT_OK` stays in history without a new row, activity bump, results card or notification. The optional results chat gets a summary card for a delivered result. Open the original chat from **Runs** to inspect it. Failures and requests for approval stay visible. Notification preferences still apply.
+
+Bots adds a short instruction for the selected policy at dispatch. For change detection, give the bot access to a baseline, for example by choosing **Same chat** or pointing it to a saved snapshot. The bot makes the comparison. Without the exact quiet response, conditional modes deliver the reply, including uncertainty or malformed verdicts. In background mode the bot can start a message with `[ROUTINE_ALERT]` to flag an issue.
+
 Routines run on the Paseo host while the daemon is up, and need the `paseo` CLI on its `PATH`. Webhooks accept `POST` from that computer only.
 
 ### Teams

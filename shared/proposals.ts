@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { DeliverySchema } from "./routine-delivery";
 import { RoutineScheduleSchema } from "./bot";
 import { botToolName } from "./bot-tools";
 import { ChangeSchema } from "./changes";
@@ -30,7 +31,7 @@ export type ProposalDecision = "accepted" | "dismissed";
 const SkillProposalSchema = z.object({ name: z.string(), description: z.string(), text: z.string() });
 
 /** A new routine for the bot; its runs report back to the chat it was proposed in. */
-const RoutineProposalSchema = z.object({ name: z.string(), prompt: z.string(), schedule: RoutineScheduleSchema, resultsChatId: z.string().nullable(), sameChat: z.boolean().optional() });
+const RoutineProposalSchema = z.object({ name: z.string(), prompt: z.string(), schedule: RoutineScheduleSchema, delivery: DeliverySchema.optional(), resultsChatId: z.string().nullable(), sameChat: z.boolean().optional() });
 
 /** Changes to the setup, applied together (shared/changes.ts); `provider` is the host's pick for new bots the defaults leave open. */
 const ChangesProposalSchema = z.object({ summary: z.string(), changes: z.array(ChangeSchema), provider: z.string().default("") });

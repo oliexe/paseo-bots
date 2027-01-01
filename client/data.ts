@@ -10,7 +10,7 @@ import { paseoToolsState, type PaseoToolsConfig } from "../shared/paseo-tools";
 import { expandProviderSnapshotEntries } from "../shared/provider-snapshot";
 import type { ProviderOptionControl } from "./chat/composer/controls-logic";
 import { chatBucket, orderChats } from "../shared/sidebar";
-import { listBotChats, listChatSubagents, sortSubagents, type BotChat } from "./chat-directory";
+import { listedChat, listBotChats, listChatSubagents, sortSubagents, type BotChat } from "./chat-directory";
 import { isChatArchiving } from "./chat-archive";
 import { observeChatActivity } from "./chat-activity";
 import { tr } from "./i18n";
@@ -234,7 +234,8 @@ function createInvalidator(paseo: PaseoApi, queryClient: QueryClient, remove: ()
       return;
     }
     const idx = existing.findIndex((chat) => chat.id === agent.id);
-    if (agent.archivedAt || isChatArchiving(serverId, agent.id)) {
+    const patched = listedChat(agent, activityAt);
+    if (!patched || agent.archivedAt || isChatArchiving(serverId, agent.id)) {
       if (idx >= 0) {
         queryClient.setQueryData<BotChat[]>(key, (current) => (current ? current.filter((chat) => chat.id !== agent.id) : current));
       }
@@ -242,7 +243,6 @@ function createInvalidator(paseo: PaseoApi, queryClient: QueryClient, remove: ()
     }
     if (idx >= 0) {
       const current = existing[idx]!;
-      const patched: BotChat = { ...agent, activityAt };
       if (current.activityAt === patched.activityAt && sameRelevantAgentFields(current, patched)) return;
       queryClient.setQueryData<BotChat[]>(key, orderChats(existing.map((chat, index) => (index === idx ? patched : chat)), "activity"));
       return;

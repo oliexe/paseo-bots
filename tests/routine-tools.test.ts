@@ -77,6 +77,16 @@ describe("routine tools", () => {
     await expect(listRoutines.run({ history_limit: 1 }, f.caller)).rejects.toThrow("scheduler is not available");
   });
 
+  it("exposes scheduled delivery in routine tools and keeps webhooks interactive", async () => {
+    const f = fixture();
+    f.bot.routines[0]!.delivery = "exceptions";
+    const result = JSON.parse(await listRoutines.run({ history_limit: 1 }, f.caller));
+    expect(result.routines.map((routine: Routine) => routine.delivery)).toEqual(["exceptions", "chat"]);
+    const input = { name: "Check", instructions: "Check the inbox.", delivery: "exceptions", schedule: { type: "daily", time: "09:00" } } as const;
+    expect(proposeRoutine.input.parse(input)).toMatchObject({ delivery: "exceptions" });
+    await expect(proposeRoutine.run({ ...input, schedule: { type: "webhook" } }, f.caller)).rejects.toThrow("webhooks");
+  });
+
   it("offers same_chat and rejects it for webhook routines", async () => {
     const f = fixture();
     expect(proposeRoutine.input.parse({ name: "Briefing", instructions: "Brief the user.", schedule: { type: "daily", time: "09:00" }, same_chat: true })).toMatchObject({ same_chat: true });

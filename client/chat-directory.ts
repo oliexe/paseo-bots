@@ -1,5 +1,6 @@
 import { BOT_LABEL } from "../shared/bot";
-import { HELPER_LABEL, isBotWorkspace, isNotBotChat, PARENT_AGENT_LABEL, type BotWorkspaceIdentity } from "../shared/chat";
+import { routineView } from "../shared/routine-delivery";
+import { ROUTINE_LABEL, HELPER_LABEL, isBotWorkspace, isNotBotChat, PARENT_AGENT_LABEL, type BotWorkspaceIdentity } from "../shared/chat";
 import { botWorkspaceIdentity, listAllWorkspaces, mergeAgent } from "../shared/listing";
 import type { PaseoAgent, PaseoApi } from "./paseo";
 import { isChatArchiving } from "./chat-archive";
@@ -8,6 +9,23 @@ import { REPORT_TO_CHAT_LABEL } from "../shared/handoff";
 import { bucketRank, chatBucket, orderChats } from "../shared/sidebar";
 
 export type BotChat = PaseoAgent & { activityAt: string };
+
+/** Both paged lists and live updates go through here. The original agent stays addressable by id. */
+export function listedChat(agent: PaseoAgent, activityAt: string): BotChat | null {
+  const view = agent.labels?.[ROUTINE_LABEL] && routineView(agent);
+  const chat = { ...agent, activityAt };
+  if (!view) return chat;
+  const bucket = chatBucket(agent);
+  if (bucket === "needs_input" || bucket === "failed") return chat;
+  if (view.state === "failed") return { ...chat, attentionReason: "error" };
+  // An already active user turn may have a scheduled message queued behind it.
+  if (agent.activeTurn?.startedAt && Date.parse(agent.activeTurn.startedAt) < Date.parse(view.startedAt)) return chat;
+  if (view.activityAt === null) return null;
+  return {
+    ...chat, activityAt: view.activityAt, status: agent.status === "closed" ? "closed" : "idle", activeTurn: null, waitingOn: 0,
+    requiresAttention: !!agent.requiresAttention && view.unread,
+  };
+}
 
 export interface ListBotChatsOptions {
   bot?: BotWorkspaceIdentity;
@@ -125,7 +143,8 @@ export async function listBotChats(
   return orderChats(
     [...agents.values()]
       .filter((agent) => !agent.archivedAt && !isChatArchiving(host, agent.id))
-      .map((agent) => ({ ...agent, activityAt: observeChatActivity(host, agent) })),
+      .map((agent) => listedChat(agent, observeChatActivity(host, agent)))
+      .filter((chat): chat is BotChat => chat !== null),
     "activity",
   );
 }
