@@ -19,6 +19,24 @@ export function parseSendBehavior(raw: string | null | undefined): SendBehavior 
   }
 }
 
+/**
+ * The keys that send a message: Enter alone, or Cmd/Ctrl+Enter while Enter inserts a newline.
+ * Mirrors Paseo's Settings → "Send shortcut" (sendShortcut in the host app settings).
+ */
+export type SendShortcut = "enter" | "mod-enter";
+export const DEFAULT_SEND_SHORTCUT: SendShortcut = "enter";
+
+/** Parses a saved send shortcut, falling back to "enter". */
+export function parseSendShortcut(raw: string | null | undefined): SendShortcut {
+  if (!raw) return DEFAULT_SEND_SHORTCUT;
+  try {
+    const value = (JSON.parse(raw) as { sendShortcut?: unknown } | null)?.sendShortcut;
+    return value === "mod-enter" ? "mod-enter" : DEFAULT_SEND_SHORTCUT;
+  } catch {
+    return DEFAULT_SEND_SHORTCUT;
+  }
+}
+
 /** Queueing behind a permission prompt would strand the message, so Paseo interrupts instead (input/state.ts). */
 export function resolveActiveSendBehavior(behavior: SendBehavior, hasPendingPermission: boolean): SendBehavior {
   return behavior === "queue" && hasPendingPermission ? "interrupt" : behavior;
@@ -78,12 +96,20 @@ export function isImeComposing(event: { isComposing?: boolean; keyCode?: number 
 
 /**
  * input.tsx handleDesktopKeyPressImpl: Enter sends only on desktop web, Shift+Enter is a
- * newline, Cmd/Ctrl+Enter is the alternate action while the agent runs.
+ * newline, Cmd/Ctrl+Enter is the alternate action while the agent runs. With Paseo's
+ * "Send shortcut" set to Cmd/Ctrl+Enter, plain Enter inserts a newline instead of sending.
  */
-export function resolveEnterKey(event: ComposerKeyEvent, context: { submitOnEnter: boolean; running: boolean; canQueue: boolean }): "default" | "alternate" | null {
+export function resolveEnterKey(
+  event: ComposerKeyEvent,
+  context: { submitOnEnter: boolean; running: boolean; canQueue: boolean; sendShortcut?: SendShortcut },
+): "default" | "alternate" | null {
   if (isImeComposing(event)) return null;
   if (event.key !== "Enter" || !context.submitOnEnter || event.shiftKey) return null;
-  if ((event.metaKey || event.ctrlKey) && context.running && context.canQueue) return "alternate";
+  const modified = Boolean(event.metaKey || event.ctrlKey);
+  // Enter inserts a newline; Cmd/Ctrl+Enter is the one send key and always takes the
+  // default action, like Paseo's resolveMessageInputEnterAction.
+  if ((context.sendShortcut ?? DEFAULT_SEND_SHORTCUT) === "mod-enter") return modified ? "default" : null;
+  if (modified && context.running && context.canQueue) return "alternate";
   return "default";
 }
 

@@ -67,7 +67,7 @@ vi.mock("../client/chat/stream/rows", async () => {
 vi.mock("../client/chat/Permission", () => ({ PermissionCard: () => null }));
 vi.mock("../client/chat/FindBar", () => ({ FindBar: () => null }));
 vi.mock("../client/chat/stream/ui", () => ({ SecondaryButton: () => null }));
-vi.mock("../client/chat/composer/storage", () => ({ useSendBehavior: () => "steer" }));
+vi.mock("../client/chat/composer/storage", () => ({ useSendBehavior: () => "steer", useSendShortcut: () => "enter" }));
 vi.mock("../client/chat/composer/card-send", () => ({ sendCardText: vi.fn(async () => {}) }));
 vi.mock("../client/typography", () => ({ ui: (size: number) => size }));
 vi.mock("../client/ui/Tooltip", () => ({ tooltip: () => ({}) }));

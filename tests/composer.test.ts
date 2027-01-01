@@ -16,6 +16,7 @@ import {
   meterTone,
   parseDrafts,
   parseSendBehavior,
+  parseSendShortcut,
   resolveActiveSendBehavior,
   resolveAlternateAction,
   resolveClientSlashCommand,
@@ -44,6 +45,14 @@ describe("send behaviour", () => {
     expect(parseSendBehavior(JSON.stringify({ sendBehavior: "queue" }))).toBe("queue");
     expect(parseSendBehavior(JSON.stringify({ sendBehavior: "interrupt", uiBaseFontSize: 14 }))).toBe("interrupt");
     expect(parseSendBehavior(JSON.stringify({ sendBehavior: "bogus" }))).toBe("steer");
+  });
+
+  it("reads Paseo's sendShortcut setting, defaulting to enter", () => {
+    expect(parseSendShortcut(null)).toBe("enter");
+    expect(parseSendShortcut("not json")).toBe("enter");
+    expect(parseSendShortcut(JSON.stringify({ sendShortcut: "mod-enter" }))).toBe("mod-enter");
+    expect(parseSendShortcut(JSON.stringify({ sendShortcut: "enter", sendBehavior: "queue" }))).toBe("enter");
+    expect(parseSendShortcut(JSON.stringify({ sendShortcut: "bogus" }))).toBe("enter");
   });
 
   it("never queues behind a pending permission", () => {
@@ -85,6 +94,7 @@ describe("send behaviour", () => {
 
 describe("enter key", () => {
   const desktop = { submitOnEnter: true, running: false, canQueue: true };
+  const modEnter = { ...desktop, sendShortcut: "mod-enter" as const };
   it("sends on Enter only when enabled, never during IME composition or with Shift", () => {
     expect(resolveEnterKey({ key: "Enter" }, desktop)).toBe("default");
     expect(resolveEnterKey({ key: "Enter" }, { ...desktop, submitOnEnter: false })).toBeNull();
@@ -98,6 +108,25 @@ describe("enter key", () => {
     expect(resolveEnterKey({ key: "Enter", metaKey: true }, { ...desktop, running: true })).toBe("alternate");
     expect(resolveEnterKey({ key: "Enter", ctrlKey: true }, { ...desktop, running: true })).toBe("alternate");
     expect(resolveEnterKey({ key: "Enter", metaKey: true }, desktop)).toBe("default");
+  });
+
+  it("sends only on Cmd/Ctrl+Enter when the send shortcut is mod-enter", () => {
+    expect(resolveEnterKey({ key: "Enter" }, modEnter)).toBeNull();
+    expect(resolveEnterKey({ key: "Enter", metaKey: true }, modEnter)).toBe("default");
+    expect(resolveEnterKey({ key: "Enter", ctrlKey: true }, modEnter)).toBe("default");
+    expect(resolveEnterKey({ key: "Enter", shiftKey: true }, modEnter)).toBeNull();
+    expect(resolveEnterKey({ key: "Enter", metaKey: true, shiftKey: true }, modEnter)).toBeNull();
+    // Cmd/Ctrl+Enter is the only send key, so it applies Default send even while the bot works.
+    expect(resolveEnterKey({ key: "Enter", metaKey: true }, { ...modEnter, running: true })).toBe("default");
+    expect(resolveEnterKey({ key: "Enter", metaKey: true }, { ...modEnter, running: true, canQueue: false })).toBe("default");
+    expect(resolveEnterKey({ key: "Enter" }, { ...modEnter, submitOnEnter: false })).toBeNull();
+    expect(resolveEnterKey({ key: "Enter", metaKey: true }, { ...modEnter, submitOnEnter: false })).toBeNull();
+    expect(resolveEnterKey({ key: "Enter", isComposing: true, metaKey: true }, modEnter)).toBeNull();
+  });
+
+  it("keeps Enter as the send key when sendShortcut is omitted or unknown", () => {
+    expect(resolveEnterKey({ key: "Enter" }, { submitOnEnter: true, running: false, canQueue: true })).toBe("default");
+    expect(resolveEnterKey({ key: "Enter", metaKey: true }, { submitOnEnter: true, running: true, canQueue: true })).toBe("alternate");
   });
 });
 
