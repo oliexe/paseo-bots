@@ -2,6 +2,13 @@
 
 Release Please writes this file from conventional commit messages (`feat:`, `fix:`, `perf:`, `docs:`).
 
+## [0.16.1](https://github.com/oliexe/paseo-bots/compare/v0.16.0...v0.16.1) (2027-01-02)
+
+
+### Bug fixes
+
+* create background-workspace bot chats as background agents ([#154](https://github.com/oliexe/paseo-bots/issues/154)) ([5264640](https://github.com/oliexe/paseo-bots/commit/5264640cf2e0a6a648d4d1dd1b65308722cc9d0a))
+
 ## [0.16.0](https://github.com/oliexe/paseo-bots/compare/v0.15.2...v0.16.0) (2027-01-01)
 
 
