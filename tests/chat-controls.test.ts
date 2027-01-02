@@ -88,6 +88,25 @@ describe("chat controls", () => {
     expect(daemon.clearAttention).toHaveBeenCalledWith(["chat-1"]);
   });
 
+  it("keeps bot reply notifications for background agents", async () => {
+    const { chats, notifier } = controls();
+    await chats.turnEnded({ ...turn(), agent: { ...turn().agent, background: true, workspaceId: "wks-bg" } }, ended);
+    expect(notifier.send).toHaveBeenCalledTimes(1);
+  });
+
+  it("notifies failed replies for background bot agents", async () => {
+    const { chats, notifier } = controls();
+    await chats.turnEnded(
+      {
+        ...turn(),
+        agent: { ...turn().agent, background: true, workspaceId: "wks-bg" },
+        outcome: { kind: "failed", error: { message: "Quota exceeded" } },
+      },
+      { ...ended, reply: "" },
+    );
+    expect(notifier.send).toHaveBeenCalledWith(expect.objectContaining({ body: "Couldn't finish: Quota exceeded" }));
+  });
+
   it("notifies once the chat is closed or the heartbeat lapses", async () => {
     const { chats, notifier, now } = controls();
     await chats.seen(["chat-1"], true);
